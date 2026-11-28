@@ -76,15 +76,29 @@ export function prepareContext(input: ContextInput): ContextPlan {
   if (fits(direct) && !input.forceChunks) return { kind: 'direct', direct, basis, coverage: { selected: fields.includeContent, length, intervals: length ? [{ start: 0, end: length }] : [], missing: [], complete: true } };
   if (!length) throw new RangeError('chunk evidence requires selected content');
 
-  // Bound all provider prefix probes across the plan, including binary and preferred-boundary
-  // searches. JSON escaping uses at most six UTF-8 bytes per UTF-16 content unit.
+  // Account exact serialized bytes, but avoid serializing a probe that cannot
+  // fit the remaining work budget. UTF-8 JSON string bytes are additive at
+  // code-point boundaries, including escaped lone surrogates.
   let probes = 0, probeBytes = 0;
   const fixedBytes = Buffer.byteLength(fixed.serialized, 'utf8');
   const prefix = (start: number, end: number) => {
     if (input.tokenizer) {
-      probes++;
-      probeBytes += fixedBytes + 6 * (end - start);
-      if (probes > 4096 || probeBytes > 16 * 1024 * 1024) throw new RangeError('provider prefix search work limit exceeded');
+      if (++probes > 4096) throw new RangeError('provider prefix search work limit exceeded');
+      const remaining = 16 * 1024 * 1024 - probeBytes - fixedBytes;
+      if (end - start > remaining) throw new RangeError('provider prefix search work limit exceeded');
+      const content = article.content.slice(start, end);
+      // Count in bounded blocks so a highly escaped probe cannot allocate an
+      // arbitrarily large temporary JSON string before the budget check.
+      let bytes = 0;
+      for (let offset = 0; offset < content.length;) {
+        let next = Math.min(offset + 4096, content.length);
+        if (!isBoundary(content, next)) next--;
+        bytes += Buffer.byteLength(JSON.stringify(content.slice(offset, next)), 'utf8') - 2;
+        if (bytes > remaining) throw new RangeError('provider prefix search work limit exceeded');
+        offset = next;
+      }
+      probeBytes += fixedBytes + bytes;
+      return size(content);
     }
     return size(article.content.slice(start, end));
   };

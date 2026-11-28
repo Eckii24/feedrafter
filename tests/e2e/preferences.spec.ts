@@ -65,6 +65,8 @@ test('manages preferences, paginates and merges selected tags', async ({ page, c
   await expect(page.getByText('Half-life saved.')).toBeVisible();
   await expect(saveHalfLife).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(page.getByText('Browse tag preferences', { exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(tagSection.getByLabel('Search tags')).toBeFocused();
   expect(halfLife).toBe(30);
   await sourceSection.getByLabel('Manual offset for News').fill('-2.5');

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fallbackCategoryId } from '../shared/taxonomy';
 import { request } from './api';
+import { SettingsGroup } from './SettingsGroup';
 import { ScoreSettings } from './ScoreSettings';
 
 type Kind = 'categories' | 'tags';
@@ -45,12 +46,12 @@ export function CatalogSettings({ online, onBack }: { online: boolean; onBack: (
     {(['categories', 'tags'] as const).map(kind => <section key={kind} aria-labelledby={`${kind}-heading`}>
       <h2 id={`${kind}-heading`}>{kind === 'categories' ? 'Categories' : 'Tags'}</h2>
       <CreateForm kind={kind} disabled={!online || busy} save={save} />
-      <ul>{items[kind].map(item => <li key={item.id}>
+      <SettingsGroup title={`Browse ${kind}`}><ul>{items[kind].map(item => <li key={item.id}>
         <RenameForm key={`${item.id}-${item.label}`} kind={kind} item={item} disabled={!online || busy} save={save} inputRef={node => { const key = `${kind}:${item.id}`; if (node) inputs.current.set(key, node); else inputs.current.delete(key); }} />
         {item.id === fallbackCategoryId && kind === 'categories' ? <span> Fallback category (protected)</span> : item.archivedAt ? <span> Archived</span> : <button disabled={!online || busy} onClick={() => void save(kind, item.id, { archived: true })}>Archive {item.label}</button>}
-      </li>)}</ul>
+      </li>)}</ul></SettingsGroup>
     </section>)}
-    <ScoreSettings online={online} categories={items.categories} />
+    <SettingsGroup title="Manage score definitions"><ScoreSettings online={online} categories={items.categories} /></SettingsGroup>
   </main>;
 }
 

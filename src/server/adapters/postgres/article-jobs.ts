@@ -191,10 +191,15 @@ export class ArticleJobs extends CatalogStore {
     return this.admitPreparedArticleInternal(articleId, prepareTaskId, at, true);
   }
 
-  private async admitPreparedArticleInternal(articleId: string, prepareTaskId: string, at: Date, firstTimeOnly: boolean) {
+  async retryFailedPipeline(articleId: string, failedTaskId: string, at: Date) {
+    if (!uuid.test(failedTaskId)) return { kind: 'not_eligible' as const };
+    return this.admitPreparedArticleInternal(articleId, '', at, false, failedTaskId.toLowerCase());
+  }
+
+  private async admitPreparedArticleInternal(articleId: string, prepareTaskId: string, at: Date, firstTimeOnly: boolean, failedTaskId?: string) {
     if (!(at instanceof Date) || !Number.isFinite(at.getTime())) throw new Error('Invalid admission timestamp');
     if (!uuid.test(articleId)) return { kind: 'not_found' as const };
-    if (!uuid.test(prepareTaskId)) return { kind: 'needs_input' as const };
+    if (!failedTaskId && !uuid.test(prepareTaskId)) return { kind: 'needs_input' as const };
     return this.db.transaction(async tx => {
       const [epoch] = await tx.select({ id: catalogEpoch.id }).from(catalogEpoch).where(eq(catalogEpoch.id, 1)).for('share');
       if (!epoch) throw new Error('Missing catalog epoch');
@@ -207,6 +212,50 @@ export class ArticleJobs extends CatalogStore {
       // Fresh statement after the article lock sees all committed admissions and publications.
       const history = await tx.select().from(processingTasks).where(eq(processingTasks.articleId, article.id))
         .orderBy(processingTasks.id).for('update');
+      if (failedTaskId) {
+        const failed = history.find(task => task.id === failedTaskId);
+        if (!failed || !['category', 'tags'].includes(failed.action) || failed.state !== 'failed' || !failed.endedAt || failed.errorCode === 'dispatch_uncertain') return { kind: 'not_eligible' as const };
+        const chain = readChainMetadata(failed.result, failed.action as 'category' | 'tags');
+        const root = chain && history.find(task => task.id === chain.rootTaskId);
+        const rootChain = root && readChainMetadata(root.result, 'category');
+        const tags = rootChain && history.find(task => task.id === rootChain.tagsTaskId);
+        const tagChain = tags && readChainMetadata(tags.result, 'tags');
+        if (!chain || !root || root.action !== 'category' || !rootChain || !tags || tags.action !== 'tags' || !tagChain ||
+            rootChain.rootTaskId !== root.id || root.prerequisiteId !== rootChain.prepareTaskId ||
+            tagChain.rootTaskId !== root.id || tagChain.prepareTaskId !== rootChain.prepareTaskId ||
+            tags.prerequisiteId !== root.id || tagChain.requiredHandoff?.taskId !== root.id || tagChain.requiredHandoff.generation !== root.generation ||
+            (failed.action === 'category' ? failed.id !== root.id : failed.id !== tags.id || root.state !== 'succeeded') ||
+            history.some(task => (task.action === 'category' && task.id !== root.id && task.generation >= root.generation) || (task.action === 'tags' && task.id !== tags.id && task.generation >= tags.generation))) return { kind: 'not_eligible' as const };
+        if (failed.action === 'tags') {
+          const categoryReceipt = readHandoffReceipt(root.result);
+          if (!categoryReceipt || !rootChain.requiredBasis || categoryReceipt.action !== 'category' || categoryReceipt.taskId.toLowerCase() !== root.id ||
+              categoryReceipt.articleId.toLowerCase() !== article.id || categoryReceipt.generation !== root.generation || root.generation < 1 ||
+              categoryReceipt.prerequisiteId?.toLowerCase() !== rootChain.prepareTaskId ||
+              categoryReceipt.categoryId.toLowerCase() !== article.categoryId ||
+              categoryReceipt.basis.contentRevision !== article.contentRevision || categoryReceipt.basis.assignmentRevision !== article.assignmentRevision ||
+              categoryReceipt.basis.articleInputHash !== articleFingerprint(article.title, article.sourceId) ||
+              JSON.stringify(categoryReceipt.basis) !== JSON.stringify(tagChain.requiredBasis) ||
+              rootChain.requiredBasis.contentRevision !== categoryReceipt.basis.contentRevision ||
+              rootChain.requiredBasis.articleInputHash !== categoryReceipt.basis.articleInputHash ||
+              categoryReceipt.basis.assignmentRevision < rootChain.requiredBasis.assignmentRevision ||
+              categoryReceipt.basis.assignmentRevision - rootChain.requiredBasis.assignmentRevision > 1) return { kind: 'not_eligible' as const };
+        }
+        const descendants = history.filter(task => task.action === 'scores' && task.prerequisiteId === tags.id);
+        if (descendants.length !== rootChain.targetCount || descendants.some(task => task.state !== 'waiting_dependency' || task.jobId !== null || !task.scoreTargetId) ||
+            new Set(descendants.map(task => task.scoreTargetId)).size !== descendants.length ||
+            (failed.action === 'category' && (tags.state !== 'waiting_dependency' || tags.jobId !== null))) return { kind: 'not_eligible' as const };
+        // Only jobless, unactivated descendants of this exact chain can be retired.
+        if (history.some(task => {
+          if (!unfinished.includes(task.state)) return false;
+          if (task.state !== 'waiting_dependency' || task.jobId !== null) return true;
+          if (task.id === tags.id) return failed.action !== 'category';
+          if (task.action !== 'scores' || task.prerequisiteId !== tags.id) return true;
+          const link = readChainMetadata(task.result, 'scores');
+          return !link || link.rootTaskId !== root.id || link.prepareTaskId !== rootChain.prepareTaskId ||
+            link.requiredBasis !== null || link.requiredHandoff?.taskId !== tags.id || link.requiredHandoff.generation !== tags.generation;
+        })) return { kind: 'not_eligible' as const };
+        prepareTaskId = rootChain.prepareTaskId;
+      }
       const prepare = history.find(task => task.id === prepareTaskId.toLowerCase());
       // Explicit retry is the sole exception to first-time history. Never infer that
       // failed attempts did not dispatch; preserve and validate every prior task.
@@ -270,7 +319,7 @@ export class ArticleJobs extends CatalogStore {
         requiredHandoff: { taskId: tagsTaskId, generation: tagsGeneration, action: 'tags' }, requiredBasis: null }, 'scores');
       if (!root || !tags || !score) throw new Error('Invalid chain metadata');
       await tx.insert(processingTasks).values({ id: categoryTaskId, articleId: article.id, action: 'category', generation: categoryGeneration,
-        state: 'queued', prerequisiteId: prepare.id, result: { articleChain: root }, createdAt: at, updatedAt: at });
+        state: 'queued', prerequisiteId: prepare.id, result: { articleChain: root, ...(failedTaskId ? { explicitPipelineRetry: { version: 1, previousTaskId: failedTaskId } } : {}) }, createdAt: at, updatedAt: at });
       await tx.insert(processingTasks).values({ id: tagsTaskId, articleId: article.id, action: 'tags', generation: tagsGeneration,
         state: 'waiting_dependency', prerequisiteId: categoryTaskId, result: { articleChain: tags }, createdAt: at, updatedAt: at });
       const scoreTaskIds = targets.map(() => randomUUID());

@@ -14,7 +14,7 @@ export function Summary({ articleId, online, refresh }: { articleId: string; onl
     return () => { active = false; };
   }, [articleId, online, refresh]);
   return <section aria-label="Summary"><h3>Summary</h3>
-    {!online ? <p>Summary available online only.</p> : failed ? <p role="status">Could not load summary.</p> : !summary ? <p role="status">Loading summary…</p> : summary.status === 'missing' ? <p>No saved summary.</p> : <>
+    {!online ? <p>Summary available online only.</p> : failed ? <p role="status">Could not load summary.</p> : !summary ? <p role="status">Loading summary…</p> : summary.status === 'missing' ? <p>Zusammenfassung derzeit nicht verfügbar</p> : <>
       <p>Status: {summary.status === 'outdated' ? 'Outdated (content has changed)' : summary.status === 'limited' ? 'Limited' : 'Current'}</p>
       <p style={{ whiteSpace: 'pre-wrap' }}>{summary.text}</p>
       <p>Content revision: {summary.contentRevision} · Completed: <time dateTime={summary.completedAt}>{summary.completedAt}</time></p>

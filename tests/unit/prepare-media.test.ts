@@ -20,6 +20,6 @@ it('prepares a YouTube transcript and publishes it using the existing execution 
   const classifier = { classify: vi.fn(async () => ({ usable: true, probability: 0.9 })) };
   const context = { articleId: 'a', taskId: 't', action: 'prepare' as const, generation: 1, executionToken: 'fence', expectedContentRevision: 0 };
   expect(await prepareArticle({ web, content: { publishTask }, classifier }, { context, originalUrl: 'https://youtu.be/abcdefghijk' })).toEqual({ status: 'succeeded', revision: 1 });
-  expect(classifier.classify).toHaveBeenCalledWith(expect.objectContaining({ text: 'Actual spoken words' }), expect.any(AbortSignal), 't');
+  expect(classifier.classify).toHaveBeenCalledWith(expect.objectContaining({ text: 'Actual spoken words', contentKind: 'transcript' }), expect.any(AbortSignal), 't');
   expect(publishTask).toHaveBeenCalledWith(context, expect.objectContaining({ kind: 'success', content: expect.objectContaining({ text: 'Actual spoken words' }) }));
 });

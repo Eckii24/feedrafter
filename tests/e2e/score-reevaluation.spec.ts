@@ -68,6 +68,7 @@ test('reevaluation shows only authoritative status, polls, handles SSE races and
   });
   await page.goto('/');
   await page.getByRole('button', { name: /First/ }).click();
+  await page.locator('summary').filter({ hasText: /^Score reevaluation$/ }).click();
   const region = page.getByRole('region', { name: 'Score reevaluation' });
   await region.getByRole('button', { name: 'Reevaluate scores' }).click();
   await expect(region.getByText(/awaiting authoritative status/)).toBeVisible();
@@ -101,6 +102,7 @@ test('offline is disabled; lost response is ambiguous and a new request is expli
   });
   await page.goto('/');
   await page.getByRole('button', { name: /First/ }).click();
+  await page.locator('summary').filter({ hasText: /^Score reevaluation$/ }).click();
   const region = page.getByRole('region', { name: 'Score reevaluation' });
   const button = region.getByRole('button', { name: 'Reevaluate scores' });
   await context.setOffline(true);
@@ -131,11 +133,13 @@ test('late admission response cannot appear after switching articles', async ({ 
   await page.route(`**/api/v1/processing-tasks/${taskId}`, route => { gets++; return route.fulfill({ json: status('queued') }); });
   await page.goto('/');
   await page.getByRole('button', { name: /First/ }).click();
+  await page.locator('summary').filter({ hasText: /^Score reevaluation$/ }).click();
   const region = page.getByRole('region', { name: 'Score reevaluation' });
   await region.getByRole('button', { name: 'Reevaluate scores' }).click();
   await expect.poll(() => posts).toBe(1);
   await page.getByRole('button', { name: /Second/ }).click();
   await expect(page.getByRole('heading', { name: 'Second' })).toBeVisible();
+  await page.locator('summary').filter({ hasText: /^Score reevaluation$/ }).click();
   const response = page.waitForResponse(r => r.url().endsWith('/reevaluations'));
   release();
   await response;
@@ -149,6 +153,7 @@ test('HTTP rejection is not described as successful admission', async ({ page })
   await page.route(`**/api/v1/articles/${articleId}/reevaluations`, route => route.fulfill({ status: 404, json: { error: { message: 'Not found' } } }));
   await page.goto('/');
   await page.getByRole('button', { name: /First/ }).click();
+  await page.locator('summary').filter({ hasText: /^Score reevaluation$/ }).click();
   const region = page.getByRole('region', { name: 'Score reevaluation' });
   await region.getByRole('button', { name: 'Reevaluate scores' }).click();
   await expect(region.getByRole('status')).toContainText('Reevaluation request rejected: Not found');

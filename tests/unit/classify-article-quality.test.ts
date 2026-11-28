@@ -8,6 +8,18 @@ const input = { text: 'article text', sourceUrl: 'https://example.com/private' }
 const scope = () => new AbortController().signal;
 
 describe('article quality classifier seam', () => {
+  it.each([false, true])('asks about transcript evidence without requiring article structure (sampled=%s)', async sampled => {
+    const classify = vi.fn<AiPort['classify']>().mockResolvedValue({ kind: 'completed', value: { answers: { usable: { type: 'bool', probability: 0.65 } }, usage: null } });
+    const local = { kind: 'unverified' as const, model: verified().model, limits: { contextTokens: 32000, outputTokens: 4096, framingTokens: 1024, maxRequestBytes: 20000 } };
+    const result = await createArticleQualityClassifier({ classify }, local).classify({ ...input, contentKind: 'transcript', text: 'Spoken words. '.repeat(sampled ? 10000 : 10) }, scope(), 'task');
+    const question = classify.mock.calls[0]![0].questions.usable!;
+    expect(question.instructions).toMatch(/transcript/i);
+    expect(question.instructions).toMatch(/spoken|speech/i);
+    expect(question.instructions).toMatch(/not.*article|article.*not/i);
+    if (sampled) expect(question.instructions).toMatch(/omitted.*not assessed/i);
+    expect(result).toMatchObject({ usable: true, probability: 0.65 });
+    if (sampled) expect(result).toHaveProperty('provenance.coverage', 'sampled');
+  });
   it.each([[0.1, false], [0.5, true], [0.8, true]])('sends the measured request with task ownership and maps %s', async (probability, usable) => {
     const count = vi.fn((s: string) => Buffer.byteLength(s));
     const model = { ...verified(), countTokens: count };

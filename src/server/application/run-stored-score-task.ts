@@ -11,7 +11,7 @@ type Dependencies = {
   inputs: Pick<ScoreTaskInputStore, 'loadResult'>;
   scores: Pick<ScoreStore, 'publishCandidate'>;
   tasks: Pick<TaskStore, 'claimTaskForAction' | 'updateOwnedTask'>;
-  context?: Pick<ContextStore, 'save' | 'resume' | 'claimRepair'>;
+  context?: Pick<ContextStore, 'save' | 'resume' | 'claimRepair' | 'checkDirect'>;
   models: ScoreTaskModels | null | (() => Promise<ScoreTaskModels | null>);
   signal: AbortSignal;
   now?: () => Date;

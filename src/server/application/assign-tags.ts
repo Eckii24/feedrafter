@@ -53,22 +53,33 @@ export async function assignTags(taskId: string, executionToken: string, { input
     }
     return settle('failed', 'tag_task_failure');
   }
-  if (!outcome || typeof outcome !== 'object') return settle('failed', 'invalid_tag_answer');
+  const invalidAnswer = (reason: 'invalid_outcome' | 'invalid_json' | 'fenced_json' | 'invalid_schema' | 'too_many_tags' | 'invalid_label' | 'duplicate_labels' | 'key_too_large' | 'parser_failure') => {
+    // Never include provider output, labels, exceptions, or unvalidated identifiers.
+    try { console.error(JSON.stringify({ event: 'tag_answer_validation_failure', taskId: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(taskId) ? taskId : null, reason })); } catch { /* diagnostics must not affect settlement */ }
+    return settle('failed', 'invalid_tag_answer');
+  };
+  if (!outcome || typeof outcome !== 'object') return invalidAnswer('invalid_outcome');
   if (outcome.kind === 'paused_budget') return settle('paused_budget', outcome.reason);
   if (outcome.kind === 'paused_auth') return settle('paused_auth', 'auth_required');
   if (outcome.kind === 'paused_configuration') return settle('needs_input', 'configuration_required');
-  if (outcome.kind !== 'completed') return settle('failed', 'invalid_tag_answer');
+  if (outcome.kind !== 'completed') return invalidAnswer('invalid_outcome');
+  let answer: unknown;
+  try {
+    if (typeof outcome.value?.text !== 'string') return invalidAnswer('invalid_outcome');
+    try { answer = JSON.parse(outcome.value.text); }
+    catch (error) { return invalidAnswer(error instanceof SyntaxError ? (/^\s*```/.test(outcome.value.text) ? 'fenced_json' : 'invalid_json') : 'parser_failure'); }
+  } catch { return invalidAnswer('parser_failure'); }
+  if (!answer || typeof answer !== 'object' || Array.isArray(answer) || Object.keys(answer).length !== 1 || !Object.hasOwn(answer, 'tags')) return invalidAnswer('invalid_schema');
+  const values = (answer as { tags: unknown }).tags;
+  if (!Array.isArray(values)) return invalidAnswer('invalid_schema');
+  if (values.length > 10) return invalidAnswer('too_many_tags');
   let labels: string[];
+  try { labels = values.map(normalizeTagLabel); }
+  catch { return invalidAnswer('invalid_label'); }
+  if (labels.some(label => label.includes('\0') || Buffer.from(label, 'utf8').toString('utf8') !== label)) return invalidAnswer('invalid_label');
+  if (new Set(labels).size !== labels.length) return invalidAnswer('duplicate_labels');
   try {
-    const answer: unknown = JSON.parse(outcome.value.text);
-    if (!answer || typeof answer !== 'object' || Array.isArray(answer) || Object.keys(answer).length !== 1 || !Object.hasOwn(answer, 'tags')) throw new Error();
-    const values = (answer as { tags: unknown }).tags;
-    if (!Array.isArray(values) || values.length > 10) throw new Error();
-    labels = values.map(normalizeTagLabel);
-    if (labels.some(label => label.includes('\0') || Buffer.from(label, 'utf8').toString('utf8') !== label) || new Set(labels).size !== labels.length) throw new Error();
-  } catch { return settle('failed', 'invalid_tag_answer'); }
-  try {
-    if (!await catalog.tagKeysFit(labels)) return settle('failed', 'invalid_tag_answer');
+    if (!await catalog.tagKeysFit(labels)) return invalidAnswer('key_too_large');
   } catch { return settle('failed', 'tag_validation_failure'); }
   // Publisher entry is the cutoff; do not overwrite an ambiguous committed success.
   if (signal.aborted) return settle('failed', 'cancelled_before_publication');

@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import swagger from '@fastify/swagger';
 import fastifyStatic from '@fastify/static';
 import { resolve } from 'node:path';
+import { registerArticleContentRoute } from './article-content.js';
 import { listReaderArticles, InvalidCursor, type ReaderQuery } from '../adapters/postgres/reader-query.js';
 import { ReaderStore } from '../adapters/postgres/reader-store.js';
 import { SummaryStore } from '../adapters/postgres/summary-store.js';
@@ -22,10 +23,11 @@ import type { Database } from '../adapters/postgres/client.js';
 import type { ImportJobs } from '../adapters/postgres/import-jobs.js';
 import type { KarakeepJobs } from '../adapters/postgres/karakeep-jobs.js';
 import type { ScoreAdmission } from '../adapters/postgres/score-admission.js';
+import type { ArticleJobs } from '../adapters/postgres/article-jobs.js';
 import type { processExplicitArticles, retryFailedPreparation } from '../adapters/postgres/explicit-article-processing.js';
 import type pg from 'pg';
 
-export interface HttpDependencies { db: Database; pool: pg.Pool; origin: string; trustedProxies: string[]; imports?: { jobs: ImportJobs; contextId: string }; karakeep?: KarakeepJobs; scoreAdmission?: ScoreAdmission; processArticles?: (ids: readonly string[]) => ReturnType<typeof processExplicitArticles>; retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => ReturnType<typeof retryFailedPreparation> }
+export interface HttpDependencies { db: Database; pool: pg.Pool; origin: string; trustedProxies: string[]; imports?: { jobs: ImportJobs; contextId: string }; karakeep?: KarakeepJobs; scoreAdmission?: ScoreAdmission; retryScore?: ScoreAdmission['retryFailed']; retryPipeline?: (articleId: string, failedTaskId: string) => ReturnType<ArticleJobs['retryFailedPipeline']>; processArticles?: (ids: readonly string[]) => ReturnType<typeof processExplicitArticles>; retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => ReturnType<typeof retryFailedPreparation> }
 const uuid = { type: 'string', format: 'uuid' } as const;
 const idParams = { type: 'object', additionalProperties: false, required: ['id'], properties: { id: uuid } } as const;
 const errorSchema = { type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'requestId'], properties: { code: { type: 'string' }, message: { type: 'string' }, requestId: { type: 'string' } } } } } as const;
@@ -216,15 +218,17 @@ export async function buildHttpApp(deps: HttpDependencies) {
   app.get('/api/v1/openapi.json', async () => app.swagger());
   app.get('/api/v1/health/live', { schema: { response: { 200: { type: 'object', properties: { status: { const: 'ok' } }, required: ['status'] } } } }, async () => ({ status: 'ok' }));
   app.get('/api/v1/health/ready', { schema: { response: { 200: { type: 'object', properties: { status: { const: 'ok' } }, required: ['status'] }, ...commonResponses } } }, async (req, reply) => {
-    try { const result = await deps.pool.query("select to_regclass('public.articles') is not null and to_regclass('public.processing_runs') is not null and to_regclass('public.app_settings') is not null and to_regclass('drizzle.__drizzle_migrations') is not null as ready"); if (!result.rows[0]?.ready) throw new Error(); const version = await deps.pool.query('select max(created_at)::text as version from drizzle.__drizzle_migrations'); if (version.rows[0]?.version !== '1794510991277') throw new Error(); const epoch = await deps.pool.query('select 1 from catalog_epoch where id = 1'); if (!epoch.rowCount) throw new Error(); return { status: 'ok' }; }
+    try { const result = await deps.pool.query("select to_regclass('public.articles') is not null and to_regclass('public.processing_runs') is not null and to_regclass('public.app_settings') is not null and to_regclass('drizzle.__drizzle_migrations') is not null as ready"); if (!result.rows[0]?.ready) throw new Error(); const version = await deps.pool.query('select max(created_at)::text as version from drizzle.__drizzle_migrations'); if (version.rows[0]?.version !== '1794510991278') throw new Error(); const epoch = await deps.pool.query('select 1 from catalog_epoch where id = 1'); if (!epoch.rowCount) throw new Error(); return { status: 'ok' }; }
     catch { return reply.code(503).send({ error: { code: 'NOT_READY', message: 'Not ready', requestId: req.id } }); }
   });
   app.get<{ Querystring: ReaderQuery }>('/api/v1/articles', { schema: { querystring: { type: 'object', additionalProperties: false, properties: {
     read: { enum: ['unread', 'read', 'all'], default: 'unread' }, sort: { enum: ['date', 'title', 'score'], default: 'date' }, direction: { enum: ['asc', 'desc'], default: 'desc' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, source: uuid, scoreId: { ...uuid, description: 'Required for score sort; must identify an active, non-deleted score' }, kind: { enum: ['article', 'video'] }, title: { type: 'string', minLength: 1, maxLength: 200 }, cursor: { type: 'string', minLength: 1, maxLength: 4096 },
   } }, response: { 200: { type: 'object', required: ['items', 'nextCursor'], properties: { items: { type: 'array', items: articleSchema }, nextCursor: nullableString } }, ...commonResponses } } }, async request => listReaderArticles(deps.db, request.query));
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id', { schema: { params: idParams, response: { 200: articleSchema, ...commonResponses } } }, async (request, reply) => { const row = await reader.getArticle(request.params.id); return row ? articleDto(row) : reply.code(404).send(notFound(request.id)); });
+  app.get<{ Querystring: { ids: string } }>('/api/v1/article-scores', { schema: { querystring: { type: 'object', additionalProperties: false, required: ['ids'], properties: { ids: { type: 'string', maxLength: 1109, pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(,[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}){0,29}$' } } }, response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: { type: 'object', required: ['articleId', 'scores'], properties: { articleId: uuid, scores: { type: 'array', items: scoreResultItem } } } } } }, ...commonResponses } } }, async request => ({ items: (await new ScoreReaderStore(deps.pool).getManyForReader(request.query.ids.split(','))).map(item => ({ articleId: item.articleId, scores: item.items })) }));
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id/scores', { schema: { params: idParams, response: { 200: { type: 'object', additionalProperties: false, required: ['items'], properties: { items: { type: 'array', items: scoreResultItem } } }, ...commonResponses } } }, async (request, reply) => (await new ScoreReaderStore(deps.pool).getForReader(request.params.id)) ?? reply.code(404).send(notFound(request.id)));
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id/summary', { schema: { params: idParams, response: { 200: summarySchema, ...commonResponses } } }, async (request, reply) => (await summaries.getForReader(request.params.id)) ?? reply.code(404).send(notFound(request.id)));
+  registerArticleContentRoute(app, deps.pool);
   // Read task metadata only: result payloads and execution credentials stay private.
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id/processing', { schema: { params: idParams, response: { 200: { type: 'object', required: ['eligibility', 'tasks'], properties: {
     eligibility: { enum: ['eligible', 'ineligible', 'already_started', 'unavailable'] },
@@ -261,6 +265,18 @@ export async function buildHttpApp(deps: HttpDependencies) {
       ? { kind: 'admitted', prepareTaskId: result.prepareTaskId, categoryTaskId: result.admission.categoryTaskId, tagsTaskId: result.admission.tagsTaskId, scoreTaskIds: result.admission.scoreTaskIds }
       : { kind: result.admission.kind, prepareTaskId: result.prepareTaskId };
     return 'prepareTaskId' in result ? { kind: result.kind, prepareTaskId: result.prepareTaskId } : { kind: result.kind };
+  });
+  app.post<{ Params: { id: string }; Body: { failedTaskId: string } }>('/api/v1/articles/:id/pipeline/retry', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['failedTaskId'], properties: { failedTaskId: uuid } }, response: { 202: { type: 'object', required: ['kind'], properties: { kind: { enum: ['admitted', 'not_eligible', 'not_found', 'needs_input', 'already_started'] }, categoryTaskId: uuid, tagsTaskId: uuid, scoreTaskIds: { type: 'array', items: uuid } } }, ...commonResponses } } }, async (request, reply) => {
+    if (!deps.retryPipeline) return reply.code(503).send({ error: { code: 'PROCESSING_UNAVAILABLE', message: 'Article processing unavailable', requestId: request.id } });
+    const result = await deps.retryPipeline(request.params.id, request.body.failedTaskId);
+    return reply.code(202).send(result);
+  });
+  app.post<{ Params: { id: string }; Body: { failedTaskId: string } }>('/api/v1/articles/:id/scores/retry', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['failedTaskId'], properties: { failedTaskId: uuid } }, response: { 202: { type: 'object', required: ['result'], properties: { result: { enum: ['ok', 'not_eligible'] }, task: { type: 'object', required: ['taskId', 'scoreTargetId', 'generation', 'state'], properties: { taskId: uuid, scoreTargetId: uuid, generation: { type: 'integer' }, state: { type: 'string' } } } } }, ...commonResponses } } }, async (request, reply) => {
+    if (!deps.retryScore) return reply.code(503).send({ error: { code: 'SCORE_UNAVAILABLE', message: 'Score retry unavailable', requestId: request.id } });
+    const result = await deps.retryScore(request.params.id, request.body.failedTaskId);
+    if (result.result === 'not_eligible') return reply.code(202).send(result);
+    broadcast('task.changed', result.task.id);
+    return reply.code(202).send({ result: 'ok', task: { taskId: result.task.id, scoreTargetId: result.task.scoreTargetId, generation: result.task.generation, state: result.task.state } });
   });
   app.post<{ Params: { id: string } }>('/api/v1/articles/:id/reevaluations', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, maxProperties: 0 }, response: { 202: { type: 'object', required: ['tasks'], properties: { tasks: { type: 'array', items: { type: 'object', required: ['taskId', 'scoreTargetId', 'generation', 'state'], properties: { taskId: uuid, scoreTargetId: uuid, generation: { type: 'integer' }, state: { type: 'string' } } } } } }, ...commonResponses } } }, async (request, reply) => {
     if (!deps.scoreAdmission) return reply.code(503).send({ error: { code: 'SCORE_UNAVAILABLE', message: 'Score admission unavailable', requestId: request.id } });

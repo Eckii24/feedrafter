@@ -40,15 +40,34 @@ for (const width of [320, 390, 768, 1440]) {
 }
 
 
+test('explicit score retry sends exactly the selected failed task and retains history', async ({ page }) => {
+  await mockApi(page);
+  const failed = '00000000-0000-4000-8000-000000000002';
+  let writes = 0;
+  await page.route(`**/api/v1/articles/${id}/scores/retry`, route => { writes++; expect(route.request().postDataJSON()).toEqual({ failedTaskId: failed }); return route.fulfill({ status: 202, json: { result: 'ok', task: { taskId: 'new', scoreTargetId: id, generation: 2, state: 'queued' } } }); });
+  await page.route(`**/api/v1/articles/${id}/processing`, route => route.fulfill({ json: { eligibility: 'already_started', tasks: [{ id: failed, action: 'scores', generation: 1, state: 'failed', errorCode: 'score_task_failure', scoreTargetId: id }, ...(writes ? [{ id: 'new', action: 'scores', generation: 2, state: 'queued', errorCode: null, scoreTargetId: id }] : [])] } }));
+  await page.goto('/'); await page.getByRole('button', { name: /A thoughtful article/ }).click();
+  await page.getByText('Processing controls and history', { exact: true }).click();
+  await expect(page.getByText(/new AI request/i)).toBeVisible();
+  expect(writes).toBe(0);
+  await page.getByRole('button', { name: /Retry failed score/ }).click();
+  await expect(page.getByText(/Score retry admitted/)).toBeVisible();
+  await expect(page.getByText(/scores: failed.*score_task_failure/)).toBeVisible();
+  await expect(page.getByText(/scores: queued/)).toBeVisible();
+  expect(writes).toBe(1);
+});
+
 test('automatic preparation history survives reload and cannot be retried', async ({ page }) => {
   await mockApi(page);
   await page.route(`**/api/v1/articles/${id}/processing`, route => route.fulfill({ json: { eligibility: 'already_started', tasks: [{ id: 'prepare', action: 'prepare', generation: 1, state: 'failed', errorCode: 'content_unusable', scoreTargetId: null, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', endedAt: null }] } }));
   await page.goto('/');
   await page.getByRole('button', { name: /A thoughtful article/ }).click();
+  await page.getByText('Processing controls and history', { exact: true }).click();
   await expect(page.getByText(/prepare: failed.*content_unusable/i)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Process article', exact: true })).toBeDisabled();
   await page.reload();
   await page.getByRole('button', { name: /A thoughtful article/ }).click();
+  await page.getByText('Processing controls and history', { exact: true }).click();
   await expect(page.getByText(/prepare: failed.*content_unusable/i)).toBeVisible();
 });
 
@@ -62,12 +81,14 @@ test('recovers from a transient status failure on mobile and after reload', asyn
   });
   await page.goto('/');
   await page.getByRole('button', { name: /A thoughtful article/ }).click();
-  await expect(page.getByText('Processing status could not be confirmed.')).toBeVisible();
+  await page.getByText('Processing controls and history', { exact: true }).click();
+  await expect(page.getByText('Status unavailable')).toBeVisible();
   await expect(page.getByText(/prepare: failed.*content_unusable/)).toBeVisible({ timeout: 8000 });
-  await expect(page.getByText('Processing status could not be confirmed.')).toHaveCount(0);
+  await expect(page.getByText('Status unavailable')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.reload();
   await page.getByRole('button', { name: /A thoughtful article/ }).click();
+  await page.getByText('Processing controls and history', { exact: true }).click();
   await expect(page.getByText(/prepare: failed.*content_unusable/)).toBeVisible();
 });
 
@@ -76,6 +97,7 @@ test('explains excerpt-based classification without claiming a specific result u
   await page.route(`**/api/v1/articles/${id}/processing`, route => route.fulfill({ json: { eligibility: 'already_started', tasks: [{ id: 'category', action: 'category', generation: 1, state: 'succeeded', errorCode: null, scoreTargetId: null }] } }));
   await page.goto('/');
   await page.getByRole('button', { name: /A thoughtful article/ }).click();
+  await page.getByText('Processing controls and history', { exact: true }).click();
   await expect(page.getByText(/long content may be classified and tagged using excerpts/i)).toBeVisible();
   await expect(page.getByText(/category: succeeded/i)).toBeVisible();
 });
@@ -86,6 +108,7 @@ test('explains video eligibility when its URL is missing', async ({ page }) => {
   await page.route(`**/api/v1/articles/${id}/processing`, route => route.fulfill({ json: { eligibility: 'ineligible', tasks: [] } }));
   await page.goto('/');
   await page.getByRole('button', { name: /A thoughtful article/ }).click();
+  await page.getByText('Processing controls and history', { exact: true }).click();
   await expect(page.getByText('First-time processing requires an article or video with a URL.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Process article', exact: true })).toBeDisabled();
 });
@@ -108,6 +131,7 @@ test('explicit processing reports admission and authoritative task failure', asy
   });
   await page.goto('/');
   await page.getByRole('button', { name: /A thoughtful article/ }).click();
+  await page.getByText('Processing controls and history', { exact: true }).click();
   await page.getByRole('button', { name: 'Process article', exact: true }).click();
   await expect(page.getByText(/category: failed.*configuration_required/i)).toBeVisible();
   await expect(page.getByText(/tags: waiting_dependency/i)).toBeVisible();
@@ -122,6 +146,7 @@ test('processing unavailable is shown as unconfirmed rather than successful', as
     : route.fulfill({ status: 503, json: { error: { message: 'Article processing unavailable' } } }));
   await page.goto('/');
   await page.getByRole('button', { name: /A thoughtful article/ }).click();
+  await page.getByText('Processing controls and history', { exact: true }).click();
   await page.getByRole('button', { name: 'Process article', exact: true }).click();
   await expect(page.getByText(/Could not confirm processing request/)).toBeVisible();
   await expect(page.getByText(/Processing admitted/)).toHaveCount(0);
@@ -141,6 +166,7 @@ test('explicit retry shows disclosure, sends failed task once and refreshes hist
   });
   await page.goto('/');
   await page.getByRole('button', { name: /A thoughtful article/ }).click();
+  await page.getByText('Processing controls and history', { exact: true }).click();
   await expect(page.getByText(/new AI request may send/i)).toBeVisible();
   const button = page.getByRole('button', { name: 'Retry failed preparation' });
   await button.click();

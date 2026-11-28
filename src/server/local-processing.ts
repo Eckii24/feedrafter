@@ -8,6 +8,8 @@ import type { Database } from './adapters/postgres/client.js';
 import { processExplicitArticles, retryFailedPreparation } from './adapters/postgres/explicit-article-processing.js';
 import { assertLocalInferenceQueuesEmpty } from './adapters/postgres/local-queue-preflight.js';
 import { startAutomaticImportProcessing } from './adapters/postgres/import-jobs.js';
+import { ArticleJobs } from './adapters/postgres/article-jobs.js';
+import { ScoreAdmission } from './adapters/postgres/score-admission.js';
 import { startScoreWorker } from './adapters/postgres/score-worker.js';
 import { PostgresUsageAdmissionStore } from './adapters/postgres/usage-admission-store.js';
 import { createPublicWeb } from './adapters/web/request.js';
@@ -69,6 +71,8 @@ export async function startLocalProcessing(deps: { db: Database; pool: pg.Pool; 
       const web = overrides?.web ?? createPublicWeb();
       const automatic = await startAutomaticImportProcessing({ db, pool, boss, web, classifier: quality });
       return {
+        retryPipeline: (articleId: string, failedTaskId: string) => new ArticleJobs(db, boss).retryFailedPipeline(articleId, failedTaskId, new Date()),
+        retryScore: (articleId: string, failedTaskId: string) => new ScoreAdmission(db, boss).retryFailed(articleId, failedTaskId),
         processArticles: (ids: readonly string[]) => processExplicitArticles({ db, boss, web, classifier: quality }, ids),
         retryPreparation: (attempts: readonly { articleId: string; failedTaskId: string }[]) => retryFailedPreparation({ db, boss, web, classifier: quality }, attempts),
         async close() { try { await automatic.close(); } finally { try { await articles.close(); } finally { await scores.close(); } } },

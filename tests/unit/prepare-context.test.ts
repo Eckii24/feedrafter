@@ -134,6 +134,38 @@ describe('prepareContext', () => {
       byteLength.mockRestore();
     }
   });
+  it('plans 300k characters with a bounded reconstructed UTF-8 request sizer', () => {
+    const x = base();
+    const content = 'alpha 😀 é " \\ \n '.repeat(18000);
+    expect(content.length).toBeGreaterThanOrEqual(300000);
+    let calls = 0, bytes = 0;
+    const tokenizer = (s: string) => {
+      calls++;
+      bytes += Buffer.byteLength(s);
+      const text = (JSON.parse(s) as { context: { content: string } }).context.content;
+      const passages = [];
+      for (let start = 0; start < text.length;) {
+        let end = Math.min(start + 256, text.length);
+        if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]!) && /[\uDC00-\uDFFF]/.test(text[end]!)) end--;
+        passages.push({ id: `p${passages.length}`, text: text.slice(start, end) });
+        start = end;
+      }
+      const request = JSON.stringify({ system: 'evidence', user: JSON.stringify({ passages }) });
+      return Buffer.byteLength(request) > 20000 ? 100000 : Buffer.byteLength(request);
+    };
+    const input = modified(x, { article: { ...x.article, content }, tokenizer, sizing: 'utf8-bytes', forceChunks: true, limits: { contextTokens: 20000, outputTokens: 0, framingTokens: 0 } });
+    const plan = prepareContext(input);
+    expect(plan.kind).toBe('chunks');
+    if (plan.kind !== 'chunks') throw new Error('expected chunks');
+    expect(plan.chunks.map(c => c.request.context.content).join('')).toBe(content);
+    for (const chunk of plan.chunks) {
+      expect(chunk.inputTokens).toBe(tokenizer(chunk.serialized));
+      expect(chunk.inputTokens).toBeLessThanOrEqual(20000);
+      expect(chunk.request.context.content).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u);
+    }
+    expect(calls).toBeLessThan(4098);
+    expect(bytes).toBeLessThan(16 * 1024 * 1024 + 2 * Buffer.byteLength(JSON.stringify(content)));
+  });
   it('bounds total provider prefix search work for pathological non-monotonic tokenizers', () => {
     const x = base();
     let calls = 0, bytes = 0;

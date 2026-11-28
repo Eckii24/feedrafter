@@ -35,7 +35,7 @@ export async function buildApplication(config: AppConfig, overrides?: Parameters
       }, [context.id], Boolean(local));
       imports = { jobs, contextId: context.id };
     }
-    const app = await buildHttpApp({ db: database.db, pool: database.pool, origin: config.origin, trustedProxies: config.trustedProxies, ...(local ? { processArticles: local.processArticles, retryPreparation: local.retryPreparation } : {}), ...(imports ? { imports } : {}), ...(karakeep ? { karakeep } : {}) });
+    const app = await buildHttpApp({ db: database.db, pool: database.pool, origin: config.origin, trustedProxies: config.trustedProxies, ...(local ? { processArticles: local.processArticles, retryPreparation: local.retryPreparation, retryScore: local.retryScore, retryPipeline: local.retryPipeline } : {}), ...(imports ? { imports } : {}), ...(karakeep ? { karakeep } : {}) });
     return { app, async close() { if (recovery) clearInterval(recovery); try { await app.close(); } finally { try { await local?.close(); } finally { try { if (boss) await boss.stop({ timeout: 30000 }); } finally { await database.close(); } } } } };
   } catch (error) { if (recovery) clearInterval(recovery); await local?.close().catch(() => {}); if (boss) await boss.stop().catch(() => {}); await database.close(); throw error; }
 }

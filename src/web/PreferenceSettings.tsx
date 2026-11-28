@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { request } from './api';
+import { SettingsGroup } from './SettingsGroup';
 import { SourcePermissionSettings } from './SourcePermissionSettings';
 
 type Kind = 'tags' | 'sources';
@@ -78,9 +79,9 @@ export function PreferenceSettings({ online, onBack }: { online: boolean; onBack
       <label>Vote half-life (days)<input type="number" min="0" step="any" required value={halfLife} disabled={!online || !loaded || busy} onChange={e => setHalfLife(e.target.value)} /></label>
       <button ref={saveButton} disabled={!online || !loaded || busy}>Save half-life</button>
     </form>
-    <PreferenceList kind="tags" online={online} revision={revision} />
-    <PreferenceList kind="sources" online={online} revision={revision} />
-    <SourcePermissionSettings online={online} />
+    <SettingsGroup title="Browse tag preferences"><PreferenceList kind="tags" online={online} revision={revision} /></SettingsGroup>
+    <SettingsGroup title="Browse source preferences"><PreferenceList kind="sources" online={online} revision={revision} /></SettingsGroup>
+    <SettingsGroup title="Manage source fallback permissions"><SourcePermissionSettings online={online} /></SettingsGroup>
   </main>;
 }
 

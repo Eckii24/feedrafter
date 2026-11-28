@@ -10,6 +10,7 @@ import { buildApplication } from '../../src/server/composition-root.js';
 import type { AppConfig } from '../../src/server/config.js';
 import type { AiPort } from '../../src/server/ports/ai.js';
 import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
+import { linkedScoreFixture } from '../helpers/linked-score-fixture.js';
 import { eventually } from '../helpers/article-processing-fixture.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 
@@ -25,6 +26,10 @@ it('wires only explicit local processing, enforces admission caps, and refuses p
     await db.pool.query('update score_definitions set active=(id=(select id from score_definitions order by id limit 1))');
     const imports = new ImportStore(db.db);
     const context = await imports.ensureContext('synthetic-local', 'fixture');
+    const target = (await db.pool.query('select id from score_definitions where active limit 1')).rows[0].id as string;
+    const linked = await linkedScoreFixture(db, context.id, target, new Date());
+    await db.pool.query("update processing_tasks set state='failed',error_code='score_task_failure',ended_at=now() where id=$1", [linked.score.id]);
+    await db.pool.query("update model_roles set provider='openai-codex',model='gpt-6-luna' where role='tags'");
     const rows = await imports.importPageWithIdentities(context.id, [0, 1, 2].map(() => ({ id: randomUUID(), title: 'Synthetic report', url: `https://example.com/${randomUUID()}`, author: null, publishedAt: null, feedId: null, feedTitle: null })), new Date());
     const selected = rows[0]!.id; const capped = rows[1]!.id; const unselected = rows[2]!.id;
     const base: AppConfig = { databaseUrl: url, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [] };
@@ -58,6 +63,7 @@ it('wires only explicit local processing, enforces admission caps, and refuses p
     app = await buildApplication(base, overrides);
     const request = { method: 'POST' as const, url: `/api/v1/articles/${selected}/processing`, headers: { host: 'localhost:3000', 'content-type': 'application/json' }, payload: '{}' };
     expect((await app.app.inject(request)).statusCode).toBe(503);
+    expect((await app.app.inject({ method: 'POST', url: `/api/v1/articles/${linked.article}/scores/retry`, headers: { host: 'localhost:3000', origin: 'http://localhost:3000' }, payload: { failedTaskId: linked.score.id } })).statusCode).toBe(503);
     expect(usage).toBeUndefined();
     await app.close(); app = undefined;
     app = await buildApplication({ ...base, localProcessing: { classifierDaily: 5, classifierConcurrency: 1, automaticDaily: 1, automaticConcurrency: 1, typesafeKey: 'not-used' } }, overrides);
@@ -81,6 +87,18 @@ it('wires only explicit local processing, enforces admission caps, and refuses p
     expect(await usage!.executeAttempt(intent, scope, async (_signal, permit) => { permit.consume(); return success; })).toMatchObject({ kind: 'completed' });
     expect(await usage!.executeAttempt(intent, scope, async () => success)).toMatchObject({ kind: 'paused_budget', reason: 'daily_limit' });
     expect(await usage!.executeAttempt({ provider: 'openai-codex', model: 'gpt-6-luna', role: 'tags', bucket: 'automatic' }, { bucket: 'automatic', signal: scope.signal }, async () => success)).toMatchObject({ kind: 'paused_budget', reason: 'daily_limit' });
+    const beforeRetry = (await db.pool.query('select * from processing_tasks where id=$1', [linked.score.id])).rows[0];
+    const ledgerBefore = (await db.pool.query('select * from usage_ledger order by id')).rows;
+    const retry = await app.app.inject({ method: 'POST', url: `/api/v1/articles/${linked.article}/scores/retry`, headers: { host: 'localhost:3000', origin: 'http://localhost:3000' }, payload: { failedTaskId: linked.score.id } });
+    expect(retry.statusCode).toBe(202); expect(retry.json().result).toBe('ok');
+    const retryId = retry.json().task.taskId as string;
+    await eventually(async () => (await linked.tasks.getTask(retryId))?.state === 'paused_budget');
+    expect(await linked.tasks.getTask(retryId)).toMatchObject({ errorCode: 'daily_limit', generation: 2 });
+    expect((await db.pool.query('select * from processing_tasks where id=$1', [linked.score.id])).rows[0]).toEqual(beforeRetry);
+    expect((await db.pool.query('select * from usage_ledger order by id')).rows).toEqual(ledgerBefore);
+    expect(calls).toEqual(['quality', 'category', 'tags', 'scores']);
+    const again = await app.app.inject({ method: 'POST', url: `/api/v1/articles/${linked.article}/scores/retry`, headers: { host: 'localhost:3000', origin: 'http://localhost:3000' }, payload: { failedTaskId: linked.score.id } });
+    expect(again.json()).toEqual({ result: 'not_eligible' });
     const denied = await app.app.inject({ ...request, url: `/api/v1/articles/${capped}/processing` });
     expect(denied.json().kind).toBe('failed');
     expect(calls).toEqual(['quality', 'category', 'tags', 'scores']);

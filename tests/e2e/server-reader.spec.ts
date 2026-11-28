@@ -47,7 +47,20 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await new Promise<void>((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
     app = await buildHttpApp({ db: database.db, pool: database.pool, origin: `http://127.0.0.1:${port}`, trustedProxies: [] });
     await app.listen({ host: '127.0.0.1', port });
+    await page.setViewportSize({ width: 320, height: 850 });
+    let bulkReads = 0; let individualReads = 0;
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (path === '/api/v1/article-scores') bulkReads++;
+      if (/\/api\/v1\/articles\/[^/]+\/scores$/.test(path)) individualReads++;
+    });
     await page.goto(`http://127.0.0.1:${port}/`);
+    await expect(page.getByRole('button', { name: /Real server article/ })).toContainText('Browser rank: 0');
+    await expect(page.getByRole('button', { name: /Second server article/ })).toContainText('Browser rank: 75.5');
+    await expect(page.getByRole('button', { name: /Unscored server article/ })).toContainText('Browser rank: Not scored');
+    expect(bulkReads).toBe(1);
+    expect(individualReads).toBe(0);
+    await page.setViewportSize({ width: 1280, height: 850 });
     await page.getByText('Search & filters').click();
     await expect(page.getByLabel('Sort by')).toHaveValue('date');
     await page.getByLabel('Sort by').selectOption('score');
@@ -246,6 +259,7 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await expect(page.getByRole('group', { name: 'Previously voted detached tags' })).toHaveCount(0);
     await expect(feedback.getByRole('status')).toHaveText('Vote removed.');
     await expect(neutral).toBeFocused();
+    await page.getByText('More article actions', { exact: true }).click();
     await page.getByRole('button', { name: 'Select for mail' }).click();
     await expect(page.getByRole('button', { name: 'Remove from mail queue' })).toBeVisible();
     await page.getByRole('button', { name: 'Remove from mail queue' }).click();

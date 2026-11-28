@@ -71,6 +71,13 @@
       "when": 1794510991277,
       "tag": "0009_source_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794510991278,
+      "tag": "0010_automatic_budget_default",
+      "breakpoints": true
     }
   ]
 }

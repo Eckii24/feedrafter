@@ -9,6 +9,11 @@ import { enqueueScoreTask, provisionScoreQueue, SCORE_QUEUE, ScoreAdmission } fr
 import { processingTasks } from '../../src/server/adapters/postgres/schema/index.js';
 import { ScoreStore } from '../../src/server/adapters/postgres/score-store.js';
 import { TaskStore } from '../../src/server/adapters/postgres/task-store.js';
+import { linkedScoreFixture } from '../helpers/linked-score-fixture.js';
+import { startScoreWorker } from '../../src/server/adapters/postgres/score-worker.js';
+import type { AiPort } from '../../src/server/ports/ai.js';
+import { PostgresUsageAdmissionStore } from '../../src/server/adapters/postgres/usage-admission-store.js';
+import { UsageService } from '../../src/server/application/usage.js';
 
 const docker = (...args: string[]) => execFileSync('docker', ['--host', 'unix:///var/run/docker.sock', ...args], { encoding: 'utf8' }).trim();
 let container = '';
@@ -59,6 +64,118 @@ beforeEach(async () => {
   const context = (await database.pool.query("insert into import_contexts(instance,account) values ($1,'account') returning id", [randomUUID()])).rows[0].id;
   article = (await database.pool.query("insert into articles(context_id,freshrss_id,imported_at) values ($1,'item',now()) returning id", [context])).rows[0].id;
   targets = (await database.pool.query("insert into score_definitions(name,description,prompt) values ('one','','prompt'),('two','','prompt') returning id")).rows.map(r => r.id as string).sort();
+});
+
+it('explicitly retries one failed linked score exactly once without changing its history', async () => {
+  const context = (await database.pool.query('select context_id from articles where id=$1', [article])).rows[0].context_id;
+  const f = await linkedScoreFixture(database, context, targets[0]!, now);
+  await database.pool.query("update processing_tasks set state='failed',error_code='score_task_failure',ended_at=$2 where id=$1", [f.score.id, now]);
+  const before = (await database.pool.query('select * from processing_tasks where id=$1', [f.score.id])).rows[0];
+  const attempts = await Promise.all(Array.from({ length: 4 }, () => admission.retryFailed(f.article, f.score.id, now)));
+  const accepted = attempts.filter(r => r.result === 'ok');
+  expect(accepted).toHaveLength(1);
+  const retry = accepted[0]!.task!;
+  expect(retry).toMatchObject({ articleId: f.article, action: 'scores', scoreTargetId: targets[0], generation: 2, state: 'queued', prerequisiteId: f.tag.id, result: { articleChain: f.consumer, retryOf: f.score.id } });
+  expect((await database.pool.query('select * from processing_tasks where id=$1', [f.score.id])).rows[0]).toEqual(before);
+  expect(await jobs(f.article)).toEqual([{ id: retry.jobId, data: { taskId: retry.id }, state: 'created', retry_limit: 0 }]);
+});
+
+it('rolls back the explicit retry if queue admission fails', async () => {
+  const context = (await database.pool.query('select context_id from articles where id=$1', [article])).rows[0].context_id;
+  const f = await linkedScoreFixture(database, context, targets[0]!, now);
+  await database.pool.query("update processing_tasks set state='failed',ended_at=$2 where id=$1", [f.score.id, now]);
+  vi.spyOn(boss, 'send').mockRejectedValueOnce(new Error('queue failure'));
+  await expect(admission.retryFailed(f.article, f.score.id, now)).rejects.toThrow('queue failure');
+  const rows = (await database.pool.query("select id,state from processing_tasks where article_id=$1 and action='scores'", [f.article])).rows;
+  expect(rows).toEqual([{ id: f.score.id, state: 'failed' }]);
+  expect(await jobs(f.article)).toEqual([]);
+});
+
+it('runs the retried linked task through the ordinary score worker and publishes', async () => {
+  const context = (await database.pool.query('select context_id from articles where id=$1', [article])).rows[0].context_id;
+  const f = await linkedScoreFixture(database, context, targets[0]!, now);
+  await database.pool.query("update processing_tasks set state='failed',error_code='score_task_failure',ended_at=$2 where id=$1", [f.score.id, now]);
+  await database.pool.query("update model_roles set provider='fake', model=case role when 'scores' then 'classifier' else 'generator' end where role in ('scores','context_reduction')");
+  const classifier = { model: { provider: 'fake', model: 'classifier' }, limits: { contextTokens: 10000, outputTokens: 100, framingTokens: 1 }, countTokens: () => 1 };
+  const models = { classifier, generator: { ...classifier, model: { provider: 'fake', model: 'generator' } } };
+  const classify = vi.fn<AiPort['classify']>().mockResolvedValue({ kind: 'completed', value: { answers: { score: { type: 'score', score: 3, confidence: 1, criteria: [] } }, usage: null } });
+  const admitted = await admission.retryFailed(f.article, f.score.id, now);
+  if (admitted.result !== 'ok') throw new Error('retry not admitted');
+  const worker = await startScoreWorker({ ...database, boss, ai: { classify, generate: vi.fn(), createRestrictedSession: vi.fn() }, resolveModels: async () => models });
+  try {
+    await eventually(async () => (await f.tasks.getTask(admitted.task.id))?.state === 'succeeded');
+    expect(classify).toHaveBeenCalledOnce();
+    expect(await new ScoreStore(database.db).get(f.article, targets[0]!)).toMatchObject({ value: 75 });
+    expect(await f.tasks.getTask(f.score.id)).toMatchObject({ state: 'failed', errorCode: 'score_task_failure' });
+  } finally { await worker.close(); }
+}, 30000);
+
+it('retries a failed consumed repair with an isolated checkpoint while retaining its usage cap', async () => {
+  const context = (await database.pool.query('select context_id from articles where id=$1', [article])).rows[0].context_id;
+  const f = await linkedScoreFixture(database, context, targets[0]!, now);
+  await database.pool.query('update article_contents set text=$2 where article_id=$1', [f.article, 'synthetic evidence '.repeat(180)]);
+  await database.pool.query('update score_definitions set include_content=true where id=$1', [targets[0]]);
+  await database.pool.query("update model_roles set provider='fake', model=case role when 'scores' then 'classifier' else 'generator' end where role in ('scores','context_reduction')");
+  const countTokens = (text: string) => Buffer.byteLength(text);
+  const classifier = { model: { provider: 'fake', model: 'classifier' }, limits: { contextTokens: 600, outputTokens: 20, framingTokens: 10 }, countTokens };
+  const generator = { model: { provider: 'fake', model: 'generator' }, limits: { contextTokens: 750, outputTokens: 20, framingTokens: 10 }, countTokens };
+  const usage = new UsageService(new PostgresUsageAdmissionStore(database.pool, { now: () => new Date() }, database.pool, { automatic: { daily: 3, concurrency: 1 } }));
+  const terminal = { status: 'succeeded' as const, inputTokens: null, outputTokens: null, costUsd: null, tokensSource: 'unknown' as const, costSource: 'unknown' as const, outcomeCode: null };
+  const sent: { taskId: string | undefined; repair: boolean }[] = [];
+  const ai: AiPort = {
+    async generate(request, scope) {
+      return usage.executeAttempt({ ...request.model, role: request.role, bucket: scope.bucket, ...(scope.taskId ? { taskId: scope.taskId } : {}) }, scope, async (_signal, permit) => {
+        permit.consume(); sent.push({ taskId: scope.taskId, repair: request.system.startsWith('Repair') });
+        return { kind: 'success', value: { text: sent.length <= 2 ? 'invalid' : '{"items":[]}', usage: null }, terminal };
+      });
+    },
+    async classify() { throw new Error('classification must not be reached'); },
+    async createRestrictedSession() { throw new Error('unexpected session'); },
+  };
+  await boss.send(SCORE_QUEUE, { taskId: f.score.id }, { retryLimit: 0 });
+  const worker = await startScoreWorker({ ...database, boss, ai, resolveModels: async () => ({ classifier, generator }) });
+  try {
+    await eventually(async () => (await f.tasks.getTask(f.score.id))?.state === 'failed');
+    const failed = (await database.pool.query('select * from processing_tasks where id=$1', [f.score.id])).rows[0];
+    expect(failed.error_code).toBe('score_task_failure');
+    const old = (await database.pool.query('select p.id,p.task_id,p.generation,c.state from context_plans p join context_checkpoints c on c.plan_id=p.id where p.task_id=$1', [f.score.id])).rows;
+    expect(old).toHaveLength(1);
+    expect(old[0].state).toMatchObject({ version: 3, completedChunks: 0, repairStartedChunkIds: [expect.any(String)] });
+    expect(sent).toEqual([{ taskId: f.score.id, repair: false }, { taskId: f.score.id, repair: true }]);
+    const ledger = (await database.pool.query('select * from usage_ledger order by id')).rows;
+    expect(ledger).toHaveLength(2);
+    const retry = await admission.retryFailed(f.article, f.score.id, now);
+    if (retry.result !== 'ok') throw new Error('retry not admitted');
+    expect(retry.task).toMatchObject({ generation: 2, state: 'queued', result: { retryOf: f.score.id } });
+    expect(retry.task.id).not.toBe(f.score.id);
+    await eventually(async () => (await f.tasks.getTask(retry.task.id))?.state === 'paused_budget');
+    expect(await f.tasks.getTask(retry.task.id)).toMatchObject({ state: 'paused_budget', errorCode: 'daily_limit' });
+    const fresh = (await database.pool.query('select p.id,p.task_id,p.generation,c.state from context_plans p join context_checkpoints c on c.plan_id=p.id where p.task_id=$1', [retry.task.id])).rows;
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0].id).not.toBe(old[0].id);
+    expect(fresh[0]).toMatchObject({ task_id: retry.task.id, generation: 2, state: { version: 3, completedChunks: 1, repairStartedChunkIds: [], coverage: { complete: false } } });
+    expect(sent).toEqual([{ taskId: f.score.id, repair: false }, { taskId: f.score.id, repair: true }, { taskId: retry.task.id, repair: false }]);
+    expect((await database.pool.query('select * from processing_tasks where id=$1', [f.score.id])).rows[0]).toEqual(failed);
+    expect((await database.pool.query('select p.id,p.task_id,p.generation,c.state from context_plans p join context_checkpoints c on c.plan_id=p.id where p.task_id=$1', [f.score.id])).rows).toEqual(old);
+    const after = (await database.pool.query('select * from usage_ledger order by id')).rows;
+    expect(after).toHaveLength(3);
+    expect(after.filter(row => row.task_id === f.score.id)).toEqual(ledger);
+    expect(after.filter(row => row.task_id === retry.task.id)).toHaveLength(1);
+    expect(await new ScoreStore(database.db).get(f.article, targets[0]!)).toBeNull();
+  } finally { await worker.close(); }
+}, 30000);
+
+it.each(['stale basis', 'nonfailed', 'newer', 'inactive', 'wrong article', 'missing linkage'] as const)('refuses explicit retry for %s', async reason => {
+  const context = (await database.pool.query('select context_id from articles where id=$1', [article])).rows[0].context_id;
+  const f = await linkedScoreFixture(database, context, targets[0]!, now);
+  await database.pool.query("update processing_tasks set state='failed',ended_at=$2 where id=$1", [f.score.id, now]);
+  if (reason === 'stale basis') await database.pool.query("update articles set title='changed' where id=$1", [f.article]);
+  if (reason === 'nonfailed') await database.pool.query("update processing_tasks set state='paused_budget' where id=$1", [f.score.id]);
+  if (reason === 'newer') await f.tasks.createTask({ articleId: f.article, action: 'scores', scoreTargetId: targets[0], generation: 2, state: 'failed', createdAt: now, updatedAt: now });
+  if (reason === 'inactive') await database.pool.query('update score_definitions set active=false where id=$1', [targets[0]]);
+  if (reason === 'missing linkage') await database.pool.query('update processing_tasks set prerequisite_id=null,result=null where id=$1', [f.score.id]);
+  expect(await admission.retryFailed(reason === 'wrong article' ? article : f.article, f.score.id, now)).toEqual({ result: 'not_eligible' });
+  expect(await jobs(f.article)).toEqual([]);
 });
 
 it('snapshots only active nondeleted targets, persists ordinary jobs before any consumer, and handles empty and missing', async () => {

@@ -12,7 +12,7 @@ type Dependencies = {
   ai: AiPort;
   scores: Pick<ScoreStore, 'publishCandidate'>;
   tasks: Pick<TaskStore, 'updateOwnedTask'>;
-  context?: Pick<ContextStore, 'save' | 'resume' | 'claimRepair'>;
+  context?: Pick<ContextStore, 'save' | 'resume' | 'claimRepair' | 'checkDirect'>;
   now?: () => Date;
 };
 

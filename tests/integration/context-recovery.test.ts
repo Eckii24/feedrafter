@@ -3,13 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { ContextStore } from '../../src/server/adapters/postgres/context-store.js';
 import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
 import { processContextChunks, type ScoreContextTask } from '../../src/server/application/process-context-chunks.js';
+import { runDirectScoreTask } from '../../src/server/application/run-direct-score-task.js';
 import type { AiPort } from '../../src/server/ports/ai.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 
 const countTokens = (text: string) => Buffer.byteLength(text);
 const classifier = { model: { provider: 'fixture', model: 'classify' }, limits: { contextTokens: 600, outputTokens: 20, framingTokens: 10 }, countTokens };
 const generator = { model: { provider: 'fixture', model: 'generate' }, limits: { contextTokens: 750, outputTokens: 20, framingTokens: 10 }, countTokens };
-const success = { kind: 'completed' as const, value: { text: '{"items":[{"questionIndex":0,"polarity":"support","text":"evidence","quotes":["abc"]}]}', usage: null } };
+const success = { kind: 'completed' as const, value: { text: '{"items":[{"questionIndex":0,"polarity":"support","text":"evidence","passageIds":["p0"]}]}', usage: null } };
 
 async function seed(db: Awaited<ReturnType<typeof createUsageDatabase>>): Promise<ScoreContextTask> {
   const context = (await db.pool.query("insert into import_contexts(instance,account) values ('recovery','account') returning id")).rows[0].id as string;
@@ -24,12 +25,89 @@ function fake() {
 }
 
 describe('score evidence recovery', () => {
-  it.each(['text', 'quote'] as const)('repairs JSONB-incompatible NUL in evidence %s before saving', async field => {
+  it('parks fully scanned empty evidence with an accurate diagnostic', async () => {
     const db = await createUsageDatabase();
     try {
       await migrateDatabase(db.pool);
       const task = await seed(db), store = new ContextStore(db.db), ai = fake();
-      const item = { questionIndex: 0, polarity: 'support', text: field === 'text' ? 'bad\0text' : 'evidence', quotes: [field === 'quote' ? 'abc\0' : 'abc'] };
+      ai.generate.mockResolvedValue({ kind: 'completed', value: { text: '{"items":[]}', usage: null } });
+      const tasks = { updateOwnedTask: vi.fn().mockResolvedValue({}) }, scores = { publishCandidate: vi.fn() };
+      expect(await runDirectScoreTask(task, { ai, context: store, tasks, scores })).toEqual({ kind: 'needs_input' });
+      expect(tasks.updateOwnedTask).toHaveBeenCalledWith(task.owner.taskId, task.owner.executionToken, expect.objectContaining({ state: 'needs_input', errorCode: 'evidence_missing' }));
+      expect(ai.classify).not.toHaveBeenCalled(); expect(scores.publishCandidate).not.toHaveBeenCalled();
+      expect((await db.pool.query('select state from context_checkpoints')).rows[0].state.coverage.complete).toBe(true);
+    } finally { await db.dispose(); }
+  }, 30000);
+  it('refuses direct classification when a score task already has a chunk plan', async () => {
+    const db = await createUsageDatabase();
+    try {
+      await migrateDatabase(db.pool);
+      const task = await seed(db), store = new ContextStore(db.db), ai = fake();
+      ai.generate.mockResolvedValueOnce(success).mockResolvedValue({ kind: 'paused_auth' });
+      expect(await processContextChunks(task, ai, store)).toMatchObject({ kind: 'paused_auth', progress: { completedChunks: 1 } });
+      const before = (await db.pool.query('select plan_id,state from context_checkpoints')).rows;
+      ai.generate.mockClear(); ai.classify.mockResolvedValue({ kind: 'paused_auth' });
+      const direct = { ...task, classifier: { ...classifier, limits: { ...classifier.limits, contextTokens: 100000 } } };
+      expect(await processContextChunks(direct, ai, store)).toEqual({ kind: 'needs_input', reason: 'incompatible_context_plan' });
+      expect(ai.generate).not.toHaveBeenCalled(); expect(ai.classify).not.toHaveBeenCalled();
+      expect((await db.pool.query('select plan_id,state from context_checkpoints')).rows).toEqual(before);
+    } finally { await db.dispose(); }
+  }, 30000);
+
+  it('fences direct scoring before checking an old plan or dispatching', async () => {
+    const db = await createUsageDatabase();
+    try {
+      await migrateDatabase(db.pool);
+      const task = await seed(db), store = new ContextStore(db.db), ai = fake();
+      const direct = { ...task, classifier: { ...classifier, limits: { ...classifier.limits, contextTokens: 100000 } } };
+      ai.classify.mockResolvedValue({ kind: 'paused_auth' });
+      for (const stale of [
+        { ...direct, owner: { ...direct.owner, executionToken: randomUUID() } },
+        { ...direct, owner: { ...direct.owner, assignmentRevision: 3 } },
+        { ...direct, scoreId: randomUUID() },
+        { ...direct, article: { ...direct.article, content: direct.article.content + 'x' } },
+        { ...direct, generation: 2 },
+      ]) {
+        await expect(processContextChunks(stale, ai, store)).rejects.toThrow(/stale/);
+        expect(ai.classify).not.toHaveBeenCalled();
+      }
+      expect(await processContextChunks(direct, ai, store)).toEqual({ kind: 'paused_auth' });
+      expect(ai.classify).toHaveBeenCalledOnce();
+      await db.pool.query('insert into context_plans(id,task_id,article_id,content_revision,assignment_revision,generation,task_kind) values ($1,$2,$3,1,2,1,$4)', ['a'.repeat(64), task.owner.taskId, task.article.id, 'scores']);
+      ai.classify.mockClear();
+      await expect(processContextChunks({ ...direct, owner: { ...direct.owner, executionToken: randomUUID() } }, ai, store)).rejects.toThrow(/stale/);
+      expect(ai.classify).not.toHaveBeenCalled();
+      const tasks = { updateOwnedTask: vi.fn().mockResolvedValue({}) }, scores = { publishCandidate: vi.fn() };
+      expect(await runDirectScoreTask(direct, { ai, context: store, tasks, scores })).toEqual({ kind: 'needs_input' });
+      expect(tasks.updateOwnedTask).toHaveBeenCalledWith(task.owner.taskId, task.owner.executionToken, expect.objectContaining({ state: 'needs_input', errorCode: 'incompatible_context_plan' }));
+      expect(ai.classify).not.toHaveBeenCalled(); expect(ai.generate).not.toHaveBeenCalled(); expect(scores.publishCandidate).not.toHaveBeenCalled();
+      expect((await db.pool.query('select count(*)::int n from context_plans')).rows[0].n).toBe(1);
+    } finally { await db.dispose(); }
+  }, 30000);
+
+  it('parks an incompatible persisted plan without dispatch or deleting its checkpoint', async () => {
+    const db = await createUsageDatabase();
+    try {
+      await migrateDatabase(db.pool);
+      const task = await seed(db), store = new ContextStore(db.db), ai = fake();
+      const oldId = 'a'.repeat(64), state = { version: 1, completedChunkIds: ['old-chunk'], reductionLevels: [] };
+      await db.pool.query('insert into context_plans(id,task_id,article_id,content_revision,assignment_revision,generation,task_kind) values ($1,$2,$3,1,2,1,$4)', [oldId, task.owner.taskId, task.article.id, 'scores']);
+      await db.pool.query('insert into context_checkpoints(plan_id,state,updated_at) values ($1,$2,now())', [oldId, JSON.stringify(state)]);
+      ai.generate.mockResolvedValue({ kind: 'paused_auth' });
+      const tasks = { updateOwnedTask: vi.fn().mockResolvedValue({}) }, scores = { publishCandidate: vi.fn() };
+      expect(await runDirectScoreTask(task, { ai, context: store, tasks, scores })).toEqual({ kind: 'needs_input' });
+      expect(tasks.updateOwnedTask).toHaveBeenCalledWith(task.owner.taskId, task.owner.executionToken, expect.objectContaining({ state: 'needs_input', errorCode: 'incompatible_context_plan' }));
+      expect(ai.generate).not.toHaveBeenCalled(); expect(ai.classify).not.toHaveBeenCalled();
+      expect((await db.pool.query('select plan_id,state from context_checkpoints')).rows).toEqual([{ plan_id: oldId, state }]);
+      expect((await db.pool.query('select count(*)::int n from context_plans')).rows[0].n).toBe(1);
+    } finally { await db.dispose(); }
+  }, 30000);
+  it.each(['text', 'id'] as const)('repairs JSONB-incompatible NUL in evidence %s before saving', async field => {
+    const db = await createUsageDatabase();
+    try {
+      await migrateDatabase(db.pool);
+      const task = await seed(db), store = new ContextStore(db.db), ai = fake();
+      const item = { questionIndex: 0, polarity: 'support', text: field === 'text' ? 'bad\0text' : 'evidence', passageIds: [field === 'id' ? 'p0\0' : 'p0'] };
       ai.generate.mockResolvedValueOnce({ kind: 'completed', value: { text: JSON.stringify({ items: [item] }), usage: null } }).mockResolvedValue(success);
       const result = await processContextChunks(task, ai, store);
       expect(result).toMatchObject({ kind: 'evidence_ready', progress: { coverage: { complete: true }, repairStartedChunkIds: [expect.any(String)] } });
@@ -43,7 +121,7 @@ describe('score evidence recovery', () => {
     try {
       await migrateDatabase(db.pool);
       const task = await seed(db), store = new ContextStore(db.db), ai = fake();
-      ai.generate.mockResolvedValueOnce({ kind: 'completed', value: { text: JSON.stringify({ items: [{ questionIndex: 0, polarity: 'support', text: `bad${bad}`, quotes: ['abc'] }] }), usage: null } }).mockResolvedValueOnce(success).mockResolvedValue({ kind: 'paused_auth' });
+      ai.generate.mockResolvedValueOnce({ kind: 'completed', value: { text: JSON.stringify({ items: [{ questionIndex: 0, polarity: 'support', text: `bad${bad}`, passageIds: ['p0'] }] }), usage: null } }).mockResolvedValueOnce(success).mockResolvedValue({ kind: 'paused_auth' });
       const first = await processContextChunks(task, ai, store);
       expect(first).toMatchObject({ kind: 'paused_auth', progress: { completedChunks: 1, repairStartedChunkIds: [expect.any(String)] } });
       expect(ai.generate.mock.calls[1]![0].system).toContain('Repair evidence');
@@ -65,7 +143,7 @@ describe('score evidence recovery', () => {
     try {
       await migrateDatabase(db.pool);
       const task = await seed(db), store = new ContextStore(db.db), ai = fake();
-      ai.generate.mockResolvedValue({ kind: 'completed', value: { text: JSON.stringify({ items: [{ questionIndex: 0, polarity: 'support', text: `bad${bad}text`, quotes: ['abc'] }] }), usage: null } });
+      ai.generate.mockResolvedValue({ kind: 'completed', value: { text: JSON.stringify({ items: [{ questionIndex: 0, polarity: 'support', text: `bad${bad}text`, passageIds: ['p0'] }] }), usage: null } });
       await expect(processContextChunks(task, ai, store)).rejects.toThrow('invalid evidence item');
       expect(ai.generate).toHaveBeenCalledTimes(2);
       expect((await db.pool.query('select count(*)::int n from chunk_results')).rows[0].n).toBe(0);
@@ -86,6 +164,11 @@ describe('score evidence recovery', () => {
       const secondRequest = ai.generate.mock.calls[1]![0];
       const resumed = await processContextChunks(task, ai, store);
       expect(resumed).toMatchObject({ kind: 'evidence_ready', progress: { coverage: { complete: true } } });
+      if (resumed.kind !== 'evidence_ready') throw new Error('expected evidence');
+      for (const completion of resumed.completions) for (const evidence of completion.evidence) for (const ref of evidence.refs) {
+        expect(ref.chunkId).toBe(completion.chunkId);
+        expect(task.article.content.slice(ref.start, ref.end)).toBe(ref.quote);
+      }
       expect(ai.generate.mock.calls[2]![0]).toEqual(secondRequest);
       expect(ai.generate.mock.calls.slice(2).map(call => call[0])).not.toContainEqual(firstRequest);
       for (const [, scope] of ai.generate.mock.calls) expect(scope).toEqual({ bucket: 'automatic', taskId: task.owner.taskId, signal: task.signal });
@@ -100,7 +183,7 @@ describe('score evidence recovery', () => {
       const task = await seed(db), store = new ContextStore(db.db), ai = fake();
       ai.generate.mockResolvedValue({ kind: 'completed', value: { text: 'invalid', usage: null } });
       let claimArgs: Parameters<ContextStore['claimRepair']> | undefined;
-      const crashing = { resume: store.resume.bind(store), save: store.save.bind(store), claimRepair: async (...args: Parameters<ContextStore['claimRepair']>) => { claimArgs = args; await store.claimRepair(...args); throw new Error('simulated crash'); } };
+      const crashing = { resume: store.resume.bind(store), save: store.save.bind(store), checkDirect: store.checkDirect.bind(store), claimRepair: async (...args: Parameters<ContextStore['claimRepair']>) => { claimArgs = args; await store.claimRepair(...args); throw new Error('simulated crash'); } };
       await expect(processContextChunks(task, ai, crashing)).rejects.toThrow('simulated crash');
       expect(ai.generate).toHaveBeenCalledOnce();
       const state = (await db.pool.query('select state from context_checkpoints')).rows[0].state;
@@ -168,8 +251,8 @@ describe('score evidence recovery', () => {
       ai.generate.mockResolvedValueOnce(success).mockResolvedValue({ kind: 'paused_auth' });
       expect(await processContextChunks(task, ai, store)).toMatchObject({ kind: 'paused_auth', progress: { completedChunks: 1 } });
       const beforeChangedPrompt = ai.generate.mock.calls.length;
-      expect(await processContextChunks({ ...task, prompt: 'other score question' }, ai, store)).toMatchObject({ kind: 'paused_auth', progress: { completedChunks: 0 } });
-      expect(ai.generate).toHaveBeenCalledTimes(beforeChangedPrompt + 1);
+      expect(await processContextChunks({ ...task, prompt: 'other score question' }, ai, store)).toMatchObject({ kind: 'needs_input', reason: 'incompatible_context_plan' });
+      expect(ai.generate).toHaveBeenCalledTimes(beforeChangedPrompt);
       for (const stale of [{ ...task, owner: { ...task.owner, executionToken: randomUUID() } }, { ...task, owner: { ...task.owner, assignmentRevision: 3 } }, { ...task, scoreId: randomUUID() }, { ...task, article: { ...task.article, contentRevision: 2 } }, { ...task, article: { ...task.article, content: task.article.content + 'abc' } }]) {
         const calls = ai.generate.mock.calls.length;
         await expect(processContextChunks(stale, ai, store)).rejects.toThrow(/stale/);

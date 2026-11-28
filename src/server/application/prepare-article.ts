@@ -10,7 +10,7 @@ import type { SourceFallbackPermission } from '../ports/source-fallback-permissi
 
 /** Ports are deliberately inert: no model, agent or production fallback is wired here. */
 export interface ArticleQualityClassifier {
-  classify(input: { text: string; sourceUrl: string }, signal: AbortSignal, taskId: string): Promise<unknown>;
+  classify(input: { text: string; sourceUrl: string; contentKind?: 'transcript' }, signal: AbortSignal, taskId: string): Promise<unknown>;
 }
 export interface ArticleExtractionFallback {
   /** Trusted adapter must use only this fetch capability; no model/tool runtime is supplied here. */
@@ -66,7 +66,7 @@ export async function prepareArticle(deps: Dependencies, input: Input): Promise<
   const context = { ...input.context };
   let outcome: Parameters<ContentStore['publishTask']>[1];
   let classificationCompleted = false;
-  const classify = async (value: { text: string; sourceUrl: string }) => {
+  const classify = async (value: { text: string; sourceUrl: string; contentKind?: 'transcript' }) => {
     try { return await bounded(deps.classifier.classify(value, signal, context.taskId), signal); }
     catch (error) {
       if (error instanceof QualityClassifierPause || signal.aborted) throw error;
@@ -81,7 +81,7 @@ export async function prepareArticle(deps: Dependencies, input: Input): Promise<
     const podcast = ['podcasters.spotify.com', 'creators.spotify.com'].includes(host) && validatedOriginal.pathname.includes('/episodes/');
     if (youtube || podcast) {
       const media = youtube ? await fetchYouTubeTranscript(deps.web, originalUrl, signal) : await fetchPodcastTranscript(deps.web, originalUrl, signal);
-      const assessed = assessment(await classify({ text: media.text, sourceUrl: media.sourceUrl }));
+      const assessed = assessment(await classify({ text: media.text, sourceUrl: media.sourceUrl, contentKind: 'transcript' }));
       classificationCompleted = true;
       if (assessed.quality !== 'usable') throw new Error('content_' + assessed.quality);
       signal.throwIfAborted();

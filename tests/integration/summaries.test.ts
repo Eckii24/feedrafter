@@ -27,7 +27,7 @@ describe('C21 partial summary persistence', () => {
       await db.pool.query("insert into article_contents(article_id,revision,text,quality,limitation,captured_at) values ($1,1,'basis','usable','fallback',now())", [article]);
       await migrateDatabase(db.pool);
       await migrateDatabase(db.pool);
-      expect((await db.pool.query('select count(*)::int n from drizzle.__drizzle_migrations')).rows[0].n).toBe(10);
+      expect((await db.pool.query('select count(*)::int n from drizzle.__drizzle_migrations')).rows[0].n).toBe(11);
       expect((await db.pool.query('select text from article_contents where article_id=$1', [article])).rows[0].text).toBe('basis');
       const tasks = new TaskStore(db.db), store = new SummaryStore(db.db), mail = new MailStore(db.pool);
       const now = new Date('2026-01-02T03:04:05Z'), token = randomUUID();

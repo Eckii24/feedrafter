@@ -1061,3 +1061,101 @@ it('holds category publication locks through the transactional send and commit',
     for (const client of clients) client.release();
   }
 }, 30000);
+
+
+it('explicitly retries a failed category once without changing failed history or dispatched jobs', async () => {
+  const first = await admission.admitPreparedArticle(article, prepare, at);
+  if (first.kind !== 'admitted') throw new Error('admission failed');
+  await database.pool.query("update processing_tasks set state='failed',error_code='synthetic',ended_at=now() where id=$1", [first.categoryTaskId]);
+  const old = (await database.pool.query('select * from processing_tasks where id=$1', [first.categoryTaskId])).rows[0];
+  const outcomes = await Promise.all([admission.retryFailedPipeline(article, first.categoryTaskId, at), admission.retryFailedPipeline(article, first.categoryTaskId, at)]);
+  expect(outcomes.filter(x => x.kind === 'admitted')).toHaveLength(1);
+  expect(outcomes.filter(x => x.kind === 'not_eligible')).toHaveLength(1);
+  const retry = outcomes.find(x => x.kind === 'admitted');
+  if (!retry || retry.kind !== 'admitted') throw new Error('retry failed');
+  expect((await database.pool.query('select * from processing_tasks where id=$1', [first.categoryTaskId])).rows[0]).toEqual(old);
+  const tasks = (await database.pool.query('select id,action,state,prerequisite_id,generation from processing_tasks where article_id=$1', [article])).rows;
+  expect(tasks.find(t => t.id === first.tagsTaskId).state).toBe('superseded');
+  expect(tasks.find(t => t.id === retry.categoryTaskId)).toMatchObject({ state: 'queued', prerequisite_id: prepare, generation: 2 });
+  expect(tasks.find(t => t.id === retry.tagsTaskId)).toMatchObject({ state: 'waiting_dependency', prerequisite_id: retry.categoryTaskId, generation: 2 });
+  expect(retry.scoreTaskIds).toHaveLength(2);
+  expect(retry.scoreTaskIds.every(id => tasks.find(t => t.id === id).prerequisite_id === retry.tagsTaskId)).toBe(true);
+});
+
+
+it.each(['tags', 'missing preparation', 'dispatched descendant', 'missing descendant'])('fences explicit pipeline retry for %s', async reason => {
+  const first = await admission.admitPreparedArticle(article, prepare, at);
+  if (first.kind !== 'admitted') throw new Error('admission failed');
+  const failed = reason === 'tags' ? first.tagsTaskId : first.categoryTaskId;
+  if (reason === 'tags') {
+    expect((await categoryRun(first)).result).toEqual({ kind: 'published' });
+    expect(readHandoffReceipt((await rows()).find(t => t.id === first.categoryTaskId).result)).not.toBeNull();
+  }
+  await database.pool.query("update processing_tasks set state='failed',error_code='synthetic',ended_at=now() where id=$1", [failed]);
+  if (reason === 'missing preparation') await database.pool.query("update processing_tasks set result=result-'preparationReceipt' where id=$1", [prepare]);
+  if (reason === 'dispatched descendant') await database.pool.query("update processing_tasks set state='queued',job_id=gen_random_uuid() where id=$1", [first.scoreTaskIds[0]]);
+  if (reason === 'missing descendant') await database.pool.query('delete from processing_tasks where id=$1', [first.scoreTaskIds[0]]);
+  const outcome = await admission.retryFailedPipeline(article, failed, at);
+  expect(outcome.kind).toBe(reason === 'tags' ? 'admitted' : reason === 'missing preparation' ? 'needs_input' : 'not_eligible');
+});
+
+
+it.each(['missing', 'malformed', 'wrong task', 'wrong article', 'wrong generation', 'wrong prerequisite', 'wrong category', 'wrong basis', 'stale title', 'stale source', 'stale assignment', 'stale content', 'tag basis'])('rejects tag retry with %s category receipt', async reason => {
+  const first = await admit();
+  expect((await categoryRun(first)).result).toEqual({ kind: 'published' });
+  await database.pool.query("update processing_tasks set state='failed',error_code='synthetic',ended_at=now() where id=$1", [first.tagsTaskId]);
+  const root = (await database.pool.query('select result from processing_tasks where id=$1', [first.categoryTaskId])).rows[0].result;
+  const receipt = root.handoffReceipt;
+  if (reason === 'missing') delete root.handoffReceipt;
+  if (reason === 'malformed') root.handoffReceipt = null;
+  if (reason === 'wrong task') receipt.taskId = randomUUID();
+  if (reason === 'wrong article') receipt.articleId = randomUUID();
+  if (reason === 'wrong generation') receipt.generation++;
+  if (reason === 'wrong prerequisite') receipt.prerequisiteId = randomUUID();
+  if (reason === 'wrong category') receipt.categoryId = randomUUID();
+  if (reason === 'wrong basis') receipt.basis.assignmentRevision++;
+  await database.pool.query('update processing_tasks set result=$2 where id=$1', [first.categoryTaskId, root]);
+  if (reason === 'stale title') await database.pool.query("update articles set title='changed' where id=$1", [article]);
+  if (reason === 'stale source') {
+    const source = (await database.pool.query('insert into sources(context_id,external_feed_id) select context_id,$2 from articles where id=$1 returning id', [article, randomUUID()])).rows[0].id;
+    await database.pool.query('update articles set source_id=$2 where id=$1', [article, source]);
+  }
+  if (reason === 'stale assignment') await database.pool.query('update articles set assignment_revision=assignment_revision+1 where id=$1', [article]);
+  if (reason === 'stale content') await database.pool.query('update articles set content_revision=content_revision+1 where id=$1', [article]);
+  if (reason === 'tag basis') await database.pool.query("update processing_tasks set result=jsonb_set(result,'{articleChain,requiredBasis,assignmentRevision}','999') where id=$1", [first.tagsTaskId]);
+  const before = (await database.pool.query('select * from processing_tasks where article_id=$1 order by id', [article])).rows;
+  const jobs = (await database.pool.query('select * from pgboss.job order by id')).rows;
+  const usage = (await database.pool.query('select * from usage_ledger order by id')).rows;
+  expect(await admission.retryFailedPipeline(article, first.tagsTaskId, at)).toEqual({ kind: 'not_eligible' });
+  expect((await database.pool.query('select * from processing_tasks where article_id=$1 order by id', [article])).rows).toEqual(before);
+  expect((await database.pool.query('select * from pgboss.job order by id')).rows).toEqual(jobs);
+  expect((await database.pool.query('select * from usage_ledger order by id')).rows).toEqual(usage);
+});
+
+it.each(['category', 'tags'] as const)('rejects uncertain %s dispatch without changing history', async action => {
+  const first = await admit();
+  if (action === 'tags') expect((await categoryRun(first)).result).toEqual({ kind: 'published' });
+  const failed = action === 'category' ? first.categoryTaskId : first.tagsTaskId;
+  await database.pool.query("update processing_tasks set state='failed',error_code='dispatch_uncertain',ended_at=now() where id=$1", [failed]);
+  const before = (await database.pool.query('select * from processing_tasks where article_id=$1 order by id', [article])).rows;
+  const jobs = (await database.pool.query('select * from pgboss.job order by id')).rows;
+  const usage = (await database.pool.query('select * from usage_ledger order by id')).rows;
+  expect(await admission.retryFailedPipeline(article, failed, at)).toEqual({ kind: 'not_eligible' });
+  expect((await database.pool.query('select * from processing_tasks where article_id=$1 order by id', [article])).rows).toEqual(before);
+  expect((await database.pool.query('select * from pgboss.job order by id')).rows).toEqual(jobs);
+  expect((await database.pool.query('select * from usage_ledger order by id')).rows).toEqual(usage);
+});
+
+it('rolls back retry and descendant retirement when transactional enqueue fails', async () => {
+  const first = await admission.admitPreparedArticle(article, prepare, at);
+  if (first.kind !== 'admitted') throw new Error('admission failed');
+  await database.pool.query("update processing_tasks set state='failed',ended_at=now() where id=$1", [first.categoryTaskId]);
+  const before = (await database.pool.query('select * from processing_tasks where article_id=$1 order by id', [article])).rows;
+  const jobsBefore = (await database.pool.query('select * from pgboss.job order by id')).rows;
+  const usageBefore = (await database.pool.query('select * from usage_ledger order by id')).rows;
+  vi.spyOn(boss, 'send').mockRejectedValueOnce(new Error('synthetic enqueue failure'));
+  await expect(admission.retryFailedPipeline(article, first.categoryTaskId, at)).rejects.toThrow('synthetic enqueue failure');
+  expect((await database.pool.query('select * from processing_tasks where article_id=$1 order by id', [article])).rows).toEqual(before);
+  expect((await database.pool.query('select * from pgboss.job order by id')).rows).toEqual(jobsBefore);
+  expect((await database.pool.query('select * from usage_ledger order by id')).rows).toEqual(usageBefore);
+});

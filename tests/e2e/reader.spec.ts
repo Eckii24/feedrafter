@@ -42,7 +42,7 @@ test('saved summary shows current, missing and outdated states without generatio
   await expect(summary.getByText('Status: Current')).toBeVisible();
   await expect(summary.getByText('Saved summary text')).toBeVisible();
   await expect(summary.getByText(/Content revision: 1/)).toBeVisible();
-  for (const [next, expected] of [['missing', 'No saved summary.'], ['outdated', 'Status: Outdated (content has changed)'], ['limited', 'Status: Limited']] as const) {
+  for (const [next, expected] of [['missing', 'Zusammenfassung derzeit nicht verfügbar'], ['outdated', 'Status: Outdated (content has changed)'], ['limited', 'Status: Limited']] as const) {
     status = next;
     await page.evaluate(() => window.dispatchEvent(new Event('summary-refresh')));
     await expect(summary.getByText(expected, { exact: true })).toBeVisible();
@@ -368,6 +368,7 @@ test('failed mail selection remains visible after reload until a successful retr
   await page.route('**/api/v1/articles/' + id, route => route.fulfill({ json: { ...article, mailState: selected ? 'selected' : 'not_selected' } }));
   await page.goto('/');
   await page.getByRole('button', { name: /<img/ }).click();
+  await page.getByText('More article actions').click();
   await expect(page.getByRole('button', { name: 'Select for mail' })).toBeVisible();
   const listsBefore = listLoads;
   await page.getByRole('button', { name: 'Select for mail' }).click();
@@ -388,6 +389,7 @@ test('sent mail is displayed without a reset control', async ({ page }) => {
   await page.route('**/api/v1/articles/' + id, route => route.fulfill({ json: { ...article, mailState: 'sent' } }));
   await page.goto('/');
   await page.getByRole('button', { name: /<img/ }).click();
+  await page.getByText('More article actions').click();
   await expect(page.getByText('Mail sent', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /mail/i })).toHaveCount(0);
   expect(writes).toBe(0);
@@ -402,6 +404,7 @@ test('mobile navigation and offline writes are disabled', async ({ page, context
   await context.setOffline(true);
   await expect(page.getByRole('status').filter({ hasText: 'Offline. Previously displayed articles' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Mark read' })).toBeDisabled();
+  await page.getByText('More article actions').click();
   await expect(page.getByRole('button', { name: 'Select for mail' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Import now' })).toBeDisabled();
   expect(api.writes).toHaveLength(0);

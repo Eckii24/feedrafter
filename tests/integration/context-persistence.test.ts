@@ -48,7 +48,7 @@ describe('context persistence', () => {
       expect(await new ContentStore(db.db).listChunks(fixture.article, 1)).toHaveLength(1);
       await expect(db.pool.query("insert into content_chunks(article_id,content_revision,ordinal,start_offset,end_offset,text) values ($1,1,0,0,3,'abc')", [fixture.article])).rejects.toThrow();
       await migrateDatabase(db.pool);
-      expect((await db.pool.query('select count(*)::int n from drizzle.__drizzle_migrations')).rows[0].n).toBe(10);
+      expect((await db.pool.query('select count(*)::int n from drizzle.__drizzle_migrations')).rows[0].n).toBe(11);
     } finally { await app.close(); await rm(folder, { recursive: true, force: true }); await db.dispose(); }
   }, 30000);
 
@@ -83,17 +83,16 @@ describe('context persistence', () => {
       await expect(store.resume(owner, input)).rejects.toThrow(/invalid stored context checkpoint/);
       await db.pool.query('update context_checkpoints set state=$2 where plan_id=$1', [first!.planId, JSON.stringify(saved!.state)]);
       const changedInput = { ...input, prompt: 'different' };
-      expect(await store.resume(owner, changedInput)).toBeNull();
-      const other = await store.save(owner, changedInput, { completedChunkIds: [], reductionLevels: [] }, new Date());
-      expect(other!.planId).not.toBe(first!.planId);
-      expect((await db.pool.query('select count(*)::int n from content_chunks where article_id=$1 and content_revision=1 and ordinal=0', [article])).rows[0].n).toBe(2);
+      await expect(store.resume(owner, changedInput)).rejects.toThrow(/incompatible context plan/);
+      await expect(store.save(owner, changedInput, { completedChunkIds: [], reductionLevels: [] }, new Date())).rejects.toThrow(/incompatible context plan/);
+      expect((await db.pool.query('select count(*)::int n from content_chunks where article_id=$1 and content_revision=1 and ordinal=0', [article])).rows[0].n).toBe(1);
       await expect(db.pool.query("insert into content_chunks(article_id,content_revision,ordinal,start_offset,end_offset,text,plan_id,planner_chunk_id,overlap) select article_id,content_revision,ordinal,start_offset,end_offset,text,plan_id,repeat('f',64),overlap from content_chunks where plan_id=$1 limit 1", [first!.planId])).rejects.toThrow();
       await expect(db.pool.query('insert into content_chunks(article_id,content_revision,ordinal,start_offset,end_offset,text,plan_id,planner_chunk_id,overlap) select article_id,content_revision,999999,start_offset,end_offset,text,plan_id,planner_chunk_id,overlap from content_chunks where plan_id=$1 limit 1', [first!.planId])).rejects.toThrow();
       const nextToken = randomUUID();
       const nextTask = (await db.pool.query("insert into processing_tasks(article_id,action,generation,state,execution_token,created_at,updated_at) values ($1,'scores',2,'running',$2,now(),now()) returning id", [article, nextToken])).rows[0].id as string;
       const next = await store.save({ taskId: nextTask, executionToken: nextToken, assignmentRevision: 2 }, { ...input, generation: 2 }, { completedChunkIds: [], reductionLevels: [] }, new Date());
       expect(next!.planId).not.toBe(first!.planId);
-      expect((await db.pool.query('select count(*)::int n from content_chunks where article_id=$1 and content_revision=1 and ordinal=0', [article])).rows[0].n).toBe(3);
+      expect((await db.pool.query('select count(*)::int n from content_chunks where article_id=$1 and content_revision=1 and ordinal=0', [article])).rows[0].n).toBe(2);
       expect(await store.resume(owner, input)).toBeNull();
       await db.pool.query('delete from processing_tasks where id=$1', [nextTask]);
       const allCompletions = plan.chunks.map(chunk => ({ chunkId: chunk.id, evidence: [] }));
@@ -287,7 +286,7 @@ describe('context persistence', () => {
       const initial = await store.save(owner, input, { completedChunkIds: [], reductionLevels: [] }, new Date());
       const legacy = { version: 1, completedChunkIds: [plan.chunks[0]!.id], reductionLevels: [{ level: 1, evidence: ['unverified'] }], totalChunks: plan.chunks.length, completedChunks: 1, coverage: { length: input.article.content.length, intervals: [], missing: [], complete: true } };
       await db.pool.query('update context_checkpoints set state=$2 where plan_id=$1', [initial!.planId, JSON.stringify(legacy)]);
-      expect(await store.resume(owner, input)).toBeNull();
+      await expect(store.resume(owner, input)).rejects.toThrow(/incompatible context plan/);
       await expect(store.save(owner, input, { completedChunkIds: [], reductionLevels: legacy.reductionLevels }, new Date())).rejects.toThrow(/recomputation/);
       const reset = await store.save(owner, input, { completedChunkIds: [], reductionLevels: [] }, new Date());
       expect(reset!.state).toMatchObject({ version: 3, repairStartedChunkIds: [], completedChunks: 0, coverage: { complete: false } });

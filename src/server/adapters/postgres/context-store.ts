@@ -10,6 +10,9 @@ import { articles } from './schema/import.js';
 import { processingTasks } from './schema/processing.js';
 
 type ChunkPlan = Extract<ContextPlan, { kind: 'chunks' }>;
+export class IncompatibleContextPlanError extends Error {
+  constructor() { super('incompatible context plan'); }
+}
 export type ContextOwner = { taskId: string; executionToken: string; assignmentRevision: number };
 export type ContextProgress = {
   completedChunkIds: string[];
@@ -133,8 +136,7 @@ export class ContextStore {
 
   // Both save and resume hold article -> task locks, matching task creation and
   // publication. Newer generations supersede even when terminal.
-  private async fenced<T>(owner: ContextOwner, input: ContextInput, action: (tx: Transaction, id: string, plan: ChunkPlan) => Promise<T>): Promise<T | null> {
-    const { id, plan } = planned(owner, input);
+  private async withOwnerFence<T>(owner: ContextOwner, input: ContextInput, action: (tx: Transaction) => Promise<T>): Promise<T | null> {
     return this.db.transaction(async tx => {
       const [article] = await tx.select().from(articles).where(eq(articles.id, input.article.id)).for('update');
       if (!article || article.contentRevision !== input.article.contentRevision || article.assignmentRevision !== owner.assignmentRevision) return null;
@@ -144,6 +146,20 @@ export class ContextStore {
       if (newer) return null;
       const [content] = await tx.select().from(articleContents).where(eq(articleContents.articleId, article.id));
       if (!content || content.revision !== article.contentRevision || content.text !== input.article.content) return null;
+      return action(tx);
+    });
+  }
+
+  private async fenced<T>(owner: ContextOwner, input: ContextInput, action: (tx: Transaction, id: string, plan: ChunkPlan) => Promise<T>): Promise<T | null> {
+    const { id, plan } = planned(owner, input);
+    return this.withOwnerFence(owner, input, async tx => {
+      if (input.taskKind === 'scores') {
+        const [current] = await tx.select({ id: contextPlans.id }).from(contextPlans).where(eq(contextPlans.id, id));
+        if (!current) {
+          const [prior] = await tx.select({ id: contextPlans.id }).from(contextPlans).where(eq(contextPlans.taskId, owner.taskId)).limit(1);
+          if (prior) throw new IncompatibleContextPlanError();
+        }
+      }
       return action(tx, id, plan);
     });
   }
@@ -201,6 +217,15 @@ export class ContextStore {
     });
   }
 
+  // Inspect all plans under the same ownership fence used by chunk persistence.
+  async checkDirect(owner: ContextOwner, input: ContextInput) {
+    return this.withOwnerFence(owner, input, async tx => {
+      const [prior] = await tx.select({ id: contextPlans.id }).from(contextPlans).where(eq(contextPlans.taskId, owner.taskId)).limit(1);
+      if (prior) throw new IncompatibleContextPlanError();
+      return true as const;
+    });
+  }
+
   async resume(owner: ContextOwner, input: ContextInput) {
     return this.fenced(owner, input, async (tx, id, plan) => {
       const [row] = await tx.select().from(contextCheckpoints).where(eq(contextCheckpoints.planId, id));
@@ -208,7 +233,7 @@ export class ContextStore {
       await verifyChunks(tx, id, plan, input, owner);
       const saved = row.state as ContextCheckpoint;
       // v1 completion bits have no associated validated evidence and cannot resume.
-      if ((saved as { version?: unknown })?.version === 1) return null;
+      if ((saved as { version?: unknown })?.version === 1) throw new IncompatibleContextPlanError();
       const state = validateState(plan, saved);
       const completions = await loadCompletions(tx, id, plan, input, state);
       return { planId: id, state, completions };

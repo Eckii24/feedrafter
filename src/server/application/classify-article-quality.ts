@@ -18,12 +18,13 @@ export function createArticleQualityClassifier(ai: Pick<AiPort, 'classify'>, pol
   validateRequestModel(policy);
   const model = copyRequestModel(policy);
   return Object.freeze({
-    async classify(input: { text: string; sourceUrl: string }, signal: AbortSignal, taskId: string) {
+    async classify(input: { text: string; sourceUrl: string; contentKind?: 'transcript' }, signal: AbortSignal, taskId: string) {
       if (!input || typeof input.text !== 'string' || !input.text.trim() || typeof taskId !== 'string' || !taskId.trim()) throw new RangeError('Invalid quality input');
       signal.throwIfAborted();
+      const transcriptQuestion = { type: 'bool' as const, instructions: 'Is this transcript usable as substantive spoken content for understanding the recording? It is speech, not a written article: conversational phrasing, repetition and imperfect punctuation are normal. Assess the text provided; do not infer missing content.', criteria: { true: 'Coherent, substantive spoken content suitable for understanding', false: 'Missing, garbled, non-substantive or mostly unrelated content' } };
       const request: ClassificationRequest = {
         model: { ...model.model }, role: 'quality', state: { text: input.text },
-        questions: { usable: { type: 'bool', instructions: 'Is this extracted text usable as the main content of an article?', criteria: { true: 'Usable article content', false: 'Missing or unusable article content' } } },
+        questions: { usable: input.contentKind === 'transcript' ? transcriptQuestion : { type: 'bool', instructions: 'Is this extracted text usable as the main content of an article?', criteria: { true: 'Usable article content', false: 'Missing or unusable article content' } } },
       };
       let sampled = false;
       if (!measureRequest(model, request).fits) {
@@ -32,7 +33,9 @@ export function createArticleQualityClassifier(ai: Pick<AiPort, 'classify'>, pol
         // A verified tokenizer need not be monotonic, so retain its fail-closed behavior.
         if (!('kind' in model)) throw new RangeError('Quality request exceeds verified limits');
         const points = Array.from(input.text);
-        request.questions.usable = { type: 'bool', instructions: 'Are these excerpts from the beginning, middle and end usable as article content? These are samples, not the complete text; do not assume omitted content is usable.', criteria: { true: 'Usable article content in the excerpts', false: 'Missing or unusable article content in the excerpts' } };
+        request.questions.usable = input.contentKind === 'transcript'
+          ? { ...transcriptQuestion, instructions: `${transcriptQuestion.instructions} These are samples from the beginning, middle and end; omitted text is not assessed. Answer about the samples only.` }
+          : { type: 'bool', instructions: 'Are these excerpts from the beginning, middle and end usable as article content? These are samples, not the complete text; do not assume omitted content is usable.', criteria: { true: 'Usable article content in the excerpts', false: 'Missing or unusable article content in the excerpts' } };
         const sample = (length: number) => {
           const first = Math.ceil(length / 3);
           const middle = Math.floor((length - first) / 2);

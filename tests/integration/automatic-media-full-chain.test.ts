@@ -75,7 +75,10 @@ it.each([{ includeContent: true, automaticDaily: 50 }, { includeContent: false, 
             return usage.executeAttempt({ ...request.model, role: request.role, bucket: scope.bucket, ...(scope.taskId ? { taskId: scope.taskId } : {}) }, scope, async (_signal, permit) => {
               permit.consume(); calls.push({ role: request.role, serialized: JSON.stringify(request) });
               if (request.role !== 'tags' && request.role !== 'context_reduction') throw new Error(`Unexpected generation role ${request.role}`);
-              return { kind: 'success', value: { text: request.role === 'tags' ? '{"tags":["synthetic topic"]}' : '{"items":[]}', usage: null }, terminal };
+              const passages = request.role === 'context_reduction' ? (JSON.parse(request.user) as { context: { passages: { id: string }[] } }).context.passages : [];
+              if (request.role === 'context_reduction' && !passages[0]) throw new Error('Missing evidence passages');
+              const text = request.role === 'tags' ? '{"tags":["synthetic topic"]}' : JSON.stringify({ items: [{ questionIndex: 0, polarity: 'support', text: 'Synthetic evidence', passageIds: [passages[0]!.id] }] });
+              return { kind: 'success', value: { text, usage: null }, terminal };
             });
           },
           async createRestrictedSession() { throw new Error('Unexpected session'); },
@@ -92,6 +95,14 @@ it.each([{ includeContent: true, automaticDaily: 50 }, { includeContent: false, 
       await delay(100);
     }
     expect(tasks.map(t => t.action).sort()).toEqual(['prepare', 'category', 'tags', ...Array(includeContent ? 4 : 1).fill('scores')].sort());
+    const captured = (await db.pool.query("select a.id,c.text from articles a join article_contents c on c.article_id=a.id where a.freshrss_id='synthetic-video'")).rows[0];
+    expect(captured.text).toContain('Synthetic transcript segment 0:');
+    expect(captured.text).toContain('Synthetic transcript segment 799:');
+    expect((await db.pool.query('select count(*)::int as n from article_summaries where article_id=$1', [captured.id])).rows[0].n).toBe(0);
+    const summary = await app.app.inject({ method: 'GET', url: `/api/v1/articles/${captured.id}/summary`, headers: { host: 'localhost:3000' } });
+    expect(summary.statusCode).toBe(200);
+    expect(summary.json()).toEqual({ status: 'missing' });
+    expect(calls.some(call => call.role === 'summary')).toBe(false);
     const ledger = (await db.pool.query('select role,bucket,status from usage_ledger')).rows;
     expect(ledger).toHaveLength(calls.length);
     expect(ledger.every(row => row.status === 'succeeded')).toBe(true);

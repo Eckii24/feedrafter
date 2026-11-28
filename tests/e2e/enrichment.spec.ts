@@ -31,6 +31,7 @@ test('real server and workers persist enrichment and score-only reevaluations', 
     await expect(editor.getByLabel('Category')).toHaveValue(catalog.category.id);
     await expect(editor).toContainText('synthetic topic');
     await expect(page.getByRole('region', { name: 'Score results' })).toContainText('Current result: 25');
+    await page.locator('summary').filter({ hasText: /^Score reevaluation$/ }).click();
     const reevaluation = page.getByRole('region', { name: 'Score reevaluation' });
     expect(f.preparationFetches).toBe(1);
     f.setScoreMode('changed');

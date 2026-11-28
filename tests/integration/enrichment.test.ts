@@ -210,13 +210,40 @@ describe("D2 enrichment migration", () => {
     await expect(store.saveChunk({ articleId: chunkArticleId, contentRevision: 1, ordinal: 0, startOffset: 0, endOffset: 11, text: 'duplicate' })).rejects.toThrow();
   });
 
+  it("preserves existing automatic budgets on upgrade even when equal to the old default", async () => {
+    const name = `budget_upgrade_${randomUUID().replaceAll('-', '')}`;
+    await database.pool.query(`create database "${name}"`);
+    const url = new URL(connectionString);
+    url.pathname = `/${name}`;
+    const old = createDatabase(url.toString());
+    try {
+      const { readMigrationFiles } = await import('drizzle-orm/migrator');
+      const migrations = readMigrationFiles({ migrationsFolder: './drizzle' });
+      await old.pool.query('create schema drizzle; create table drizzle.__drizzle_migrations (id serial primary key, hash text not null, created_at bigint)');
+      for (const entry of migrations.slice(0, -1)) {
+        for (const statement of entry.sql) await old.pool.query(statement);
+        await old.pool.query('insert into drizzle.__drizzle_migrations(hash,created_at) values ($1,$2)', [entry.hash, entry.folderMillis]);
+      }
+      await migrateDatabase(old.pool);
+      expect((await old.pool.query("select daily_requests, concurrency from budget_settings where bucket='automatic'")).rows[0]).toEqual({ daily_requests: 50, concurrency: 1 });
+    } finally {
+      await old.close();
+      await database.pool.query(`drop database "${name}"`);
+    }
+  });
+
   it("persists budgets, ledger and UTC counters without reseeding user edits", async () => {
     const store = new UsageStore(database.db);
     expect(await store.listBudgets()).toEqual(expect.arrayContaining([
-      expect.objectContaining({ bucket: 'automatic', dailyRequests: 50, concurrency: 1 }),
+      expect.objectContaining({ bucket: 'automatic', dailyRequests: 250, concurrency: 1 }),
       expect.objectContaining({ bucket: 'classifier', dailyRequests: 2000, concurrency: 2 }),
       expect.objectContaining({ bucket: 'transcription', dailyRequests: null, dailyAudioSeconds: null }),
     ]));
+    // An upgrade must preserve an existing 50 too, even though it matched the old seed.
+    await store.saveBudget({ bucket: 'automatic', dailyRequests: 50, concurrency: 1, dailyAudioSeconds: null });
+    const newDefaultMigration = await readFile('drizzle/0010_automatic_budget_default.sql', 'utf8');
+    await database.pool.query(newDefaultMigration);
+    expect((await store.listBudgets()).find(b => b.bucket === 'automatic')?.dailyRequests).toBe(50);
     await store.saveBudget({ bucket: 'automatic', dailyRequests: 7, concurrency: 1, dailyAudioSeconds: null });
     const budgetMigration = await readFile('drizzle/0002_budget_settings.sql', 'utf8');
     await database.pool.query(budgetMigration.split('--> statement-breakpoint')[1]!);

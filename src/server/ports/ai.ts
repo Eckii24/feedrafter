@@ -15,7 +15,7 @@ export type ClassificationAnswer =
   | { type: 'score'; score: number; confidence: number; criteria: string[] };
 export type AiUsage = { inputTokens: number | null; outputTokens: number | null; costUsd: number | null };
 export type ClassificationRequest = { model: ModelReference; role: ModelRole; state: JsonObject; questions: Record<string, ClassificationQuestion> };
-export type GenerationRequest = { model: ModelReference; role: ModelRole; system: string; user: string };
+export type GenerationRequest = { model: ModelReference; role: ModelRole; system: string; user: string; output?: 'score-evidence-v1' };
 export type SessionOptions = { model: ModelReference; role: ModelRole; system: string };
 export type ClassificationResult = { answers: Record<string, ClassificationAnswer>; usage: AiUsage | null };
 export type GenerationResult = { text: string; usage: AiUsage | null };

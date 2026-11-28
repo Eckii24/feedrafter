@@ -46,6 +46,18 @@ it('returns saved and historical results and latest task independently in one re
     { scoreTargetId: id('C'), name: 'C', active: false, deleted: true, value: 42, calculatedAt: '2026-01-01T00:00:00.000Z', contentRevision: 2, assignmentRevision: 2, stale: true, condensed: false, limited: true, latestTask: null },
     { scoreTargetId: id('D'), name: 'D', active: true, deleted: false, value: null, calculatedAt: null, contentRevision: null, assignmentRevision: null, stale: null, condensed: null, limited: null, latestTask: null },
   ]);
+  const other = (await db.query("insert into articles(context_id,freshrss_id,imported_at,content_revision,assignment_revision) select context_id,'other',now(),1,1 from articles where id=$1 returning id", [article])).rows[0].id;
+  await db.query("insert into article_scores(article_id,score_id,value,calculated_at,content_revision,assignment_revision,condensed,limited) values ($1,$2,12,now(),1,1,false,false)", [other, id('A')]);
+  await db.query("insert into processing_tasks(article_id,action,score_target_id,generation,state,error_code,created_at,updated_at) values ($1,'scores',$2,9,'queued',null,now(),now())", [other, id('A')]);
+  const bulk = await app.inject({ url: `/api/v1/article-scores?ids=${article},${other}`, headers });
+  expect(bulk.statusCode).toBe(200);
+  expect(bulk.json().items.find((item: { articleId: string }) => item.articleId === article).scores).toEqual(response.json().items);
+  const otherResult = bulk.json().items.find((item: { articleId: string }) => item.articleId === other).scores.find((item: { scoreTargetId: string }) => item.scoreTargetId === id('A'));
+  expect(otherResult.value).toBe(12);
+  expect(otherResult.latestTask).toEqual({ generation: 9, state: 'queued', errorCode: null });
+  expect((await app.inject({ url: `/api/v1/article-scores?ids=${article}`, headers: { host: 'untrusted.example' } })).statusCode).toBe(403);
+  expect((await app.inject({ url: '/api/v1/article-scores?ids=bad', headers })).statusCode).toBe(400);
+  expect((await app.inject({ url: `/api/v1/article-scores?ids=${Array.from({length: 31}, () => randomUUID()).join(',')}`, headers })).statusCode).toBe(400);
   expect(response.body).not.toContain('secret');
   expect((await db.query('select count(*)::int as count from processing_tasks where article_id=$1', [article])).rows[0].count).toBe(2);
   expect((await app.inject({ method: 'POST', url: `/api/v1/articles/${article}/scores`, headers, payload: {} })).statusCode).toBe(404);

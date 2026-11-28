@@ -24,7 +24,7 @@ test('failed start can be checked again; polling continues away from the article
     if (path.endsWith('/scores') || path.endsWith('/categories') || path.endsWith('/tags')) return route.fulfill({ json: { items: [] } });
     return route.abort();
   });
-  await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click();
+  await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click(); await page.getByText('More article actions', { exact: true }).click();
   await page.getByRole('button', { name: 'Save to Karakeep' }).click();
   await expect(page.getByText(/Could not confirm Karakeep request/)).toBeVisible();
   await page.getByRole('button', { name: 'Save to Karakeep' }).click();
@@ -32,7 +32,7 @@ test('failed start can be checked again; polling continues away from the article
   await page.getByRole('button', { name: 'Back to articles' }).click();
   const response = page.waitForResponse(r => r.url().endsWith(`/processing-tasks/${taskId}`));
   release(); await response;
-  await page.getByRole('button', { name: 'Article', exact: false }).click();
+  await page.getByRole('button', { name: 'Article', exact: false }).click(); await page.getByText('More article actions', { exact: true }).click();
   await expect(page.getByText('Already exists in Karakeep.')).toBeVisible();
   expect(posts).toBe(2);
 });
@@ -53,7 +53,7 @@ test('shows an auth pause and follows recovery without another save', async ({ p
     if (path.endsWith('/scores') || path.endsWith('/categories') || path.endsWith('/tags')) return route.fulfill({ json: { items: [] } });
     return route.abort();
   });
-  await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click();
+  await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click(); await page.getByText('More article actions', { exact: true }).click();
   await page.getByRole('button', { name: 'Save to Karakeep' }).click();
   await expect(page.getByText('Karakeep authentication paused. Repair credentials and restart.')).toBeVisible();
   await expect(page.getByText('Saved to Karakeep.')).toBeVisible({ timeout: 10000 });
@@ -72,7 +72,7 @@ test('server rejection disables an unsuitable URL without success', async ({ pag
     if (path.endsWith('/scores') || path.endsWith('/categories') || path.endsWith('/tags')) return route.fulfill({ json: { items: [] } });
     return route.abort();
   });
-  await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click();
+  await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click(); await page.getByText('More article actions', { exact: true }).click();
   await page.getByRole('button', { name: 'Save to Karakeep' }).click();
   await expect(page.getByText('Article has no suitable original URL.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save to Karakeep' })).toHaveCount(0);

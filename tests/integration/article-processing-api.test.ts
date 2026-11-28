@@ -48,3 +48,40 @@ it('exposes sanitized category and tag progress over real HTTP and emits task ch
     controller.abort(); await reading;
   } finally { controller.abort(); await f.close(); }
 }, 60000);
+
+
+it('accepts explicit failed pipeline task over HTTP and fences repeat requests', async () => {
+  const f = await articleProcessingFixture();
+  const { ArticleJobs } = await import('../../src/server/adapters/postgres/article-jobs.js');
+  const app = await buildHttpApp({ ...f.database, origin: f.origin, trustedProxies: [], retryPipeline: (articleId, taskId) => new ArticleJobs(f.database.db, f.boss).retryFailedPipeline(articleId, taskId, new Date()) });
+  try {
+    await f.database.pool.query("update processing_tasks set state='failed',ended_at=now() where id=$1", [f.admitted.categoryTaskId]);
+    const send = () => app.inject({ method: 'POST', url: `/api/v1/articles/${f.article}/pipeline/retry`, headers: { host: new URL(f.origin).host }, payload: { failedTaskId: f.admitted.categoryTaskId } });
+    const first = await send();
+    expect(first.statusCode).toBe(202);
+    expect(first.json()).toMatchObject({ kind: 'admitted', categoryTaskId: expect.any(String), tagsTaskId: expect.any(String), scoreTaskIds: expect.any(Array) });
+    expect((await send()).json()).toEqual({ kind: 'not_eligible' });
+  } finally { await app.close(); await f.close(); }
+}, 60000);
+
+
+it('runs a recovered category chain through tags and scores with fake providers', async () => {
+  const f = await articleProcessingFixture();
+  try {
+    await f.database.pool.query("update processing_tasks set state='failed',ended_at=now(),error_code='synthetic' where id=$1", [f.admitted.categoryTaskId]);
+    const { ArticleJobs } = await import('../../src/server/adapters/postgres/article-jobs.js');
+    const retry = await new ArticleJobs(f.database.db, f.boss).retryFailedPipeline(f.article, f.admitted.categoryTaskId, new Date());
+    if (retry.kind !== 'admitted') throw new Error(`retry ${retry.kind}`);
+    await f.startWorkers();
+    const ids = [retry.categoryTaskId, retry.tagsTaskId, ...retry.scoreTaskIds];
+    let states: { id: string; state: string }[] = [];
+    for (let i = 0; i < 150; i++) {
+      states = (await f.database.pool.query('select id,state from processing_tasks where id=any($1::uuid[])', [ids])).rows;
+      if (states.length === ids.length && states.every(t => t.state === 'succeeded')) break;
+      await delay(200);
+    }
+    expect(states).toHaveLength(ids.length);
+    expect(states.every(t => t.state === 'succeeded')).toBe(true);
+    expect((await f.database.pool.query('select state,error_code from processing_tasks where id=$1', [f.admitted.categoryTaskId])).rows[0]).toEqual({ state: 'failed', error_code: 'synthetic' });
+  } finally { await f.close(); }
+}, 60000);

@@ -8,6 +8,7 @@ import { createSingleSendFetch } from './single-send-transport.js';
 import { createAgentSession, ModelRuntime, SessionManager, SettingsManager, type CreateModelRuntimeOptions } from '@earendil-works/pi-coding-agent';
 import { AdmittedStream } from './admitted-stream.js';
 import { createEmptyResourceLoader } from './resource-loader.js';
+import { evidenceTool, evidenceToolText, evidenceWirePayload, validEvidencePayload } from './evidence-output.js';
 import type { ClassifierModel, ClassifierApi, Model, Api } from '@earendil-works/pi-ai';
 import { modelRoleNames, type ModelReference, type ModelRole, type ModelRoleSettings } from '../../../shared/settings.js';
 import type { ReservationIntent } from '../../domain/usage.js';
@@ -116,7 +117,7 @@ const sameKeys = (a: object, b: object) => { const x = Object.keys(a); const y =
 /** Reject provider controls and non-text inputs before admission. */
 export function validateGenerationRequest(request: GenerationRequest | SessionOptions, kind: 'generation' | 'session'): void {
   if (!record(request) || (kind === 'generation'
-    ? !sameKeys(request, { model: 0, role: 0, system: 0, user: 0 }) || !('user' in request) || typeof request.user !== 'string'
+    ? !(sameKeys(request, { model: 0, role: 0, system: 0, user: 0 }) || (sameKeys(request, { model: 0, role: 0, system: 0, user: 0, output: 0 }) && 'output' in request && request.output === 'score-evidence-v1' && request.role === 'context_reduction' && request.model?.provider === 'openai-codex')) || !('user' in request) || typeof request.user !== 'string'
     : kind !== 'session' || !sameKeys(request, { model: 0, role: 0, system: 0 })) || typeof request.system !== 'string') throw new RangeError('Invalid generation input');
 }
 
@@ -368,6 +369,7 @@ async function createGenerator(usage: UsageService, mappings: readonly ModelRole
     async generate(input: GenerationRequest, scope: AiScope): Promise<AiOutcome<GenerationResult>> {
       validateGenerationRequest(input, 'generation');
       const request = structuredClone(input);
+      if (request.output && provider !== 'codex') throw new RangeError('Unsupported generation output');
       if (Buffer.byteLength(request.system) + Buffer.byteLength(request.user) > maxInputBytes) throw new RangeError('Generation input exceeds limit');
       const selection = selectPhysicalModel(runtime, roles, request.model, request.role, scope, 'generation');
       if (selection.kind !== 'generation') throw new RangeError('Unsupported generation model');
@@ -384,6 +386,8 @@ async function createGenerator(usage: UsageService, mappings: readonly ModelRole
         let terminalStatus: 'completed' | 'incomplete' | 'failed' | undefined;
         let terminalCount = 0;
         let malformedStream = false;
+        const toolAdded: Record<string, unknown>[] = [];
+        const toolDone: Record<string, unknown>[] = [];
         let inputTokens: number | null = null;
         let outputTokens: number | null = null;
         let drain: Promise<void> | undefined;
@@ -409,6 +413,10 @@ async function createGenerator(usage: UsageService, mappings: readonly ModelRole
                 let raw: Record<string, unknown> | undefined;
                 try { raw = generationRecord(JSON.parse(payload)); } catch { malformedStream = true; return; }
                 if (!raw) { malformedStream = true; return; }
+                if (request.output && (raw.type === 'response.output_item.added' || raw.type === 'response.output_item.done')) {
+                  const item = generationRecord(raw.item);
+                  if (item?.type === 'function_call') (raw.type === 'response.output_item.added' ? toolAdded : toolDone).push(item);
+                }
                 if (raw.type !== 'response.completed' && raw.type !== 'response.incomplete' && raw.type !== 'response.failed' && !(provider === 'codex' && raw.type === 'response.done')) return;
                 terminalCount++;
                 const wireResponse = generationRecord(raw.response);
@@ -429,12 +437,13 @@ async function createGenerator(usage: UsageService, mappings: readonly ModelRole
           return response;
         };
         const evidence: { failed: boolean; oauth?: boolean } = { failed: false };
-        const response = await authEvidence.run(evidence, () => runtime.stream(model, { systemPrompt: request.system, messages: [{ role: 'user', content: [{ type: 'text', text: request.user }], timestamp: Date.now() }] }, {
+        const response = await authEvidence.run(evidence, () => runtime.stream(model, { systemPrompt: request.system, messages: [{ role: 'user', content: [{ type: 'text', text: request.user }], timestamp: Date.now() }], ...(request.output ? { tools: [evidenceTool] } : {}) }, {
           signal, fetch, transport: 'sse', maxRetries: 0, timeoutMs, maxTokens: 4096, cacheRetention: 'none',
+          ...(request.output ? { toolChoice: 'required' as const } : {}),
           onPayload(payload) {
             const raw = generationRecord(payload);
             // Only Pi's confirmed OAuth path may omit the field; API keys must carry the cap.
-            if (raw?.model !== model.id || raw.stream !== true || raw.tools !== undefined || (provider === 'codex'
+            if (raw?.model !== model.id || raw.stream !== true || (request.output ? !validEvidencePayload(raw) || JSON.stringify(raw) !== JSON.stringify(evidenceWirePayload(request)) || Buffer.byteLength(JSON.stringify(raw)) > 20000 : raw.tools !== undefined) || (provider === 'codex'
               ? raw.store !== false || raw.max_output_tokens !== undefined
               : raw.max_output_tokens !== 4096 && !(raw.max_output_tokens === undefined && evidence.oauth === true))) throw new Error('Unsupported generation payload');
           },
@@ -447,15 +456,24 @@ async function createGenerator(usage: UsageService, mappings: readonly ModelRole
         if (send.bodyCompleted && !malformedStream && terminalCount === 1 && !signal.aborted && (terminalStatus === 'failed' || terminalStatus === 'incomplete')) {
           return { kind: 'failure', failureKind: 'provider', terminal: { ...known, status: 'failed', outcomeCode: 'provider_error' } };
         }
-        if (!send.bodyCompleted || malformedStream || terminalStatus !== 'completed' || terminalCount !== 1 || !response || response.stopReason !== 'stop' || response.errorMessage || response.content.some((item) => {
+        const toolText = request.output && response ? evidenceToolText(response.content, response.stopReason) : null;
+        let validWireTool = !request.output;
+        if (request.output && toolAdded.length === 1 && toolDone.length === 1 && toolText !== null) {
+          const [added, done] = [toolAdded[0]!, toolDone[0]!];
+          try {
+            validWireTool = (done.status === undefined || done.status === 'completed') && typeof added.id === 'string' && !!added.id && typeof added.call_id === 'string' && !!added.call_id && added.id === done.id && added.call_id === done.call_id && added.name === evidenceTool.name && done.name === evidenceTool.name && typeof done.arguments === 'string' && JSON.stringify(JSON.parse(done.arguments)) === toolText;
+          } catch { validWireTool = false; }
+        }
+        if (!send.bodyCompleted || malformedStream || terminalStatus !== 'completed' || terminalCount !== 1 || !response || (!request.output && response.stopReason !== 'stop') || !validWireTool || response.errorMessage || response.content.some((item) => {
           if (item.type === 'text') return false;
+          if (request.output && item.type === 'toolCall') return false;
           return provider !== 'codex' || item.type !== 'thinking' || typeof item.thinking !== 'string'
             || (item.thinkingSignature !== undefined && typeof item.thinkingSignature !== 'string')
             || Object.keys(item).some((key) => key !== 'type' && key !== 'thinking' && key !== 'thinkingSignature');
         })) {
           return { kind: 'uncertain', terminal: { ...known, status: 'uncertain', outcomeCode: 'outcome_unknown' } };
         }
-        const text = response.content.map((item) => item.type === 'text' ? item.text : '').join('');
+        const text = request.output ? toolText! : response.content.map((item) => item.type === 'text' ? item.text : '').join('');
         return { kind: 'success', value: { text, usage: known.tokensSource === 'provider' ? { inputTokens, outputTokens, costUsd: null } : null }, terminal: { ...known, status: 'succeeded', outcomeCode: null } };
       });
       return result.kind === 'completed' ? { kind: 'completed', value: result.value } : result;

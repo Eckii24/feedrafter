@@ -17,6 +17,7 @@ async function setup(page: Page, url: string | null = article.url, available = t
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Example article' }).click();
+  await page.getByText('More article actions', { exact: true }).click();
 }
 
 for (const [outcome, text] of [['created', 'Saved to Karakeep.'], ['existing', 'Already exists in Karakeep.'], ['uncertain', 'Karakeep needs input. Check Karakeep manually before taking further action; this request will not be retried automatically.']] as const) {
