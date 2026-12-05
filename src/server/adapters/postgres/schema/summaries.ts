@@ -8,7 +8,11 @@ export const articleSummaries = pgTable('article_summaries', {
   contentRevision: integer('content_revision').notNull(),
   limitation: text(),
   completedAt: timestamp('completed_at', { withTimezone: true, mode: 'date' }).notNull(),
+  /** Base prompt and model used for this summary (null for summaries from before provenance). */
+  prompt: text(),
+  model: text(),
 }, t => [
+  check('summary_prompt_size', sql`${t.prompt} is null or length(${t.prompt}) <= 8000`),
   check('summary_text_valid', sql`length(trim(${t.text})) > 0 and octet_length(${t.text}) <= 16384`),
   check('summary_revision_positive', sql`${t.contentRevision} > 0`),
 ]);

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, doublePrecision, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { categories } from "./enrichment.js";
+import { defaultSummaryPrompt } from "../../../../shared/summaries.js";
 
 const time = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 
@@ -80,8 +81,18 @@ export const appSettings = pgTable("app_settings", {
   importIntervalSeconds: integer("import_interval_seconds").notNull().default(14400),
   nextImportAt: time("next_import_at"),
   preferenceHalfLifeDays: doublePrecision("preference_half_life_days").notNull().default(90),
+  summaryPrompt: text("summary_prompt").notNull().default(defaultSummaryPrompt),
 }, (t) => [
+  check("settings_summary_prompt", sql`length(trim(${t.summaryPrompt})) > 0 and length(${t.summaryPrompt}) <= 8000`),
   check("settings_preference_half_life", sql`${t.preferenceHalfLifeDays} > 0 and ${t.preferenceHalfLifeDays} < 'Infinity'::float8`),
   check("settings_singleton", sql`${t.id} = 1`),
   check("settings_interval", sql`${t.importIntervalSeconds} > 0`),
 ]);
+
+/** Audit trail for kind corrections so a data migration can be reverted exactly. */
+export const articleKindCorrections = pgTable("article_kind_corrections", {
+  articleId: uuid("article_id").primaryKey().references(() => articles.id, { onDelete: "cascade" }),
+  previousKind: text("previous_kind").notNull(),
+  correctedKind: text("corrected_kind").notNull(),
+  correctedAt: time("corrected_at").notNull(),
+}, (t) => [check("article_kind_correction_values", sql`${t.previousKind} in ('article', 'video') and ${t.correctedKind} in ('article', 'video') and ${t.previousKind} <> ${t.correctedKind}`)]);

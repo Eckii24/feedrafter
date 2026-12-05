@@ -43,12 +43,13 @@ describe('context persistence', () => {
       expect(await ready()).toBe(200);
       const legacy = (await db.pool.query('select id,article_id,content_revision,ordinal,start_offset,end_offset,text from content_chunks')).rows;
       expect(legacy).toEqual(before[0]!.rows);
-      expect((await db.pool.query('select * from article_scores')).rows).toEqual(before[1]!.rows);
+      // 0012 adds provenance columns with neutral defaults; existing values are untouched.
+      expect((await db.pool.query('select * from article_scores')).rows).toEqual(before[1]!.rows.map(row => ({ ...row, model: null, tags_unavailable: false })));
       expect((await db.pool.query('select * from processing_tasks')).rows).toEqual(before[2]!.rows);
       expect(await new ContentStore(db.db).listChunks(fixture.article, 1)).toHaveLength(1);
       await expect(db.pool.query("insert into content_chunks(article_id,content_revision,ordinal,start_offset,end_offset,text) values ($1,1,0,0,3,'abc')", [fixture.article])).rejects.toThrow();
       await migrateDatabase(db.pool);
-      expect((await db.pool.query('select count(*)::int n from drizzle.__drizzle_migrations')).rows[0].n).toBe(11);
+      expect((await db.pool.query('select count(*)::int n from drizzle.__drizzle_migrations')).rows[0].n).toBe((JSON.parse(await readFile('drizzle/meta/_journal.json', 'utf8')) as { entries: unknown[] }).entries.length);
     } finally { await app.close(); await rm(folder, { recursive: true, force: true }); await db.dispose(); }
   }, 30000);
 

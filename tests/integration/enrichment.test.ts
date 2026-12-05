@@ -80,7 +80,8 @@ describe("D2 enrichment migration", () => {
       }
       await migrateDatabase(old.pool);
       expect((await old.pool.query('select label from categories where id=$1', [fallback])).rows[0].label).toBe('preserved');
-      expect((await old.pool.query('select daily_requests from budget_settings where bucket=$1', ['classifier'])).rows[0].daily_requests).toBe(2000);
+      // 0012: the seeded JEV daily cap (2000) is cleared by product decision; edited values stay.
+      expect((await old.pool.query('select daily_requests from budget_settings where bucket=$1', ['classifier'])).rows[0].daily_requests).toBeNull();
     } finally {
       await old.close();
       await database.pool.query(`drop database "${name}"`);
@@ -236,7 +237,7 @@ describe("D2 enrichment migration", () => {
     const store = new UsageStore(database.db);
     expect(await store.listBudgets()).toEqual(expect.arrayContaining([
       expect.objectContaining({ bucket: 'automatic', dailyRequests: 250, concurrency: 1 }),
-      expect.objectContaining({ bucket: 'classifier', dailyRequests: 2000, concurrency: 2 }),
+      expect.objectContaining({ bucket: 'classifier', dailyRequests: null, concurrency: 2 }),
       expect.objectContaining({ bucket: 'transcription', dailyRequests: null, dailyAudioSeconds: null }),
     ]));
     // An upgrade must preserve an existing 50 too, even though it matched the old seed.

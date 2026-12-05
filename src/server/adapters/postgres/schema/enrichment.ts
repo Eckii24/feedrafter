@@ -98,7 +98,9 @@ export const scoreDefinitions = pgTable("score_definitions", {
   includeCategory: boolean("include_category").notNull().default(true),
   includeTagWeights: boolean("include_tag_weights").notNull().default(false),
   includeSourceWeight: boolean("include_source_weight").notNull().default(false),
-}, (t) => [check("score_definition_nonempty", sql`length(trim(${t.name})) > 0 and length(trim(${t.prompt})) > 0`)]);
+  /** Five descriptive levels for 0/25/50/75/100; null uses generic defaults. */
+  levels: jsonb().$type<string[]>(),
+}, (t) => [check("score_definition_levels", sql`${t.levels} is null or (jsonb_typeof(${t.levels}) = 'array' and jsonb_array_length(${t.levels}) = 5)`), check("score_definition_nonempty", sql`length(trim(${t.name})) > 0 and length(trim(${t.prompt})) > 0`)]);
 
 export const scoreCategoryPrompts = pgTable("score_category_prompts", {
   scoreId: uuid("score_id").notNull().references(() => scoreDefinitions.id),
@@ -115,6 +117,10 @@ export const articleScores = pgTable("article_scores", {
   assignmentRevision: integer("assignment_revision").notNull(),
   condensed: boolean().notNull().default(false),
   limited: boolean().notNull().default(false),
+  /** provider/model that produced the value; null for scores from before provenance. */
+  model: text(),
+  /** True when tags were unavailable and personal weights used only previously stored tags. */
+  tagsUnavailable: boolean("tags_unavailable").notNull().default(false),
 }, (t) => [primaryKey({ columns: [t.articleId, t.scoreId] }), check("score_value_range", sql`${t.value} >= 0 and ${t.value} <= 100`), check("score_basis_revisions", sql`${t.contentRevision} >= 0 and ${t.assignmentRevision} >= 0`), index("article_scores_sort_idx").on(t.scoreId, t.value)]);
 
 export const modelRoles = pgTable("model_roles", {

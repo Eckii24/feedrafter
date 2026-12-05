@@ -54,10 +54,14 @@ describe('usage migration', () => {
         expect(outcome_code).toBe(legacyReservation ? 'legacy_ownerless_reservation' : null);
         if (legacyReservation) { expect(settled_at).toBeInstanceOf(Date); expect(settled_at.getTime()).toBeGreaterThanOrEqual(started.getTime() - 1000); expect(settled_at.getTime()).toBeLessThanOrEqual(Date.now()); } else expect(settled_at).toBeNull();
       }
-      expect((await database.pool.query('select * from budget_settings order by bucket')).rows).toEqual(budgets);
+      // Only the seeded JEV daily cap (2000) is cleared by 0012; every other budget is preserved.
+      expect((await database.pool.query('select * from budget_settings order by bucket')).rows).toEqual(budgets.map(row => row.bucket === 'classifier' && row.daily_requests === 2000 ? { ...row, daily_requests: null } : row));
       expect((await database.pool.query('select * from model_roles order by role')).rows).toEqual(roles);
       expect((await database.pool.query('select * from categories order by id')).rows).toEqual(categories);
-      expect((await database.pool.query('select * from score_definitions order by id')).rows).toEqual(scores);
+      // 0012 adds descriptive levels; existing prompts and fields stay unchanged.
+      const migratedScores = (await database.pool.query('select * from score_definitions order by id')).rows;
+      expect(migratedScores.map(row => { const copy = { ...row }; delete copy.levels; return copy; })).toEqual(scores);
+      expect(migratedScores.every(row => Array.isArray(row.levels) && row.levels.length === 5)).toBe(true);
       expect((await database.pool.query('select * from processing_tasks order by id')).rows).toEqual(tasks);
       expect((await database.pool.query('select * from processing_runs order by id')).rows).toEqual(runs);
       expect((await database.pool.query('select * from request_counters order by day_utc, bucket')).rows).toEqual(counters);
@@ -101,10 +105,10 @@ describe('usage migration', () => {
     const other = await createUsageDatabase();
     try {
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(11);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(13);
       expect((await other.pool.query("select column_name from information_schema.columns where table_name='usage_ledger' and column_name='owner_token'")).rowCount).toBe(1);
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(11);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(13);
     } finally { await other.dispose(); }
   }, 30000);
 });

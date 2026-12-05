@@ -49,7 +49,8 @@ describe('source permissions PostgreSQL store', () => {
     ];
     expect(await store.listHostRules()).toEqual(seeds);
     const versions = (await db.pool.query('select * from drizzle.__drizzle_migrations order by id')).rows;
-    expect(versions).toHaveLength(10);
+    const journal = JSON.parse(await readFile('drizzle/meta/_journal.json', 'utf8')) as { entries: unknown[] };
+    expect(versions).toHaveLength(journal.entries.length);
     await migrateDatabase(db.pool);
     expect((await db.pool.query('select * from drizzle.__drizzle_migrations order by id')).rows).toEqual(versions);
     const client = await db.pool.connect();
@@ -166,14 +167,16 @@ describe('source permissions PostgreSQL store', () => {
   it('gates preparation through the persisted article source and original host', async () => {
     const article = (await db.pool.query<{ id: string }>("select id from articles where source_id=$1 and freshrss_id='permission-article'", [first])).rows[0]!.id;
     const text = 'A detailed report with substantial independent factual information. '.repeat(30);
-    const fallback = { extract: vi.fn(async () => ({ text, sourceUrl: 'https://youtube.com/article' })) };
+    // A YouTube URL takes the transcript path, so the web fallback gate is exercised on a news host.
+    await store.upsertHostRule('news.example', true);
+    const fallback = { extract: vi.fn(async () => ({ text, sourceUrl: 'https://news.example/article' })) };
     const publishTask = vi.fn<ContentStore['publishTask']>(async () => 1);
     const deps = {
       content: { publishTask }, permission: store, fallback,
       web: { get: async () => ({ status: 200, finalUrl: 'https://other.example/article', headers: { 'content-type': 'text/html' }, body: Buffer.from(`<html><body><article><p>${text}</p></article></body></html>`) }) },
       classifier: { classify: vi.fn().mockResolvedValueOnce({ probability: 0.2, usable: false }).mockResolvedValueOnce({ probability: 0.2, usable: false }).mockResolvedValueOnce({ probability: 0.2, usable: false }).mockResolvedValueOnce({ probability: 1, usable: true }) },
     };
-    const input = { context: { articleId: article, taskId: 'task', action: 'prepare' as const, generation: 1, executionToken: 'token', expectedContentRevision: 0 }, originalUrl: 'https://youtube.com/article' };
+    const input = { context: { articleId: article, taskId: 'task', action: 'prepare' as const, generation: 1, executionToken: 'token', expectedContentRevision: 0 }, originalUrl: 'https://news.example/article' };
     await store.setSourceOverride(first, false);
     expect((await prepareArticle(deps, input)).status).toBe('failed');
     expect(publishTask.mock.calls[0]![1]).toMatchObject({ kind: 'failure', errorCode: 'fallback_permission_denied' });

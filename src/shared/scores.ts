@@ -12,3 +12,13 @@ export function validateScoreDefinition(input: ScoreDefinitionInput): ScoreDefin
   if (!input || typeof input.name !== "string" || !input.name.trim() || typeof input.prompt !== "string" || !input.prompt.trim() || typeof input.description !== "string" || [input.active, input.includeTitle, input.includeContent, input.includeCategory, input.includeTagWeights, input.includeSourceWeight].some(value => typeof value !== "boolean")) throw new RangeError("invalid score definition");
   return input;
 }
+
+/** Five descriptive levels, index 0..4, mapped to 0/25/50/75/100. */
+export type ScoreLevels = readonly [string, string, string, string, string];
+export const defaultScoreLevels: ScoreLevels = ['0 – trifft nicht zu', '25 – trifft kaum zu', '50 – trifft teilweise zu', '75 – trifft überwiegend zu', '100 – trifft voll zu'];
+
+export function validateScoreLevels(value: unknown): ScoreLevels | null {
+  if (value === null || value === undefined) return null;
+  if (!Array.isArray(value) || value.length !== 5 || value.some(item => typeof item !== 'string' || !item.trim() || item.length > 400)) throw new RangeError('score levels must be five non-empty texts of at most 400 characters');
+  return value.map(item => item.trim()) as unknown as ScoreLevels;
+}
