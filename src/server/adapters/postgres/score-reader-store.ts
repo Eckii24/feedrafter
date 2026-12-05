@@ -3,7 +3,7 @@ import type pg from 'pg';
 interface Row {
   article_id: string; score_target_id: string | null; name: string | null; active: boolean | null; deleted_at: Date | null;
   value: number | null; calculated_at: Date | null; content_revision: number | null; assignment_revision: number | null;
-  current_content_revision: number; current_assignment_revision: number; condensed: boolean | null; limited: boolean | null;
+  current_content_revision: number; current_assignment_revision: number; condensed: boolean | null; limited: boolean | null; model: string | null; tags_unavailable: boolean | null;
   generation: number | null; state: string | null; error_code: string | null;
 }
 
@@ -24,7 +24,7 @@ export class ScoreReaderStore {
         order by article_id, score_target_id, generation desc, created_at desc, id desc
       )
       select a.id article_id, d.id score_target_id, d.name, d.active, d.deleted_at,
-        s.value, s.calculated_at, s.content_revision, s.assignment_revision, s.condensed, s.limited,
+        s.value, s.calculated_at, s.content_revision, s.assignment_revision, s.condensed, s.limited, s.model, s.tags_unavailable,
         a.content_revision current_content_revision, a.assignment_revision current_assignment_revision,
         t.generation, t.state, t.error_code
       from articles a
@@ -43,7 +43,7 @@ export class ScoreReaderStore {
       value: row.value, calculatedAt: row.calculated_at?.toISOString() ?? null,
       contentRevision: row.content_revision, assignmentRevision: row.assignment_revision,
       stale: row.value === null ? null : row.content_revision !== row.current_content_revision || row.assignment_revision !== row.current_assignment_revision,
-      condensed: row.condensed, limited: row.limited,
+      condensed: row.condensed, limited: row.limited, model: row.model, tagsUnavailable: row.tags_unavailable,
       latestTask: row.generation === null ? null : { generation: row.generation, state: row.state!, errorCode: row.error_code },
     })) }));
   }

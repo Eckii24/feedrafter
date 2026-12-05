@@ -144,7 +144,7 @@ describe('dormant Codex OAuth generation', () => {
   it.each([421, 302, 429, 500])('never replays or redirects HTTP %i', async status => {
     const before = accepted; const count = (await rows()).length;
     const attempt = generator.generate(request, scope());
-    const rejection = expect(attempt).rejects.toMatchObject({ kind: 'provider' });
+    const rejection = expect(attempt).rejects.toMatchObject({ kind: status === 429 ? 'rate_limited' : 'provider' });
     const response = await next();
     expect((await rows()).at(-1)).toMatchObject({ status: 'reserved' });
     response.writeHead(status, { location: 'https://chatgpt.com/redirect', 'content-type': 'text/plain' }); response.end('fixture');

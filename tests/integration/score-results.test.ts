@@ -41,10 +41,10 @@ it('returns saved and historical results and latest task independently in one re
   const response = await get();
   expect(response.statusCode).toBe(200);
   expect(response.json().items.filter((item: { scoreTargetId: string }) => definitions.some(d => d.id === item.scoreTargetId))).toEqual([
-    { scoreTargetId: id('A'), name: 'A', active: true, deleted: false, value: 75, calculatedAt: '2026-01-01T00:00:00.000Z', contentRevision: 2, assignmentRevision: 3, stale: false, condensed: false, limited: false, latestTask: { generation: 2, state: 'failed', errorCode: 'configuration_required' } },
-    { scoreTargetId: id('B'), name: 'B', active: false, deleted: false, value: 23, calculatedAt: '2026-01-01T00:00:00.000Z', contentRevision: 1, assignmentRevision: 3, stale: true, condensed: true, limited: true, latestTask: null },
-    { scoreTargetId: id('C'), name: 'C', active: false, deleted: true, value: 42, calculatedAt: '2026-01-01T00:00:00.000Z', contentRevision: 2, assignmentRevision: 2, stale: true, condensed: false, limited: true, latestTask: null },
-    { scoreTargetId: id('D'), name: 'D', active: true, deleted: false, value: null, calculatedAt: null, contentRevision: null, assignmentRevision: null, stale: null, condensed: null, limited: null, latestTask: null },
+    { scoreTargetId: id('A'), name: 'A', active: true, deleted: false, value: 75, calculatedAt: '2026-01-01T00:00:00.000Z', contentRevision: 2, assignmentRevision: 3, stale: false, condensed: false, limited: false, model: null, tagsUnavailable: false, latestTask: { generation: 2, state: 'failed', errorCode: 'configuration_required' } },
+    { scoreTargetId: id('B'), name: 'B', active: false, deleted: false, value: 23, calculatedAt: '2026-01-01T00:00:00.000Z', contentRevision: 1, assignmentRevision: 3, stale: true, condensed: true, limited: true, model: null, tagsUnavailable: false, latestTask: null },
+    { scoreTargetId: id('C'), name: 'C', active: false, deleted: true, value: 42, calculatedAt: '2026-01-01T00:00:00.000Z', contentRevision: 2, assignmentRevision: 2, stale: true, condensed: false, limited: true, model: null, tagsUnavailable: false, latestTask: null },
+    { scoreTargetId: id('D'), name: 'D', active: true, deleted: false, value: null, calculatedAt: null, contentRevision: null, assignmentRevision: null, stale: null, condensed: null, limited: null, model: null, tagsUnavailable: null, latestTask: null },
   ]);
   const other = (await db.query("insert into articles(context_id,freshrss_id,imported_at,content_revision,assignment_revision) select context_id,'other',now(),1,1 from articles where id=$1 returning id", [article])).rows[0].id;
   await db.query("insert into article_scores(article_id,score_id,value,calculated_at,content_revision,assignment_revision,condensed,limited) values ($1,$2,12,now(),1,1,false,false)", [other, id('A')]);

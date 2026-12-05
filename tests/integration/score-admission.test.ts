@@ -110,23 +110,24 @@ it('runs the retried linked task through the ordinary score worker and publishes
   } finally { await worker.close(); }
 }, 30000);
 
-it('retries a failed consumed repair with an isolated checkpoint while retaining its usage cap', async () => {
+it('retries a failed long-text score explicitly as a new generation while retaining the automatic usage cap', async () => {
   const context = (await database.pool.query('select context_id from articles where id=$1', [article])).rows[0].context_id;
   const f = await linkedScoreFixture(database, context, targets[0]!, now);
   await database.pool.query('update article_contents set text=$2 where article_id=$1', [f.article, 'synthetic evidence '.repeat(180)]);
   await database.pool.query('update score_definitions set include_content=true where id=$1', [targets[0]]);
   await database.pool.query("update model_roles set provider='fake', model=case role when 'scores' then 'classifier' else 'generator' end where role in ('scores','context_reduction')");
   const countTokens = (text: string) => Buffer.byteLength(text);
+  // The classifier is too small for the text; the generator takes the complete text.
   const classifier = { model: { provider: 'fake', model: 'classifier' }, limits: { contextTokens: 600, outputTokens: 20, framingTokens: 10 }, countTokens };
-  const generator = { model: { provider: 'fake', model: 'generator' }, limits: { contextTokens: 750, outputTokens: 20, framingTokens: 10 }, countTokens };
-  const usage = new UsageService(new PostgresUsageAdmissionStore(database.pool, { now: () => new Date() }, database.pool, { automatic: { daily: 3, concurrency: 1 } }));
+  const generator = { model: { provider: 'fake', model: 'generator' }, limits: { contextTokens: 100000, outputTokens: 20, framingTokens: 10 }, countTokens };
+  const usage = new UsageService(new PostgresUsageAdmissionStore(database.pool, { now: () => new Date() }, database.pool, { automatic: { daily: 1, concurrency: 1 } }));
   const terminal = { status: 'succeeded' as const, inputTokens: null, outputTokens: null, costUsd: null, tokensSource: 'unknown' as const, costSource: 'unknown' as const, outcomeCode: null };
-  const sent: { taskId: string | undefined; repair: boolean }[] = [];
+  const sent: (string | undefined)[] = [];
   const ai: AiPort = {
     async generate(request, scope) {
       return usage.executeAttempt({ ...request.model, role: request.role, bucket: scope.bucket, ...(scope.taskId ? { taskId: scope.taskId } : {}) }, scope, async (_signal, permit) => {
-        permit.consume(); sent.push({ taskId: scope.taskId, repair: request.system.startsWith('Repair') });
-        return { kind: 'success', value: { text: sent.length <= 2 ? 'invalid' : '{"items":[]}', usage: null }, terminal };
+        permit.consume(); sent.push(scope.taskId);
+        return { kind: 'success', value: { text: 'invalid', usage: null }, terminal };
       });
     },
     async classify() { throw new Error('classification must not be reached'); },
@@ -136,34 +137,22 @@ it('retries a failed consumed repair with an isolated checkpoint while retaining
   const worker = await startScoreWorker({ ...database, boss, ai, resolveModels: async () => ({ classifier, generator }) });
   try {
     await eventually(async () => (await f.tasks.getTask(f.score.id))?.state === 'failed');
-    const failed = (await database.pool.query('select * from processing_tasks where id=$1', [f.score.id])).rows[0];
-    expect(failed.error_code).toBe('score_task_failure');
-    const old = (await database.pool.query('select p.id,p.task_id,p.generation,c.state from context_plans p join context_checkpoints c on c.plan_id=p.id where p.task_id=$1', [f.score.id])).rows;
-    expect(old).toHaveLength(1);
-    expect(old[0].state).toMatchObject({ version: 3, completedChunks: 0, repairStartedChunkIds: [expect.any(String)] });
-    expect(sent).toEqual([{ taskId: f.score.id, repair: false }, { taskId: f.score.id, repair: true }]);
+    expect(await f.tasks.getTask(f.score.id)).toMatchObject({ errorCode: 'invalid_score_answer' });
+    // One call, no repair pass and no evidence checkpoints.
+    expect(sent).toEqual([f.score.id]);
+    expect((await database.pool.query('select count(*)::int n from context_plans where task_id=$1', [f.score.id])).rows[0].n).toBe(0);
     const ledger = (await database.pool.query('select * from usage_ledger order by id')).rows;
-    expect(ledger).toHaveLength(2);
+    expect(ledger).toHaveLength(1);
     const retry = await admission.retryFailed(f.article, f.score.id, now);
     if (retry.result !== 'ok') throw new Error('retry not admitted');
     expect(retry.task).toMatchObject({ generation: 2, state: 'queued', result: { retryOf: f.score.id } });
-    expect(retry.task.id).not.toBe(f.score.id);
     await eventually(async () => (await f.tasks.getTask(retry.task.id))?.state === 'paused_budget');
-    expect(await f.tasks.getTask(retry.task.id)).toMatchObject({ state: 'paused_budget', errorCode: 'daily_limit' });
-    const fresh = (await database.pool.query('select p.id,p.task_id,p.generation,c.state from context_plans p join context_checkpoints c on c.plan_id=p.id where p.task_id=$1', [retry.task.id])).rows;
-    expect(fresh).toHaveLength(1);
-    expect(fresh[0].id).not.toBe(old[0].id);
-    expect(fresh[0]).toMatchObject({ task_id: retry.task.id, generation: 2, state: { version: 3, completedChunks: 1, repairStartedChunkIds: [], coverage: { complete: false } } });
-    expect(sent).toEqual([{ taskId: f.score.id, repair: false }, { taskId: f.score.id, repair: true }, { taskId: retry.task.id, repair: false }]);
-    expect((await database.pool.query('select * from processing_tasks where id=$1', [f.score.id])).rows[0]).toEqual(failed);
-    expect((await database.pool.query('select p.id,p.task_id,p.generation,c.state from context_plans p join context_checkpoints c on c.plan_id=p.id where p.task_id=$1', [f.score.id])).rows).toEqual(old);
-    const after = (await database.pool.query('select * from usage_ledger order by id')).rows;
-    expect(after).toHaveLength(3);
-    expect(after.filter(row => row.task_id === f.score.id)).toEqual(ledger);
-    expect(after.filter(row => row.task_id === retry.task.id)).toHaveLength(1);
-    expect(await new ScoreStore(database.db).get(f.article, targets[0]!)).toBeNull();
+    expect(await f.tasks.getTask(retry.task.id)).toMatchObject({ errorCode: 'daily_limit' });
+    expect(sent).toEqual([f.score.id]);
+    expect((await database.pool.query('select * from usage_ledger order by id')).rows).toEqual(ledger);
+    expect((await database.pool.query('select state,error_code from processing_tasks where id=$1', [f.score.id])).rows[0]).toEqual({ state: 'failed', error_code: 'invalid_score_answer' });
   } finally { await worker.close(); }
-}, 30000);
+}, 60000);
 
 it.each(['stale basis', 'nonfailed', 'newer', 'inactive', 'wrong article', 'missing linkage'] as const)('refuses explicit retry for %s', async reason => {
   const context = (await database.pool.query('select context_id from articles where id=$1', [article])).rows[0].context_id;

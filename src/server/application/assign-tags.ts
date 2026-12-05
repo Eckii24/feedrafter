@@ -47,6 +47,8 @@ export async function assignTags(taskId: string, executionToken: string, { input
     if (error instanceof UsageAbortError) return settle('failed', 'cancelled_before_dispatch');
     if (error instanceof UsageAttemptError) {
       if (error.kind === 'auth') return settle('paused_auth', 'auth_required');
+      if (error.kind === 'rate_limited') return settle('paused_budget', 'provider_rate_limited');
+      if (error.kind === 'context_limit') return settle('needs_input', 'context_too_large');
       if (error.kind === 'provider') return settle('failed', 'provider_failure');
       if (error.kind === 'aborted') return settle('failed', 'cancelled_before_dispatch');
       return settle('failed', 'dispatch_uncertain');

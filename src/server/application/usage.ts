@@ -7,13 +7,15 @@ export type AttemptScope = { bucket: ModelUsageBucket; taskId?: string; turnId?:
 export type AttemptDispatchPermit = { consume(): void };
 export type InvokeResult<T> =
   | { kind: 'success'; value: T; terminal: TerminalUsage & { status: 'succeeded' } }
-  | { kind: 'failure'; failureKind: 'auth' | 'provider'; terminal: TerminalUsage & { status: 'failed' } }
+  | { kind: 'failure'; failureKind: ProviderFailureKind; terminal: TerminalUsage & { status: 'failed' } }
   | { kind: 'uncertain'; terminal: TerminalUsage & { status: 'uncertain' } };
 export type AttemptResult<T> = { kind: 'completed'; value: T; reservationId: string }
   | { kind: 'paused_budget'; reason: 'daily_limit' | 'concurrency_limit' }
   | { kind: 'paused_auth' };
+/** `rate_limited` and `context_limit` are provider refusals: the request was not processed. */
+export type ProviderFailureKind = 'auth' | 'provider' | 'rate_limited' | 'context_limit';
 export class UsageAttemptError extends Error {
-  constructor(readonly reservationId: string, readonly kind: 'auth' | 'provider' | 'uncertain' | 'aborted') {
+  constructor(readonly reservationId: string, readonly kind: ProviderFailureKind | 'uncertain' | 'aborted') {
     super(`Usage attempt ${kind}`); this.name = 'UsageAttemptError';
   }
 }
@@ -128,7 +130,7 @@ export class UsageService {
             failure = 'auth'; terminal = safeTerminal('failed', 'auth_paused');
           } else if (winner.kind === 'callback' && winner.value && trustworthyTerminal(winner.value.terminal) && (
             (winner.value.kind === 'success' && winner.value.terminal?.status === 'succeeded')
-            || (winner.value.kind === 'failure' && winner.value.terminal?.status === 'failed' && ['auth', 'provider'].includes(winner.value.failureKind))
+            || (winner.value.kind === 'failure' && winner.value.terminal?.status === 'failed' && ['auth', 'provider', 'rate_limited', 'context_limit'].includes(winner.value.failureKind))
             || (winner.value.kind === 'uncertain' && winner.value.terminal?.status === 'uncertain')
           )) {
             result = winner.value;

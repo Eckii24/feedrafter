@@ -164,7 +164,7 @@ describe('real Pi generation with a single verified TLS send', () => {
   });
   it.each(['no-terminal', 'malformed-terminal', 'disconnect', 'abort', 'overflow', 'overflow-after-sentinel', 'timeout', 'timeout-no-sentinel'])('never succeeds on %s', async mode => {
     const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
-    const timeout = mode.startsWith('timeout') ? vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => nativeTimeout(ms === 60000 ? 300 : ms)) : undefined;
+    const timeout = mode.startsWith('timeout') ? vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => nativeTimeout(ms === 180000 ? 300 : ms)) : undefined;
     try {
       const controller = new AbortController(); const before = accepted;
       const attempt = generator.generate(request, { bucket: 'automatic', signal: controller.signal }); const rejection = expect(attempt).rejects.toMatchObject({ kind: 'uncertain' });
@@ -183,7 +183,7 @@ describe('real Pi generation with a single verified TLS send', () => {
   it('rejects bad selection, route, input and pre-abort without a request', async () => {
     const before = accepted; const rows = (await ledger()).length;
     await expect(generator.generate({ ...request, model: { provider: 'openai', model: 'other' } }, scope())).rejects.toThrow();
-    await expect(generator.generate({ ...request, user: 'x'.repeat(256 * 1024 + 1) }, scope())).rejects.toThrow();
+    await expect(generator.generate({ ...request, user: 'x'.repeat(1024 * 1024 + 1) }, scope())).rejects.toThrow();
     const controller = new AbortController(); controller.abort(); await expect(generator.generate(request, { bucket: 'automatic', signal: controller.signal })).rejects.toThrow();
     const original = ModelRuntime.prototype.getPhysicalModel;
     const spy = vi.spyOn(ModelRuntime.prototype, 'getPhysicalModel').mockImplementation(function (this: ModelRuntime, ...args) { const model = original.apply(this, args); return model ? { ...model, baseUrl: 'https://other.invalid/v1' } : model; });
@@ -298,7 +298,7 @@ describe('real Pi generation with a single verified TLS send', () => {
     finally { await db.pool.query("update budget_settings set daily_requests=2000 where bucket='automatic'"); }
   });
   it.each([302, 421, 429, 500, 503])('never retries HTTP %i', async status => {
-    const before = accepted; const attempt = generator.generate(request, scope()); const rejection = expect(attempt).rejects.toMatchObject({ kind: 'provider' }); const received = await next();
+    const before = accepted; const attempt = generator.generate(request, scope()); const rejection = expect(attempt).rejects.toMatchObject({ kind: status === 429 ? 'rate_limited' : 'provider' }); const received = await next();
     received.response.writeHead(status, { location: 'https://other.invalid/' }); received.response.end('error'); await rejection; expect(accepted - before).toBe(1);
   });
   it.each([401, 403])('pauses the shared physical model after HTTP %i', async status => {
@@ -334,7 +334,7 @@ describe('unwired Responses input-token counter', () => {
     const capability = await counter(); const before = accepted; const rows = (await ledger()).length;
     for (const invalid of [
       { ...request, model: { provider: 'openai', model: 'other' } }, { ...request, role: 'category' as const },
-      { ...request, system: '' }, { ...request, user: '\ud800' }, { ...request, user: 'x'.repeat(256 * 1024 + 1) },
+      { ...request, system: '' }, { ...request, user: '\ud800' }, { ...request, user: 'x'.repeat(1024 * 1024 + 1) },
       { ...request, instructions: 'not supported' }, { ...request, model: { ...request.model, extra: true } },
     ]) await expect(capability.count(invalid, interactive())).rejects.toThrow();
     await expect(capability.count(request, scope())).rejects.toThrow();
@@ -387,7 +387,7 @@ describe('unwired Responses input-token counter', () => {
   });
   it.each(['overflow', 'abort', 'timeout'] as const)('bounds %s and settles uncertain', async mode => {
     const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
-    const timer = mode === 'timeout' ? vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => nativeTimeout(ms === 60000 ? 300 : ms)) : undefined;
+    const timer = mode === 'timeout' ? vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => nativeTimeout(ms === 180000 ? 300 : ms)) : undefined;
     try {
       const capability = await counter(); const controller = new AbortController(); const before = accepted;
       const attempt = capability.count(request, { bucket: 'interactive', signal: controller.signal }); const rejected = expect(attempt).rejects.toMatchObject({ kind: 'uncertain' });

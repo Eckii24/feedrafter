@@ -3,6 +3,7 @@ import { DEFAULT_PREFERENCE_HALF_LIFE_DAYS, weight, type VoteValue } from '../..
 import type { ScoreContextTask } from '../../application/process-context-chunks.js';
 import { copyRequestModel, validateRequestModel, type RequestModel } from '../../application/score-context-request.js';
 import { captureScoreHandoff } from './score-handoff.js';
+import { validateScoreLevels, type ScoreLevels } from '../../../shared/scores.js';
 
 type StoredVote = { value: VoteValue; votedAt: string };
 type StoredWeight = { offset: number; votes: StoredVote[] };
@@ -40,7 +41,7 @@ export class ScoreTaskInputStore {
       if (!epoch.rowCount) { await client.query('rollback'); return stale; }
       const hint = await client.query<{ article_id: string; score_target_id: string | null }>('select article_id, score_target_id from processing_tasks where id=$1', [taskId]);
       if (!hint.rows[0]?.score_target_id) { await client.query('rollback'); return stale; }
-      const definition = await client.query<{ id: string; prompt: string; active: boolean; deleted_at: Date | null; include_title: boolean; include_content: boolean; include_category: boolean; include_tag_weights: boolean; include_source_weight: boolean }>('select * from score_definitions where id=$1 for share', [hint.rows[0].score_target_id]);
+      const definition = await client.query<{ id: string; prompt: string; active: boolean; deleted_at: Date | null; include_title: boolean; include_content: boolean; include_category: boolean; include_tag_weights: boolean; include_source_weight: boolean; levels: unknown }>('select * from score_definitions where id=$1 for share', [hint.rows[0].score_target_id]);
       const def = definition.rows[0];
       if (!def || !def.active || def.deleted_at) { await client.query('rollback'); return stale; }
       const article = await client.query<{ id: string; title: string | null; category_id: string; source_id: string | null; content_revision: number; assignment_revision: number }>('select id, title, category_id, source_id, content_revision, assignment_revision from articles where id=$1 for update', [hint.rows[0].article_id]);
@@ -83,12 +84,15 @@ export class ScoreTaskInputStore {
         await client.query('rollback'); return { kind: 'configuration_required' };
       }
       const { classifier, generator } = capabilities;
+      let levels: ScoreLevels | null = null;
+      try { levels = validateScoreLevels(def.levels); } catch { levels = null; /* invalid stored levels fall back to generic ones */ }
       const calculate = (item: StoredWeight) => weight(item.offset, item.votes.map(v => ({ value: v.value, votedAt: new Date(v.votedAt) })), d.as_of, d.half_life);
       const tagWeights = d.tags.map(tag => ({ tag: tag.label, weight: calculate(tag) }));
       const sourceWeight = d.source ? calculate(d.source) : null;
       const result: ScoreContextTask = {
         owner: { taskId: t.id, executionToken: t.execution_token, assignmentRevision: a.assignment_revision, catalogEpoch: epoch.rows[0]!.revision, ...(handoff.kind === 'linked' ? { handoff: handoff.value } : {}) },
         scoreId: t.score_target_id!, generation: t.generation, prompt: d.override_prompt ?? def.prompt,
+        ...(levels ? { levels } : {}),
         article: { id: a.id, title: a.title, content: d.content ?? '', contentRevision: a.content_revision, category: d.category, tagWeights, sourceWeight },
         fields: { includeTitle: def.include_title, includeContent: def.include_content, includeCategory: def.include_category, includeTagWeights: def.include_tag_weights, includeSourceWeight: def.include_source_weight },
         classifier, generator, signal,

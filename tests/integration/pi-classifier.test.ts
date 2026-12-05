@@ -185,7 +185,8 @@ describe('real Pi classifier and committed usage admission', () => {
     const before = fake.accepted; const rows = (await ledger()).length;
     const attempt = classifier.classify(request, scope()); const received = await next(attempt);
     received.respond(status, { location: `${fake.url}/redirected` }, 'failure');
-    await expect(attempt).rejects.toMatchObject({ kind: 'provider' });
+    // 429 is classified as a provider refusal that waits and resumes; it is still never replayed.
+    await expect(attempt).rejects.toMatchObject({ kind: status === 429 ? 'rate_limited' : 'provider' });
     expect(fake.accepted - before).toBe(1); expect(await ledger()).toHaveLength(rows + 1);
   });
   it.each(['disconnect', 'invalid-json', 'invalid-answer', 'invalid-choice', 'invalid-score', 'extra-answer'])('does not retry %s', async (mode) => {

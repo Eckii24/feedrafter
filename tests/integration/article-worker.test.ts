@@ -97,7 +97,9 @@ it('delivers the prepared chain through real queues, preserves original score id
       expect(request.state).toMatchObject({ title: 'Synthetic title', category: expectedCategory, content: expect.stringContaining('synthetic report') });
       expect(Object.keys(request.state).sort()).toEqual((target === targets[0] ? ['category', 'content', 'tagWeights', 'title'] : ['category', 'content', 'title']).sort());
       if (target === targets[0]) expect(request.state.tagWeights).toEqual([expect.objectContaining({ tag: 'queue proof', weight: expect.any(Number) })]);
-      expect(request.questions.score).toMatchObject({ type: 'score', criteria: ['0', '25', '50', '75', '100'] });
+      // Seeded scores carry five descriptive levels (migration 0012).
+      expect(request.questions.score).toMatchObject({ type: 'score', criteria: expect.arrayContaining([expect.stringMatching(/\w{3}/)]) });
+      expect((request.questions.score as { criteria: string[] }).criteria).toHaveLength(5);
       const score = indices.shift();
       if (score === undefined) throw new Error('Unexpected score call');
       return { kind: 'completed', value: { answers: { score: { type: 'score', score, confidence: 1, criteria: [] } }, usage: null } };
@@ -559,7 +561,7 @@ it.each((['category', 'tags', 'scores'] as const).flatMap(stage =>
 
 it.each((['category', 'tags'] as const).flatMap(stage =>
   (['budget', 'auth', 'configuration', 'oversize', 'invalid answer'] as const).map(reason => [stage, reason] as const)))(
-  'records %s %s through the queue without releasing descendants', async (stage, reason) => {
+  'records %s %s through the queue; only a terminal tags failure releases scores', async (stage, reason) => {
     const { article, admitted } = await prepared();
     const ai: AiPort = {
       classify: vi.fn<AiPort['classify']>().mockImplementation(async request => {
@@ -597,7 +599,13 @@ it.each((['category', 'tags'] as const).flatMap(stage =>
       expect(task?.result).not.toHaveProperty('handoffReceipt');
       await eventually(async () => (await database.pool.query('select state from pgboss.job where id=$1', [task!.jobId])).rows[0]?.state === 'completed');
       if (stage === 'category') expect(await tasks.getTask(admitted.tagsTaskId)).toMatchObject({ state: 'waiting_dependency', jobId: null });
-      for (const id of admitted.scoreTaskIds) expect(await tasks.getTask(id)).toMatchObject({ state: 'waiting_dependency', jobId: null });
+      // AC6: a terminally failed tags step releases scores on the category basis; a budget pause waits.
+      const released = stage === 'tags' && reason !== 'budget';
+      for (const id of admitted.scoreTaskIds) {
+        const score = await tasks.getTask(id);
+        if (released) { expect(score?.state).toBe('queued'); expect(score?.jobId).toBeTruthy(); }
+        else expect(score).toMatchObject({ state: 'waiting_dependency', jobId: null });
+      }
       expect((await database.pool.query('select * from article_scores where article_id=$1', [article])).rows).toEqual([]);
       expect(ai.classify).toHaveBeenCalledTimes(stage === 'tags' || !['configuration', 'oversize'].includes(reason) ? 1 : 0);
       expect(ai.generate).toHaveBeenCalledTimes(stage === 'tags' && !['configuration', 'oversize'].includes(reason) ? 1 : 0);
@@ -712,7 +720,10 @@ it.each(['failure', 'budget', 'configuration', 'oversize'] as const)('preserves 
     if (!row) throw new Error('missing running score');
     if (row.score_target_id === targets[0] && reason === 'configuration') return null;
     const classifier = model('classifier');
-    return { classifier: row.score_target_id === targets[0] && reason === 'oversize' ? { ...classifier, countTokens: () => 10000 } : classifier, generator: model('generator') };
+    // Oversize means too large for both the classifier and the long-text generator: no call, text kept.
+    const oversize = row.score_target_id === targets[0] && reason === 'oversize';
+    const generator = model('generator');
+    return { classifier: oversize ? { ...classifier, countTokens: () => 10000 } : classifier, generator: oversize ? { ...generator, countTokens: () => 10000 } : generator };
   } });
   try {
     const tasks = new TaskStore(database.db);

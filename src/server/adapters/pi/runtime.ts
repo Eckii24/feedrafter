@@ -160,6 +160,20 @@ export function validateClassificationAnswers(questions: Record<string, Classifi
 }
 
 
+
+/**
+ * Map a refused HTTP response to a retry class. 429 means the provider refused the
+ * request (safe to retry later). A context/size refusal routes to the long-text path.
+ * Body text is inspected only for these keywords and never logged.
+ */
+export function refusalKind(status: number | undefined, errorText: string): 'rate_limited' | 'context_limit' | null {
+  if (status === 429) return 'rate_limited';
+  if (status === 413) return 'context_limit';
+  if ((status === 400 || status === 422) && /context(?:[ _-]?(?:length|window|limit))?|too many tokens|token limit|maximum (?:context|input|prompt)|too (?:long|large)|exceeds? the (?:maximum|limit)/i.test(errorText)) return 'context_limit';
+  return null;
+}
+const refusalOutcome = { rate_limited: 'provider_rate_limited', context_limit: 'provider_context_limit' } as const;
+
 const classifierRoute = 'https://api.typesafe.ai/v1/systemone';
 const wireUsage = (body: unknown) => {
   const raw = body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : {};
@@ -191,12 +205,15 @@ export async function createPiClassifier(usage: UsageService, mappings: readonly
       const result = await usage.executeAttempt(selection.intent, scope, async (signal, permit): Promise<InvokeResult<ClassificationResult>> => {
         let status: number | undefined;
         let body: unknown;
+        let errorText = '';
         const send = createSingleSendFetch({ url: classifierRoute, permit, signal, timeoutMs: 60000, maxResponseBytes: 1024 * 1024 });
         const fetch: typeof globalThis.fetch = async (url, init) => {
           const response = await send(url, init);
           status = response.status;
           if (response.ok) {
             try { body = await response.clone().json(); } catch { /* Pi handles malformed responses. */ }
+          } else {
+            try { errorText = (await response.clone().text()).slice(0, 4096); } catch { /* classification only */ }
           }
           return response;
         };
@@ -205,6 +222,8 @@ export async function createPiClassifier(usage: UsageService, mappings: readonly
         if (evidence.failed) return { kind: 'failure', failureKind: 'auth', terminal: terminal('failed', 'provider_auth', body) };
         if (response.stopReason !== 'stop' || response.errorMessage) {
           if (status === 401 || status === 403) return { kind: 'failure', failureKind: 'auth', terminal: terminal('failed', 'provider_auth', body) };
+          const refused = refusalKind(status, errorText);
+          if (refused) return { kind: 'failure', failureKind: refused, terminal: terminal('failed', refusalOutcome[refused], body) };
           if ((status !== undefined && status >= 300) || body !== undefined) return { kind: 'failure', failureKind: 'provider', terminal: terminal('failed', 'provider_error', body) };
           return { kind: 'uncertain', terminal: terminal('uncertain', 'outcome_unknown', body) };
         }
@@ -293,9 +312,10 @@ export async function createPiSessionFactory(mappings: readonly ModelRoleSetting
 const generatorRoute = 'https://api.openai.com/v1/responses';
 const codexRoute = 'https://chatgpt.com/backend-api/codex/responses';
 const inputTokensRoute = 'https://api.openai.com/v1/responses/input_tokens';
-const maxInputBytes = 256 * 1024;
+// Long-text scoring sends complete articles (gpt-6-luna: 272k context per Pi registry).
+const maxInputBytes = 1024 * 1024;
 const maxResponseBytes = 1024 * 1024;
-const timeoutMs = 60000;
+const timeoutMs = 180000;
 const generationRecord = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 const count = (value: unknown): number | null => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 2147483647 ? value : null;
 
@@ -391,6 +411,7 @@ async function createGenerator(usage: UsageService, mappings: readonly ModelRole
         let inputTokens: number | null = null;
         let outputTokens: number | null = null;
         let drain: Promise<void> | undefined;
+        let errorText = '';
         const send = createSingleSendFetch({ url: route, permit, signal, timeoutMs, maxResponseBytes });
         const fetch: typeof globalThis.fetch = async (url, init) => {
           // Pi/OpenAI aborts its private request signal when it stops parsing a
@@ -398,6 +419,9 @@ async function createGenerator(usage: UsageService, mappings: readonly ModelRole
           // the bounded independent drain through HTTP EOF.
           const response = await send(url, { ...init, signal });
           status = response.status;
+          if (!response.ok) {
+            try { errorText = (await response.clone().text()).slice(0, 4096); } catch { /* classification only */ }
+          }
           if (response.ok && response.body) {
             // The OpenAI SDK stops at [DONE]. Drain the bounded tee independently so
             // that its sentinel cleanup cannot masquerade as HTTP message EOF.
@@ -452,6 +476,8 @@ async function createGenerator(usage: UsageService, mappings: readonly ModelRole
         if (!send.bodyCompleted || malformedStream || terminalCount !== 1 || !terminalStatus || signal.aborted) { inputTokens = null; outputTokens = null; }
         const known = { inputTokens, outputTokens, costUsd: null, tokensSource: inputTokens !== null || outputTokens !== null ? 'provider' as const : 'unknown' as const, costSource: 'unknown' as const };
         if (evidence.failed || status === 401 || status === 403) return { kind: 'failure', failureKind: 'auth', terminal: { ...known, status: 'failed', outcomeCode: 'provider_auth' } };
+        const refused = refusalKind(status, errorText);
+        if (refused) return { kind: 'failure', failureKind: refused, terminal: { ...known, status: 'failed', outcomeCode: refusalOutcome[refused] } };
         if (status !== undefined && status >= 300) return { kind: 'failure', failureKind: 'provider', terminal: { ...known, status: 'failed', outcomeCode: 'provider_error' } };
         if (send.bodyCompleted && !malformedStream && terminalCount === 1 && !signal.aborted && (terminalStatus === 'failed' || terminalStatus === 'incomplete')) {
           return { kind: 'failure', failureKind: 'provider', terminal: { ...known, status: 'failed', outcomeCode: 'provider_error' } };

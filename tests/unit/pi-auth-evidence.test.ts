@@ -1,8 +1,8 @@
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { ModelsError } from '@earendil-works/pi-ai';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { UsageService } from '../../src/server/application/usage.js';
-import { createPiClassifier, createPiGenerator } from '../../src/server/adapters/pi/runtime.js';
+import { createPiClassifier, createPiGenerator, refusalKind } from '../../src/server/adapters/pi/runtime.js';
 
 it('retains only typed auth evidence through Pi-style error conversion for both capabilities', async () => {
   const getAuth = vi.fn();
@@ -40,4 +40,13 @@ it('retains only typed auth evidence through Pi-style error conversion for both 
     await classifier.classify(classification, cs); expect(observed).toMatchObject({ kind: 'uncertain' });
     await generator.generate(generation, gs); expect(observed).toMatchObject({ kind: 'uncertain' });
   } finally { create.mockRestore(); }
+});
+
+describe('provider refusal classification', () => {
+  it.each([
+    [429, '', 'rate_limited'], [413, '', 'context_limit'], [400, 'This model maximum context length is 64000 tokens', 'context_limit'],
+    [422, 'Input too long', 'context_limit'], [400, 'invalid field', null], [500, 'context', null], [503, '', null], [undefined, '', null],
+  ] as const)('maps HTTP %s %j to %s', (status, text, expected) => {
+    expect(refusalKind(status, text)).toBe(expected);
+  });
 });

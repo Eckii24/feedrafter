@@ -74,7 +74,8 @@ export class ScoreStore {
         gt(processingTasks.generation, basis.generation),
       )).limit(1);
       if (newer) return false;
-      const result = { value: candidate.value, calculatedAt: at, contentRevision: basis.contentRevision, assignmentRevision: basis.assignmentRevision, condensed: basis.condensed, limited: basis.limited };
+      const result = { value: candidate.value, calculatedAt: at, contentRevision: basis.contentRevision, assignmentRevision: basis.assignmentRevision, condensed: basis.condensed, limited: basis.limited,
+        model: typeof basis.model === 'string' && basis.model.length <= 200 ? basis.model : null, tagsUnavailable: handoff.kind === 'linked' && handoff.value.tagsUnavailable === true };
       await tx.insert(articleScores).values({ articleId: article.id, scoreId: definition.id, ...result }).onConflictDoUpdate({
         target: [articleScores.articleId, articleScores.scoreId], set: result,
       });

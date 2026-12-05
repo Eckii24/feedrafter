@@ -1,9 +1,11 @@
+import { isProcessableContentQuality } from '../../domain/content-quality.js';
 import { randomUUID } from 'node:crypto';
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { fromDrizzle, type PgBoss } from 'pg-boss';
 import { articleFingerprint, decodeChainMetadataV1, decodeHandoffReceiptV1, readChainMetadata, readHandoffReceipt, readPreparationReceipt } from '../../domain/article-handoff.js';
 import { CatalogStore, RejectTagCandidate, type CategoryCandidate, type CategoryPublication, type TagCandidate, type TagPublication } from './catalog-store.js';
 import { enqueueScoreTask } from './score-admission.js';
+import { tagFailureStates } from './score-handoff.js';
 import type { Database } from './client.js';
 import { articleContents, articles, catalogEpoch, categories, processingTasks, scoreDefinitions } from './schema/index.js';
 
@@ -114,6 +116,63 @@ export class ArticleJobs extends CatalogStore {
       if (error instanceof RejectTagHandoff || error instanceof RejectTagCandidate) return null;
       throw error;
     }
+  }
+
+  /**
+   * AC6: a terminally failed tags step must not block scores. Release the waiting
+   * scores of this chain on the category basis; personal relevance then uses only
+   * tags stored before. Idempotent; stale or foreign chains are left untouched.
+   */
+  async releaseScoresAfterTagFailure(tagTaskId: string, at: Date): Promise<number> {
+    if (!uuid.test(tagTaskId)) return 0;
+    return this.db.transaction(async tx => {
+      const [epoch] = await tx.select().from(catalogEpoch).where(eq(catalogEpoch.id, 1)).for('share');
+      if (!epoch) throw new Error('Missing catalog epoch');
+      const definitions = await tx.select().from(scoreDefinitions).orderBy(scoreDefinitions.id).for('share');
+      const [hint] = await tx.select({ articleId: processingTasks.articleId }).from(processingTasks).where(eq(processingTasks.id, tagTaskId.toLowerCase()));
+      if (!hint) return 0;
+      const [article] = await tx.select().from(articles).where(eq(articles.id, hint.articleId)).for('update');
+      if (!article) return 0;
+      const history = await tx.select().from(processingTasks).where(eq(processingTasks.articleId, article.id)).orderBy(processingTasks.id).for('update');
+      const tag = history.find(row => row.id === tagTaskId.toLowerCase());
+      // A chain integrity problem is not a tags failure: never release on a broken or stale chain.
+      if (!tag || tag.action !== 'tags' || !tagFailureStates.includes(tag.state) || !tag.prerequisiteId ||
+          ['invalid_handoff', 'stale_basis', 'prerequisite_required'].includes(tag.errorCode ?? '')) return 0;
+      const category = history.find(row => row.id === tag.prerequisiteId);
+      const prepare = category?.prerequisiteId ? history.find(row => row.id === category.prerequisiteId) : undefined;
+      const preparation = prepare && readPreparationReceipt(prepare.result);
+      if (!prepare || prepare.action !== 'prepare' || prepare.state !== 'succeeded' || !preparation || preparation.taskId.toLowerCase() !== prepare.id ||
+          preparation.generation !== prepare.generation || preparation.contentRevision !== article.contentRevision ||
+          history.some(row => row.action === 'prepare' && row.generation > prepare.generation)) return 0;
+      const tags = readChainMetadata(tag.result, 'tags');
+      const root = category && readChainMetadata(category.result, 'category');
+      const receipt = category && readHandoffReceipt(category.result);
+      if (!category || category.action !== 'category' || category.state !== 'succeeded' || !tags || !root || !receipt || receipt.action !== 'category' ||
+          root.tagsTaskId?.toLowerCase() !== tag.id || receipt.categoryId.toLowerCase() !== article.categoryId ||
+          receipt.basis.contentRevision !== article.contentRevision || receipt.basis.assignmentRevision !== article.assignmentRevision ||
+          receipt.basis.articleInputHash !== articleFingerprint(article.title, article.sourceId) ||
+          history.some(row => (row.action === 'category' && row.generation > category.generation) || (row.action === 'tags' && row.generation > tag.generation))) return 0;
+      let released = 0;
+      for (const score of history.filter(row => row.action === 'scores' && row.prerequisiteId === tag.id && row.state === 'waiting_dependency' && row.jobId === null)) {
+        const link = readChainMetadata(score.result, 'scores');
+        if (!link || !link.requiredHandoff || link.requiredBasis !== null || link.requiredHandoff.taskId.toLowerCase() !== tag.id || link.rootTaskId.toLowerCase() !== category.id) continue;
+        const definition = definitions.find(row => row.id === score.scoreTargetId);
+        const newer = history.some(row => row.action === 'scores' && row.scoreTargetId === score.scoreTargetId && row.generation > score.generation);
+        const reason = !definition || !definition.active || definition.deletedAt ? 'target_unavailable' : newer ? 'newer_generation' : null;
+        if (reason) {
+          await tx.update(processingTasks).set({ state: 'superseded', errorCode: reason, updatedAt: at, endedAt: at }).where(and(eq(processingTasks.id, score.id), eq(processingTasks.state, 'waiting_dependency')));
+          continue;
+        }
+        const next = decodeChainMetadataV1({ ...link, requiredBasis: receipt.basis }, 'scores');
+        if (!next) continue;
+        const activated = await tx.update(processingTasks).set({ state: 'queued', result: { ...score.result, articleChain: next }, updatedAt: at })
+          .where(and(eq(processingTasks.id, score.id), eq(processingTasks.state, 'waiting_dependency'), isNull(processingTasks.jobId))).returning();
+        if (activated.length !== 1) throw new Error('Score activation failed');
+        await enqueueScoreTask(tx, this.boss, score.id);
+        released++;
+      }
+      return released;
+    }, { isolationLevel: 'read committed' });
   }
 
   async publishCategoryCandidate(candidate: CategoryCandidate, at: Date): Promise<CategoryPublication | null> {
@@ -280,7 +339,7 @@ export class ArticleJobs extends CatalogStore {
       if (!prepare || prepare.action !== 'prepare' || prepare.state !== 'succeeded' || !receipt ||
           receipt.taskId.toLowerCase() !== prepare.id || receipt.articleId.toLowerCase() !== article.id ||
           receipt.generation !== prepare.generation || receipt.contentRevision !== article.contentRevision ||
-          !content || content.revision !== article.contentRevision || content.quality !== 'usable' || !content.text.trim() ||
+          !content || content.revision !== article.contentRevision || !isProcessableContentQuality(content.quality) || !content.text.trim() ||
           history.some(task => task.action === 'prepare' && task.generation > prepare.generation)) return { kind: 'needs_input' as const };
 
       const next = (action: string, target?: string) => {
