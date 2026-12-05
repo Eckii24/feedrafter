@@ -42,7 +42,7 @@ test('manages source overrides and exact-host rules with retry, refresh and offl
   });
   try {
     await page.goto('/');
-    await page.getByRole('button', { name: 'Preferences', exact: true }).click();
+    await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
     const section = page.getByRole('region', { name: 'Source fallback permissions' });
     await expect(section.getByRole('alert')).toContainText('Read failed');
     await section.getByRole('button', { name: 'Retry source permissions' }).click();
@@ -120,7 +120,7 @@ test('distinguishes identical feeds in different contexts and saves the selected
     return route.abort();
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Preferences', exact: true }).click();
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
   const section = page.getByRole('region', { name: 'Source fallback permissions' });
   const labels = sources.map(source => `News (feed/42) — context ${source.contextId}`);
   for (const label of labels) {

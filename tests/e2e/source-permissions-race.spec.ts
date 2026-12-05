@@ -22,7 +22,7 @@ test('reconnect during post-save refresh does not discard its result or strand l
   });
   try {
     await page.goto('/');
-    await page.getByRole('button', { name: 'Preferences', exact: true }).click();
+    await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
     const section = page.getByRole('region', { name: 'Source fallback permissions' });
     const select = section.getByLabel('Override for News (f) — context c');
     await select.selectOption('allow');

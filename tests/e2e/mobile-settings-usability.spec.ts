@@ -12,6 +12,7 @@ test.beforeEach(async ({ page }) => {
     if (path === '/api/v1/articles') return route.fulfill({ json: { items: [article], nextCursor: null } });
     if (path === `/api/v1/articles/${articleId}`) return route.fulfill({ json: article });
     if (path === '/api/v1/settings/source-permissions') return route.fulfill({ json: { sources: [{ id: sourceId, title: 'Readable News', externalFeedId: 'feed', contextId: 'context', override: null }], hostRules: [] } });
+    if (path === '/api/v1/sources') return route.fulfill({ json: { items: [{ id: sourceId, title: 'Readable News' }] } });
     if (path === '/api/v1/settings/preferences') return route.fulfill({ json: { halfLifeDays: 90 } });
     if (path === '/api/v1/preferences/tags' || path === '/api/v1/preferences/sources') return route.fulfill({ json: { items: Array.from({ length: 50 }, (_, i) => ({ id: `id-${i}`, label: `Item ${i}`, positive: 1, negative: 0, weight: 1, manualOffset: 0 })), nextCursor: null, asOf: 'today', halfLifeDays: 90 } });
     if (path === '/api/v1/categories' || path === '/api/v1/tags') return route.fulfill({ json: { items: Array.from({ length: 50 }, (_, i) => ({ id: `id-${i}`, label: `Item ${i}`, archivedAt: null })) } });
@@ -23,25 +24,25 @@ test.beforeEach(async ({ page }) => {
 test('reader resolves source names without exposing opaque IDs', async ({ page }) => {
   await page.goto('/');
   const item = page.getByRole('button', { name: /Mobile article/ });
-  await expect(item).toContainText('Source: Readable News');
+  await expect(item).toContainText('Readable News');
   await item.click();
-  await expect(page.getByLabel('Article detail')).toContainText('Source: Readable News');
-  await expect(page.getByLabel('Article detail')).not.toContainText(sourceId);
+  await expect(page.getByLabel('Artikeldetails')).toContainText('Readable News');
+  await expect(page.getByLabel('Artikeldetails')).not.toContainText(sourceId);
 });
 
 test('unknown and unavailable source catalogues do not expose IDs', async ({ page }) => {
-  await page.route('**/api/v1/settings/source-permissions', route => route.fulfill({ status: 503, json: {} }));
+  await page.route('**/api/v1/sources', route => route.fulfill({ status: 503, json: {} }));
   await page.goto('/');
   const item = page.getByRole('button', { name: /Mobile article/ });
-  await expect(item).toContainText('Source: Unknown source');
+  await expect(item).toContainText('Unbekannte Quelle');
   await expect(item).not.toContainText(sourceId);
   await item.click();
-  await expect(page.getByLabel('Article detail')).toContainText('Source: Unknown source');
+  await expect(page.getByLabel('Artikeldetails')).toContainText('Unbekannte Quelle');
 });
 
 test('mobile settings collapse long lists and preserve keyboard access', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Catalog settings' }).click();
+  await page.getByRole('button', { name: 'Katalog' }).click();
   const categories = page.getByText('Browse categories', { exact: true });
   await expect(categories).toBeVisible();
   await expect(page.getByLabel('Rename Item 0').first()).toBeHidden();
@@ -49,7 +50,7 @@ test('mobile settings collapse long lists and preserve keyboard access', async (
   await categories.focus(); await page.keyboard.press('Enter');
   await expect(page.getByLabel('Rename Item 0').first()).toBeVisible();
   await page.getByRole('button', { name: '← Back to reader' }).click();
-  await page.getByRole('button', { name: 'Preferences', exact: true }).click();
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
   const tags = page.getByText('Browse tag preferences', { exact: true });
   await expect(tags).toBeVisible();
   await expect(page.getByLabel('Manual offset for Item 0').first()).toBeHidden();

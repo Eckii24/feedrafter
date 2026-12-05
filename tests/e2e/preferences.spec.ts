@@ -48,8 +48,8 @@ test('manages preferences, paginates and merges selected tags', async ({ page, c
     return route.abort();
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Preferences', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Preferences', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Einstellungen', exact: true })).toBeFocused();
   const tagSection = page.getByRole('region', { name: 'Tag preferences' });
   const sourceSection = page.getByRole('region', { name: 'Source preferences' });
   await expect(tagSection.getByText(/Positive votes: 3; Negative votes: 1; Decayed weight: 1.5/)).toBeVisible();
@@ -115,7 +115,7 @@ test('manages preferences, paginates and merges selected tags', async ({ page, c
   expect(writes).toEqual(['half-life', 'offset', 'tag offset', 'merge']);
   await context.setOffline(false);
   await page.getByRole('button', { name: 'Back to reader' }).click();
-  await expect(page.getByRole('button', { name: 'Preferences', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Einstellungen', exact: true })).toBeFocused();
 });
 
 for (const staleFails of [false, true]) {
@@ -157,7 +157,7 @@ for (const staleFails of [false, true]) {
       return route.abort();
     });
     await page.goto('/');
-    await page.getByRole('button', { name: 'Preferences', exact: true }).click();
+    await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
     await expect.poll(() => getCount).toBe(1);
     await page.getByRole('button', { name: 'Retry preference settings' }).click();
     const halfLife = page.getByLabel('Vote half-life (days)');
@@ -222,7 +222,7 @@ for (const staleFails of [false, true]) {
     });
     try {
       await page.goto('/');
-      await page.getByRole('button', { name: 'Preferences', exact: true }).click();
+      await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
       const halfLife = page.getByLabel('Vote half-life (days)');
       await expect(halfLife).toHaveValue('90');
       await halfLife.fill('30');
@@ -276,7 +276,7 @@ for (const action of ['half-life', 'merge'] as const) {
         return route.abort();
       });
       await page.goto('/');
-      await page.getByRole('button', { name: 'Preferences', exact: true }).click();
+      await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
       if (action === 'half-life') {
         await page.getByLabel('Vote half-life (days)').fill('30');
         await page.keyboard.press('Tab');

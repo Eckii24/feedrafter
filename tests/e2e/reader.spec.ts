@@ -10,6 +10,7 @@ async function mockApi(page: Page) {
   await page.route('**/api/v1/**', async route => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/events')) return route.abort();
+    if (url.pathname === '/api/v1/sources') return route.fulfill({ json: { items: [{ id: source, title: 'Readable News' }] } });
     if (url.pathname.endsWith('/summary')) return route.fulfill({ json: { status: 'missing' } });
     if (url.pathname.endsWith('/catalog')) return route.fulfill({ json: { category: { id, label: 'Fallback', archivedAt: null }, tags: [], assignmentRevision: 0 } });
     if (url.pathname.endsWith('/categories')) return route.fulfill({ json: { items: [{ id, label: 'Fallback', archivedAt: null }] } });
@@ -23,7 +24,7 @@ async function mockApi(page: Page) {
   return { queries, writes };
 }
 
-test('saved summary shows current, missing and outdated states without generation controls', async ({ page }) => {
+test('saved summary shows current, missing, outdated and limited states; generation only via the explicit button', async ({ page }) => {
   await mockApi(page);
   await page.addInitScript(() => {
     class TestEventSource {
@@ -38,20 +39,26 @@ test('saved summary shows current, missing and outdated states without generatio
   await page.route('**/api/v1/articles/*/summary', route => route.fulfill({ json: status === 'missing' ? { status } : { status, text: 'Saved summary text', contentRevision: 1, limitation: status === 'limited' ? 'Fallback source' : null, completedAt: '2026-01-02T03:04:05.000Z' } }));
   await page.goto('/');
   await page.getByRole('button', { name: /Untitled|img src/ }).click();
-  const summary = page.getByRole('region', { name: 'Summary' });
-  await expect(summary.getByText('Status: Current')).toBeVisible();
+  const summary = page.getByRole('region', { name: 'Zusammenfassung' });
   await expect(summary.getByText('Saved summary text')).toBeVisible();
-  await expect(summary.getByText(/Content revision: 1/)).toBeVisible();
-  for (const [next, expected] of [['missing', 'Zusammenfassung derzeit nicht verfügbar'], ['outdated', 'Status: Outdated (content has changed)'], ['limited', 'Status: Limited']] as const) {
-    status = next;
-    await page.evaluate(() => window.dispatchEvent(new Event('summary-refresh')));
-    await expect(summary.getByText(expected, { exact: true })).toBeVisible();
-  }
-  await expect(summary.getByText('Limitation: Fallback source')).toBeVisible();
+  await expect(summary.getByText(/Erstellt/)).toBeVisible();
+  const toolbar = page.getByRole('toolbar', { name: 'Artikelaktionen' });
+  await expect(toolbar.getByRole('button', { name: 'Zusammenfassung neu anfordern' })).toBeVisible();
+  status = 'missing';
+  await page.evaluate(() => window.dispatchEvent(new Event('summary-refresh')));
+  await expect(summary).toHaveCount(0);
+  await expect(toolbar.getByRole('button', { name: 'Zusammenfassung anfordern' })).toBeVisible();
+  status = 'outdated';
+  await page.evaluate(() => window.dispatchEvent(new Event('summary-refresh')));
+  await expect(summary.getByText(/^Veraltet/)).toBeVisible();
+  status = 'limited';
+  await page.evaluate(() => window.dispatchEvent(new Event('summary-refresh')));
+  await expect(summary.getByText(/Grundlage: Fallback source/)).toBeVisible();
+  // The section itself never starts generation; only the labelled toolbar button does.
   await expect(summary.getByRole('button')).toHaveCount(0);
   await page.evaluate(() => window.dispatchEvent(new Event('offline')));
-  await expect(summary.getByText('Summary available online only.')).toBeVisible();
-  await expect(summary.getByText('Saved summary text')).toHaveCount(0);
+  await expect(summary.getByText('Nur online verfügbar.')).toBeVisible();
+  await expect(toolbar.getByRole('button', { name: /Zusammenfassung (neu )?anfordern/ })).toBeDisabled();
 });
 
 test('deleted external score recovers once after SSE invalidation and reconnect', async ({ page }) => {
@@ -83,30 +90,30 @@ test('deleted external score recovers once after SSE invalidation and reconnect'
     return route.fulfill({ json: { items: [article], nextCursor: query.has('cursor') ? null : 'next-page' } });
   });
   await page.goto('/');
-  await page.getByText('Search & filters').click();
-  await page.getByLabel('Sort by').selectOption('score');
+  await page.getByText('Suche & Filter').click();
+  await page.getByRole('combobox', { name: /^Sortieren nach/ }).selectOption('score');
   await page.getByLabel(/^Score/).selectOption(id);
-  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await page.getByRole('button', { name: 'Filter anwenden' }).click();
   await expect.poll(() => queries.some(q => q.get('sort') === 'score')).toBe(true);
-  await page.getByRole('button', { name: 'Next' }).click();
-  await expect(page.getByText('Page 2', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await expect(page.getByText('Seite 2', { exact: true })).toBeVisible();
   await expect.poll(() => queries.some(q => q.get('cursor') === 'next-page')).toBe(true);
   const scoreBeforeMessage = queries.filter(q => q.get('sort') === 'score').length;
   await page.evaluate(() => window.dispatchEvent(new Event('test-sse-message')));
-  await expect(page.getByText('Page 1', { exact: true })).toBeVisible();
+  await expect(page.getByText('Seite 1', { exact: true })).toBeVisible();
   await expect.poll(() => queries.filter(q => q.get('sort') === 'score').length).toBe(scoreBeforeMessage + 1);
   expect(catalogLoads).toBe(1);
   const dateBeforeDeletion = queries.filter(q => q.get('sort') === 'date').length;
   deleted = true;
   await page.evaluate(() => window.dispatchEvent(new Event('test-sse-open')));
   await expect(page.getByText('Selected score is no longer active. Showing articles sorted by date.')).toBeVisible();
-  await expect(page.getByLabel('Sort by')).toHaveValue('date');
+  await expect(page.getByLabel('Sortieren nach')).toHaveValue('date');
   await expect.poll(() => queries.filter(q => q.get('sort') === 'date').length).toBe(dateBeforeDeletion + 1);
   const last = queries.at(-1)!;
   expect(last.get('sort')).toBe('date');
   expect(last.has('scoreId')).toBe(false);
   expect(last.has('cursor')).toBe(false);
-  await page.getByLabel('Sort by').selectOption('score');
+  await page.getByRole('combobox', { name: /^Sortieren nach/ }).selectOption('score');
   await expect(page.getByRole('option', { name: 'Signal' })).toHaveCount(0);
   const failedCount = queries.filter(q => q.get('sort') === 'score').length;
   expect(catalogLoads).toBe(2);
@@ -129,21 +136,21 @@ test('score cursor 400 retries first page and exposes a repeated 400', async ({ 
     return route.fulfill({ json: { items: [article], nextCursor: 'expired' } });
   });
   await page.goto('/');
-  await page.getByText('Search & filters').click();
-  await page.getByLabel('Sort by').selectOption('score');
+  await page.getByText('Suche & Filter').click();
+  await page.getByRole('combobox', { name: /^Sortieren nach/ }).selectOption('score');
   await page.getByLabel(/^Score/).selectOption(id);
-  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await page.getByRole('button', { name: 'Filter anwenden' }).click();
   await expect.poll(() => scoreRequests).toBe(1);
-  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('button', { name: 'Weiter' }).click();
   await expect(page.getByText('The score page expired. Showing the first page.')).toBeVisible();
   await expect.poll(() => scoreRequests).toBe(3);
-  await expect(page.getByRole('button', { name: 'Next' })).toBeEnabled();
-  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByRole('button', { name: 'Weiter' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Weiter' }).click();
   await expect(page.getByRole('alert')).toHaveText('Could not load score-sorted articles: Invalid cursor');
-  await expect(page.getByText('Page 1', { exact: true })).toBeVisible();
+  await expect(page.getByText('Seite 1', { exact: true })).toBeVisible();
   expect(scoreRequests).toBe(5);
   expect(catalogLoads).toBe(4);
-  await expect(page.getByLabel('Sort by')).toHaveValue('score');
+  await expect(page.getByLabel('Sortieren nach')).toHaveValue('score');
 });
 
 test('score recovery reports an unavailable catalog without retrying the article request', async ({ page }) => {
@@ -162,10 +169,10 @@ test('score recovery reports an unavailable catalog without retrying the article
     return route.fulfill({ json: { items: [article], nextCursor: null } });
   });
   await page.goto('/');
-  await page.getByText('Search & filters').click();
-  await page.getByLabel('Sort by').selectOption('score');
+  await page.getByText('Suche & Filter').click();
+  await page.getByRole('combobox', { name: /^Sortieren nach/ }).selectOption('score');
   await page.getByLabel(/^Score/).selectOption(id);
-  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await page.getByRole('button', { name: 'Filter anwenden' }).click();
   await expect(page.getByRole('alert')).toHaveText('Could not refresh scores after the article request failed: Catalog unavailable');
   await expect(page.getByText('Scores unavailable. Reopen the reader or reconnect to retry.')).toBeVisible();
   expect(scoreRequests).toBe(1);
@@ -198,7 +205,7 @@ test('catalog ignores an initial list response released after a create refresh',
   });
   await page.route('**/api/v1/tags', route => route.fulfill({ json: { items: [] } }));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Catalog settings' }).click();
+  await page.getByRole('button', { name: 'Katalog' }).click();
   await started;
   await page.getByLabel('New category').fill(item.label);
   await page.getByRole('button', { name: 'Create category' }).click();
@@ -329,24 +336,24 @@ test('filters, paging, safe detail and confirmed read mutation', async ({ page }
   await page.getByRole('button', { name: /<img/ }).click();
   await expect(page.getByRole('heading', { name: article.title })).toBeVisible();
   await expect(page.locator('img')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: /Open original/ })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Mark read' }).click();
-  await expect(page.getByRole('button', { name: 'Mark unread' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Original öffnen/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Als gelesen markieren' }).click();
+  await expect(page.getByRole('button', { name: 'Als ungelesen markieren' })).toBeVisible();
   expect(api.writes).toEqual(['{"isRead":true}']);
-  await page.getByText('Search & filters').click();
-  await page.getByLabel('Title search').fill('needle');
-  await page.getByLabel('Source ID').fill(source);
-  await page.getByLabel('Status').selectOption('all');
-  await page.getByLabel('Kind').selectOption('video');
-  await page.getByLabel('Sort by').selectOption('title');
-  await page.getByLabel('Order').selectOption('asc');
-  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await page.getByText('Suche & Filter').click();
+  await page.getByLabel('Titel suchen').fill('needle');
+  await page.getByRole('combobox', { name: /^Quelle/ }).selectOption(source);
+  await page.getByRole('combobox', { name: /^Status/ }).selectOption('all');
+  await page.getByRole('combobox', { name: /^Art/ }).selectOption('video');
+  await page.getByRole('combobox', { name: /^Sortieren nach/ }).selectOption('title');
+  await page.getByRole('combobox', { name: /^Reihenfolge/ }).selectOption('asc');
+  await page.getByRole('button', { name: 'Filter anwenden' }).click();
   await expect.poll(() => api.queries.some(q => q.includes('title=needle') && q.includes('kind=video') && q.includes(`source=${source}`) && q.includes('sort=title') && q.includes('direction=asc') && q.includes('read=all'))).toBe(true);
-  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('button', { name: 'Weiter' }).click();
   await expect.poll(() => api.queries.some(q => q.includes('cursor=next-page'))).toBe(true);
-  await page.getByRole('button', { name: 'Previous' }).click();
-  await expect(page.getByText('Page 1', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Import now' }).click();
+  await page.getByRole('button', { name: 'Zurück' }).click();
+  await expect(page.getByText('Seite 1', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Jetzt importieren' }).click();
   await expect(page.getByRole('alert')).toContainText('Import unavailable');
 });
 
@@ -368,16 +375,16 @@ test('failed mail selection remains visible after reload until a successful retr
   await page.route('**/api/v1/articles/' + id, route => route.fulfill({ json: { ...article, mailState: selected ? 'selected' : 'not_selected' } }));
   await page.goto('/');
   await page.getByRole('button', { name: /<img/ }).click();
-  await page.getByText('More article actions').click();
-  await expect(page.getByRole('button', { name: 'Select for mail' })).toBeVisible();
+  await page.getByText('Weitere Aktionen').click();
+  await expect(page.getByRole('button', { name: 'Für Mail-Zusammenfassung auswählen' })).toBeVisible();
   const listsBefore = listLoads;
-  await page.getByRole('button', { name: 'Select for mail' }).click();
+  await page.getByRole('button', { name: 'Für Mail-Zusammenfassung auswählen' }).click();
   await expect(page.getByRole('button', { name: `(list ${listsBefore + 1})` })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('Could not confirm mail selection');
   await expect(page.getByRole('alert')).toContainText('Mail unavailable');
-  await expect(page.getByRole('button', { name: 'Select for mail' })).toBeVisible();
-  await page.getByRole('button', { name: 'Select for mail' }).click();
-  await expect(page.getByRole('button', { name: 'Remove from mail queue' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Für Mail-Zusammenfassung auswählen' })).toBeVisible();
+  await page.getByRole('button', { name: 'Für Mail-Zusammenfassung auswählen' }).click();
+  await expect(page.getByRole('button', { name: 'Aus Mail-Zusammenfassung entfernen' })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(attempts).toBe(2);
 });
@@ -389,8 +396,8 @@ test('sent mail is displayed without a reset control', async ({ page }) => {
   await page.route('**/api/v1/articles/' + id, route => route.fulfill({ json: { ...article, mailState: 'sent' } }));
   await page.goto('/');
   await page.getByRole('button', { name: /<img/ }).click();
-  await page.getByText('More article actions').click();
-  await expect(page.getByText('Mail sent', { exact: true })).toBeVisible();
+  await page.getByText('Weitere Aktionen').click();
+  await expect(page.getByText('Per Mail versendet', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /mail/i })).toHaveCount(0);
   expect(writes).toBe(0);
 });
@@ -400,15 +407,15 @@ test('mobile navigation and offline writes are disabled', async ({ page, context
   const api = await mockApi(page);
   await page.goto('/');
   await page.getByRole('button', { name: /<img/ }).click();
-  await expect(page.getByRole('button', { name: '← Back to articles' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '← Zur Liste' })).toBeVisible();
   await context.setOffline(true);
-  await expect(page.getByRole('status').filter({ hasText: 'Offline. Previously displayed articles' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Mark read' })).toBeDisabled();
-  await page.getByText('More article actions').click();
-  await expect(page.getByRole('button', { name: 'Select for mail' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Import now' })).toBeDisabled();
+  await expect(page.getByRole('status').filter({ hasText: 'Offline. Bereits geladene Artikel' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Als gelesen markieren' })).toBeDisabled();
+  await page.getByText('Weitere Aktionen').click();
+  await expect(page.getByRole('button', { name: 'Für Mail-Zusammenfassung auswählen' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Jetzt importieren' })).toBeDisabled();
   expect(api.writes).toHaveLength(0);
-  await page.getByRole('button', { name: '← Back to articles' }).click();
+  await page.getByRole('button', { name: '← Zur Liste' }).click();
   await expect(page.getByRole('button', { name: /<img/ })).toBeVisible();
   await context.setOffline(false);
   await expect(page.getByRole('status').filter({ hasText: 'Offline' })).toHaveCount(0);
@@ -471,10 +478,10 @@ test('failed write is not optimistic and import progress is visible', async ({ p
   });
   await page.goto('/');
   await page.getByRole('button', { name: /<img/ }).click();
-  await page.getByRole('button', { name: 'Mark read' }).click();
+  await page.getByRole('button', { name: 'Als gelesen markieren' }).click();
   await expect(page.getByRole('alert')).toContainText('Could not confirm read state');
-  await expect(page.getByRole('button', { name: 'Mark read' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Als gelesen markieren' })).toBeVisible();
   expect(api.writes).toHaveLength(0);
-  await page.getByRole('button', { name: 'Import now' }).click();
+  await page.getByRole('button', { name: 'Jetzt importieren' }).click();
   await expect(page.getByText(/running · scan · fetched 4, confirmed 2, pending 2/)).toBeVisible();
 });

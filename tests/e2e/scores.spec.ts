@@ -18,7 +18,7 @@ test('edits context flags and soft-deletes a score definition', async ({ page })
     return route.abort();
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Catalog settings' }).click();
+  await page.getByRole('button', { name: 'Katalog' }).click();
   const editor = page.getByRole('group', { name: 'Signal' });
   await editor.getByLabel('Include content').uncheck();
   await editor.getByLabel('Include tag weights').check();
@@ -65,7 +65,7 @@ test('sets and removes an active category override without offering fallback', a
     return route.abort();
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Catalog settings' }).click();
+  await page.getByRole('button', { name: 'Katalog' }).click();
   const editor = page.getByRole('group', { name: 'Category prompt overrides for Signal' });
   await expect(editor.getByRole('option', { name: 'Old' })).toHaveCount(0);
   await expect(editor.getByRole('option', { name: 'Fallback' })).toHaveCount(0);
@@ -76,7 +76,7 @@ test('sets and removes an active category override without offering fallback', a
   expect(prompt).toBe('Science prompt');
   await expect(editor.getByRole('button', { name: 'Save override' })).toBeFocused();
   await page.reload();
-  await page.getByRole('button', { name: 'Catalog settings' }).click();
+  await page.getByRole('button', { name: 'Katalog' }).click();
   await editor.getByRole('combobox', { name: 'Category' }).selectOption(category);
   await expect(editor.getByLabel('Category prompt')).toHaveValue('Science prompt');
   await editor.getByRole('button', { name: 'Remove override' }).click();

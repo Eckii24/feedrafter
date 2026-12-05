@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { request } from './api';
 import { SettingsGroup } from './SettingsGroup';
+import { SummaryPromptSettings } from './SummaryPromptSettings';
 import { SourcePermissionSettings } from './SourcePermissionSettings';
 
 type Kind = 'tags' | 'sources';
@@ -71,7 +72,7 @@ export function PreferenceSettings({ online, onBack }: { online: boolean; onBack
   }
   return <main className="list catalog-settings">
     <button onClick={onBack}>← Back to reader</button>
-    <h1 ref={heading} tabIndex={-1}>Preferences</h1>
+    <h1 ref={heading} tabIndex={-1}>Einstellungen</h1>
     {!online && <p role="status">Offline. Preference changes and browsing are unavailable.</p>}
     {error && <p role="alert">{error}</p>}{status && <p role="status">{status}</p>}
     {!loaded && online && <button onClick={() => setRetry(r => r + 1)}>Retry preference settings</button>}
@@ -82,6 +83,7 @@ export function PreferenceSettings({ online, onBack }: { online: boolean; onBack
     <SettingsGroup title="Browse tag preferences"><PreferenceList kind="tags" online={online} revision={revision} /></SettingsGroup>
     <SettingsGroup title="Browse source preferences"><PreferenceList kind="sources" online={online} revision={revision} /></SettingsGroup>
     <SettingsGroup title="Manage source fallback permissions"><SourcePermissionSettings online={online} /></SettingsGroup>
+    <SettingsGroup title="Zusammenfassung"><SummaryPromptSettings online={online} /></SettingsGroup>
   </main>;
 }
 

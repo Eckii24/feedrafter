@@ -25,13 +25,13 @@ test('real server and workers persist enrichment and score-only reevaluations', 
     const editor = page.getByRole('region', { name: 'Article catalog' });
     await expect(editor.getByLabel('Category')).toHaveValue(catalog.category.id);
     await expect(editor).toContainText('synthetic topic');
-    await expect(page.getByRole('region', { name: 'Score results' })).toContainText('Current result: 25');
+    await expect(page.getByRole('region', { name: 'Bewertungen' })).toContainText('Aktuelles Ergebnis');
     await page.reload();
     await page.getByRole('button', { name: /Synthetic product article/ }).click();
     await expect(editor.getByLabel('Category')).toHaveValue(catalog.category.id);
     await expect(editor).toContainText('synthetic topic');
-    await expect(page.getByRole('region', { name: 'Score results' })).toContainText('Current result: 25');
-    await page.locator('summary').filter({ hasText: /^Score reevaluation$/ }).click();
+    await expect(page.getByRole('region', { name: 'Bewertungen' })).toContainText('Aktuelles Ergebnis');
+    await page.locator('summary').filter({ hasText: /^Neu bewerten$/ }).click();
     const reevaluation = page.getByRole('region', { name: 'Score reevaluation' });
     expect(f.preparationFetches).toBe(1);
     f.setScoreMode('changed');
@@ -40,7 +40,8 @@ test('real server and workers persist enrichment and score-only reevaluations', 
     const admission = await (await admissionResponse).json();
     expect(admission.tasks).toEqual([expect.objectContaining({ scoreTargetId: f.target, generation: initial.latestTask.generation + 1 })]);
     await expect(reevaluation).toContainText('State: succeeded', { timeout: 30000 });
-    await expect(page.getByRole('region', { name: 'Score results' })).toContainText('Current result: 75', { timeout: 30000 });
+    await expect(page.getByRole('region', { name: 'Bewertungen' })).toContainText('Aktuelles Ergebnis', { timeout: 30000 });
+    await expect(page.getByRole('region', { name: 'Bewertungen' })).toContainText('75');
     expect(await get(`/api/v1/articles/${f.article}/catalog`)).toEqual(catalog);
     expect(f.calls.filter(call => call === 'category')).toHaveLength(1);
     expect(f.calls.filter(call => call === 'tags')).toHaveLength(1);
@@ -48,7 +49,8 @@ test('real server and workers persist enrichment and score-only reevaluations', 
     f.setScoreMode('failed');
     await reevaluation.getByRole('button', { name: 'Reevaluate scores' }).click();
     await expect(reevaluation).toContainText('cancelled_before_dispatch', { timeout: 30000 });
-    await expect(page.getByRole('region', { name: 'Score results' })).toContainText('Current result: 75', { timeout: 30000 });
+    await expect(page.getByRole('region', { name: 'Bewertungen' })).toContainText('Aktuelles Ergebnis', { timeout: 30000 });
+    await expect(page.getByRole('region', { name: 'Bewertungen' })).toContainText('75');
     const final = await get(`/api/v1/articles/${f.article}/scores`);
     expect(final.items.find((item: { scoreTargetId: string }) => item.scoreTargetId === f.target)).toMatchObject({ value: 75, latestTask: { state: 'failed', errorCode: 'cancelled_before_dispatch' } });
     expect(await get(`/api/v1/articles/${f.article}/catalog`)).toEqual(catalog);

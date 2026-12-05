@@ -17,7 +17,7 @@ async function setup(page: Page, url: string | null = article.url, available = t
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Example article' }).click();
-  await page.getByText('More article actions', { exact: true }).click();
+  await page.getByText('Weitere Aktionen', { exact: true }).click();
 }
 
 for (const [outcome, text] of [['created', 'Saved to Karakeep.'], ['existing', 'Already exists in Karakeep.'], ['uncertain', 'Karakeep needs input. Check Karakeep manually before taking further action; this request will not be retried automatically.']] as const) {
@@ -29,7 +29,7 @@ for (const [outcome, text] of [['created', 'Saved to Karakeep.'], ['existing', '
     await setup(page);
     await page.route(`**/api/v1/articles/${id}/karakeep`, async route => { posts++; await gate; await route.fulfill({ status: 202, json: { taskId, state: 'queued', reused: false } }); });
     await page.route(`**/api/v1/processing-tasks/${taskId}`, route => route.fulfill({ json: { id: taskId, articleId: id, action: 'karakeep', state: outcome === 'uncertain' ? 'needs_input' : 'succeeded', outcome, bookmarkId: null, nextStep: outcome === 'uncertain' ? 'Check Karakeep manually before taking further action; this request will not be retried automatically.' : null } }));
-    const button = page.getByRole('button', { name: 'Save to Karakeep' });
+    const button = page.getByRole('button', { name: 'In Karakeep speichern' });
     await button.focus(); await page.keyboard.press('Enter');
     await expect(button).toBeDisabled();
     await expect(page.getByText(text, { exact: true })).toHaveCount(0);
@@ -47,10 +47,10 @@ for (const [outcome, text] of [['created', 'Saved to Karakeep.'], ['existing', '
 
 test('unavailable, invalid and unsafe URLs do not offer the action', async ({ page }) => {
   await setup(page, 'https://example.com/', false);
-  await expect(page.getByRole('button', { name: 'Save to Karakeep' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'In Karakeep speichern' })).toHaveCount(0);
   for (const url of [null, 'javascript:alert(1)', 'https://user:pass@example.com/']) {
     await setup(page, url);
-    await expect(page.getByRole('button', { name: 'Save to Karakeep' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'In Karakeep speichern' })).toHaveCount(0);
   }
 });
 
@@ -58,9 +58,9 @@ test('503 hides the action', async ({ page }) => {
   await setup(page);
   let posts = 0;
   await page.route(`**/api/v1/articles/${id}/karakeep`, route => { posts++; return route.fulfill({ status: 503, json: { error: { message: 'Karakeep unavailable' } } }); });
-  await page.getByRole('button', { name: 'Save to Karakeep' }).click();
+  await page.getByRole('button', { name: 'In Karakeep speichern' }).click();
   await expect(page.getByText('Karakeep is unavailable.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save to Karakeep' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'In Karakeep speichern' })).toHaveCount(0);
   expect(posts).toBe(1);
 });
 
@@ -73,7 +73,7 @@ test('failed polling preserves task and resumes on reconnect', async ({ page }) 
     if (polls === 2) return route.fulfill({ status: 500, json: { error: { message: 'failed' } } });
     return route.fulfill({ json: { id: taskId, articleId: id, action: 'karakeep', state: 'succeeded', outcome: 'created', bookmarkId: 'b', nextStep: null } });
   });
-  await page.getByRole('button', { name: 'Save to Karakeep' }).click();
+  await page.getByRole('button', { name: 'In Karakeep speichern' }).click();
   await expect(page.getByText(/Could not confirm Karakeep status/)).toBeVisible();
   await expect(page.getByText('Saving to Karakeep…')).toBeVisible();
   await page.context().setOffline(true);

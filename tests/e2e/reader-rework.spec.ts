@@ -20,9 +20,9 @@ for (const width of [320, 390, 1440]) {
     const second = page.getByRole('button', { name: /Article 1/ });
     await expect(first).toContainText('Facts: 0');
     await expect(first).toContainText('Signal: 2');
-    await expect(first).toContainText('Persönliche Relevanz: Failed');
+    await expect(first).toContainText('Persönliche Relevanz: fehlgeschlagen');
     await expect(second).toContainText('Facts: 10');
-    await expect(second).toContainText('Persönliche Relevanz: Not scored');
+    await expect(second).toContainText('Persönliche Relevanz: –');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
@@ -44,21 +44,23 @@ for (const width of [320, 390, 1440]) {
   await page.goto('/');
   await page.getByRole('button', { name: /Readable title/ }).click();
   const heading = page.getByRole('heading', { name: 'Readable title' });
-  const scores = page.getByRole('region', { name: 'Score results' });
+  const scores = page.getByRole('region', { name: 'Bewertungen' });
   await expect(scores).toBeVisible();
-  expect(await heading.evaluate(el => el.nextElementSibling?.getAttribute('aria-label'))).toBe('Score results');
+  // Title, then the frequent actions, then all scores – before any long content.
+  expect(await heading.evaluate(el => el.nextElementSibling?.getAttribute('aria-label'))).toBe('Artikelaktionen');
+  expect(await heading.evaluate(el => el.nextElementSibling?.nextElementSibling?.getAttribute('aria-label'))).toBe('Bewertungen');
   await expect(scores).toContainText('Facts');
   await expect(scores.locator('details').first()).not.toHaveAttribute('open', '');
-  const processing = page.getByRole('region', { name: 'Article processing' });
-  await expect(processing.getByText('Processing failed', { exact: true })).toBeVisible();
-  await expect(processing.getByText(/prepare: failed/)).toBeHidden();
-  await processing.getByText('Processing controls and history').click();
-  await expect(processing).toContainText('prepare: failed');
+  const processing = page.getByRole('region', { name: 'Verarbeitung' });
+  await expect(processing.getByText('Verarbeitung teilweise fehlgeschlagen', { exact: true })).toBeVisible();
+  await expect(processing.getByText(/Inhalt: fehlgeschlagen/)).toBeHidden();
+  await processing.getByText('Verarbeitung steuern und Verlauf').click();
+  await expect(processing).toContainText('Inhalt: fehlgeschlagen');
   await expect(processing).toContainText('broken');
-  await expect(processing.getByText('Execution logs are unavailable.')).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Article content' })).toContainText('not available');
-  await expect(page.getByText('More article actions')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Mark read' })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Open original/ })).toBeVisible();
+  await expect(processing.getByText(/gespeicherte Statusverlauf/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Artikeltext' })).toContainText('Noch kein Text gespeichert');
+  await expect(page.getByText('Weitere Aktionen')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Als gelesen markieren' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Original öffnen/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

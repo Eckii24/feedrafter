@@ -1,17 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { HttpError, request, safeLink, type Article, type Page, type Run } from './api';
-import { FeedbackPicker } from './FeedbackPicker';
+import { HttpError, request, type Article, type Page, type Run } from './api';
 import { CatalogSettings } from './CatalogSettings';
 import { PreferenceSettings } from './PreferenceSettings';
-import { ArticleCatalog } from './ArticleCatalog';
-import { ArticleProcessing } from './ArticleProcessing';
-import { ArticleContent } from './ArticleContent';
-import { Summary } from './Summary';
-import { ScoreReevaluation } from './ScoreReevaluation';
-import { ScoreResults } from './ScoreResults';
 import { ArticleScores, type ListScoreResult } from './ArticleScores';
 import { formatScore } from './formatScore';
-import { karakeepStatus, suitableKarakeepUrl, useKarakeep } from './useKarakeep';
+import { useKarakeep } from './useKarakeep';
+import { ArticleDetail } from './ArticleDetail';
+import { kindText } from './labels';
 
 type Filters = { read: string; kind: string; source: string; title: string; sort: string; direction: string; scoreId: string };
 type Source = { id: string; title: string | null };
@@ -53,7 +48,8 @@ export default function App() {
   const preferencesRef = useRef<HTMLButtonElement>(null);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
-  const needsSources = !!detail?.sourceId || !!page?.items.some(item => item.sourceId) || !!filters.source;
+  // Source names are needed for the list, the filter and the detail view.
+  const needsSources = true;
   const invalidate = useCallback(() => { setCursors([]); setRefresh(n => n + 1); }, []);
 
   useEffect(() => {
@@ -74,8 +70,8 @@ export default function App() {
   useEffect(() => {
     if (!online || settings || preferences || !needsSources) return;
     let current = true;
-    request<{ sources: Source[] }>('/api/v1/settings/source-permissions').then(result => {
-      if (current) setSources(result.sources);
+    request<{ items: Source[] }>('/api/v1/sources').then(result => {
+      if (current) setSources(result.items);
     }).catch(() => { if (current) setSources([]); });
     return () => { current = false; };
   }, [online, settings, preferences, needsSources]);
@@ -181,37 +177,36 @@ export default function App() {
     catch (e) { setError(`Could not confirm import start: ${message(e)}`); }
     finally { setBusy(false); }
   }
-  const sourceName = (id: string | null) => sources.find(source => source.id === id)?.title?.trim() || 'Unknown source';
-  const link = safeLink(detail?.url ?? null);
+  const sourceName = (id: string | null) => sources.find(source => source.id === id)?.title?.trim() || 'Unbekannte Quelle';
   if (settings) return <CatalogSettings online={online} onBack={() => { setSettings(false); requestAnimationFrame(() => settingsRef.current?.focus()); }} />;
   if (preferences) return <PreferenceSettings online={online} onBack={() => { setPreferences(false); requestAnimationFrame(() => preferencesRef.current?.focus()); }} />;
   return <>
-    <header className="top"><div className="brand"><span className="brand-mark" aria-hidden="true">F</span><div><h1>Feedrafter</h1><p>Your reading space</p></div></div><nav className="top-actions" aria-label="Reader navigation"><button ref={settingsRef} onClick={() => setSettings(true)}>Catalog settings</button><button ref={preferencesRef} onClick={() => setPreferences(true)}>Preferences</button><button className="import-button" disabled={!online || busy} onClick={() => void startImport()}>Import now</button></nav></header>
-    {!online && <div className="notice" role="status">Offline. Previously displayed articles remain visible; changes and imports are unavailable.</div>}
+    <header className="top"><div className="brand"><span className="brand-mark" aria-hidden="true">F</span><div><h1>Feedrafter</h1><p>Dein Lesebereich</p></div></div><nav className="top-actions" aria-label="Navigation"><button ref={settingsRef} onClick={() => setSettings(true)}>Katalog</button><button ref={preferencesRef} onClick={() => setPreferences(true)}>Einstellungen</button><button className="import-button" disabled={!online || busy} onClick={() => void startImport()}>Jetzt importieren</button></nav></header>
+    {!online && <div className="notice" role="status">Offline. Bereits geladene Artikel bleiben sichtbar; Änderungen und Importe sind nicht möglich.</div>}
     {error && <div className="error" role="alert">{error}</div>}
     {listStatus && <div className="notice" role="status">{listStatus}</div>}
     {mailError && <div className="error" role="alert">{mailError}</div>}
-    {runId && <section className="run" aria-live="polite"><strong>Import</strong> {run ? <>{run.status} · {run.phase} · fetched {run.fetchedCount}, confirmed {run.confirmedCount}, pending {run.pendingCount}{run.errorCode && <> · Error: {run.errorCode}</>}</> : 'Loading progress…'}</section>}
+    {runId && <section className="run" aria-live="polite"><strong>Import</strong> {run ? <>{run.status} · {run.phase} · fetched {run.fetchedCount}, confirmed {run.confirmedCount}, pending {run.pendingCount}{run.errorCode && <> · Error: {run.errorCode}</>}</> : 'Fortschritt wird geladen…'}</section>}
     <main className={`layout ${selected ? 'show-detail' : ''}`}>
-      <section className="list" aria-label="Articles">
-        <div className="list-heading"><div><p className="eyebrow">Your reading list</p><h2>Articles</h2></div>{loading && <span role="status">Loading…</span>}</div>
-        <details className="filter-panel"><summary>Search &amp; filters</summary>
+      <section className="list" aria-label="Artikelliste">
+        <div className="list-heading"><div><p className="eyebrow">Deine Leseliste</p><h2>Artikel</h2></div>{loading && <span role="status">Lädt…</span>}</div>
+        <details className="filter-panel"><summary>Suche &amp; Filter</summary>
         <form className="filters" onSubmit={e => { e.preventDefault(); setListStatus(''); setCursors([]); setPage(null); setFilters({ ...draft, source: draft.source.trim(), title: draft.title.trim() }); }}>
-          <label>Title search<input maxLength={200} value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
-          <label>Source ID<input value={draft.source} placeholder="UUID (optional)" pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" onChange={e => setDraft({ ...draft, source: e.target.value })} /></label>
-          <label>Status<select value={draft.read} onChange={e => setDraft({ ...draft, read: e.target.value })}><option value="unread">Unread</option><option value="read">Read</option><option value="all">All</option></select></label>
-          <label>Kind<select value={draft.kind} onChange={e => setDraft({ ...draft, kind: e.target.value })}><option value="">All kinds</option><option value="article">Article</option><option value="video">Video</option></select></label>
-          <label>Sort by<select value={draft.sort} onChange={e => setDraft({ ...draft, sort: e.target.value })}><option value="date">Date</option><option value="title">Title</option><option value="score">Score</option></select></label>
+          <label>Titel suchen<input maxLength={200} value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
+          <label>Quelle<select value={draft.source} onChange={e => setDraft({ ...draft, source: e.target.value })}><option value="">Alle Quellen</option>{[...sources].sort((a, b) => (a.title ?? '').localeCompare(b.title ?? '')).map(source => <option key={source.id} value={source.id}>{source.title?.trim() || 'Unbenannte Quelle'}</option>)}</select></label>
+          <label>Status<select value={draft.read} onChange={e => setDraft({ ...draft, read: e.target.value })}><option value="unread">Ungelesen</option><option value="read">Gelesen</option><option value="all">Alle</option></select></label>
+          <label>Art<select value={draft.kind} onChange={e => setDraft({ ...draft, kind: e.target.value })}><option value="">Alle</option><option value="article">Artikel</option><option value="video">Videos</option></select></label>
+          <label>Sortieren nach<select value={draft.sort} onChange={e => setDraft({ ...draft, sort: e.target.value })}><option value="date">Datum</option><option value="title">Titel</option><option value="score">Bewertung</option></select></label>
           {draft.sort === 'score' && <label>Score<select required value={draft.scoreId} onChange={e => setDraft({ ...draft, scoreId: e.target.value })}><option value="">Select an active score</option>{scores.filter(score => score.active && !score.deletedAt).map(score => <option key={score.id} value={score.id}>{score.name}</option>)}</select>{scoresUnavailable && <span>Scores unavailable. Reopen the reader or reconnect to retry.</span>}</label>}
-          <label>Order<select value={draft.direction} onChange={e => setDraft({ ...draft, direction: e.target.value })}><option value="desc">Descending</option><option value="asc">Ascending</option></select></label>
-          <button type="submit" disabled={!online}>Apply filters</button>
+          <label>Reihenfolge<select value={draft.direction} onChange={e => setDraft({ ...draft, direction: e.target.value })}><option value="desc">Absteigend</option><option value="asc">Aufsteigend</option></select></label>
+          <button type="submit" disabled={!online}>Filter anwenden</button>
         </form></details>
-        <p className="filter-context"><span>{filters.read === 'all' ? 'All articles' : `${filters.read === 'read' ? 'Read' : 'Unread'} articles`}</span>{filters.title && <span>Search: {filters.title}</span>}{filters.kind && <span>Kind: {filters.kind}</span>}{filters.source && <span>Source: {sourceName(filters.source)}</span>}{filters.sort !== 'date' && <span>Sorted by {filters.sort}</span>}</p>
-        {page && page.items.length === 0 && <p className="empty-state">No articles match. Try a different search or filter, or import more articles.</p>}
-        <ul className="articles">{page?.items.map(item => <li key={item.id}><button id={`article-${item.id}`} className={selected === item.id ? 'article selected' : 'article'} aria-current={selected === item.id ? 'true' : undefined} onClick={() => { if (selected !== item.id) { setDetail(null); setSelected(item.id); } }}><strong>{item.title || 'Untitled'}</strong><span>{item.kind} · {date(item.publishedAt || item.importedAt)} · {item.isRead ? 'Read' : 'Unread'}</span><small>Source: {sourceName(item.sourceId)}</small><ArticleScores results={listScores?.page === page ? listScores.items.get(item.id) ?? null : null} definitions={scores} unavailable={scoresUnavailable || (listScores?.page === page && (listScores.failed || !listScores.items.has(item.id)))} online={online} />{filters.sort === 'score' && <small>Score: {item.scoreValue == null ? 'Not scored' : formatScore(item.scoreValue)}</small>}</button></li>)}</ul>
-        <nav className="pagination" aria-label="Article pages"><button disabled={!online || loading || cursors.length === 0} onClick={() => setCursors(c => c.slice(0, -1))}>Previous</button><span>Page {cursors.length + 1}</span><button disabled={!online || loading || !page?.nextCursor} onClick={() => { if (page?.nextCursor) setCursors(c => [...c, page.nextCursor!]); }}>Next</button></nav>
+        <p className="filter-context"><span>{filters.read === 'all' ? 'Alle Artikel' : filters.read === 'read' ? 'Gelesen' : 'Ungelesen'}</span>{filters.title && <span>Suche: {filters.title}</span>}{filters.kind && <span>{filters.kind === 'video' ? 'Nur Videos' : 'Nur Artikel'}</span>}{filters.source && <span>Quelle: {sourceName(filters.source)}</span>}{filters.sort !== 'date' && <span>Sortiert nach {filters.sort === 'title' ? 'Titel' : 'Bewertung'}</span>}</p>
+        {page && page.items.length === 0 && <p className="empty-state">Keine passenden Artikel. Ändere Suche oder Filter oder importiere neue Artikel.</p>}
+        <ul className="articles">{page?.items.map(item => <li key={item.id}><button id={`article-${item.id}`} className={selected === item.id ? 'article selected' : 'article'} aria-current={selected === item.id ? 'true' : undefined} onClick={() => { if (selected !== item.id) { setDetail(null); setSelected(item.id); } }}><strong>{item.title || 'Untitled'}</strong><span>{kindText(item.kind)} · {date(item.publishedAt || item.importedAt)} · {item.isRead ? 'Gelesen' : 'Ungelesen'}</span><small>{sourceName(item.sourceId)}</small><ArticleScores results={listScores?.page === page ? listScores.items.get(item.id) ?? null : null} definitions={scores} unavailable={scoresUnavailable || (listScores?.page === page && (listScores.failed || !listScores.items.has(item.id)))} online={online} />{filters.sort === 'score' && <small>Score: {item.scoreValue == null ? 'Not scored' : formatScore(item.scoreValue)}</small>}</button></li>)}</ul>
+        <nav className="pagination" aria-label="Seiten"><button disabled={!online || loading || cursors.length === 0} onClick={() => setCursors(c => c.slice(0, -1))}>Zurück</button><span>Seite {cursors.length + 1}</span><button disabled={!online || loading || !page?.nextCursor} onClick={() => { if (page?.nextCursor) setCursors(c => [...c, page.nextCursor!]); }}>Weiter</button></nav>
       </section>
-      <section className="detail" aria-label="Article detail"><button ref={backRef} className="back" onClick={() => { const previous = selected; setSelected(null); setDetail(null); requestAnimationFrame(() => document.getElementById(`article-${previous}`)?.focus()); }}>← Back to articles</button>{!selected ? <p>Select an article to read its details.</p> : !detail ? <p role="status">Loading article…</p> : <article><p className="eyebrow">{detail.kind} · {detail.isRead ? 'Read' : 'Unread'}</p><h2>{detail.title || 'Untitled'}</h2><ScoreResults key={`ScoreResults:${detail.id}`} articleId={detail.id} online={online} refresh={refresh} /><ArticleProcessing key={`ArticleProcessing:${detail.id}`} articleId={detail.id} online={online} refresh={refresh} scores={scores} /><Summary key={`Summary:${detail.id}`} articleId={detail.id} online={online} refresh={refresh} /><ArticleContent key={`content:${detail.id}`} articleId={detail.id} online={online} refresh={refresh} /><p>{detail.author && <>{detail.author} · </>}{date(detail.publishedAt || detail.importedAt)}</p><p>Source: {sourceName(detail.sourceId)}</p><div className="actions"><button disabled={!online || busy} onClick={() => void changeRead()}>Mark {detail.isRead ? 'unread' : 'read'}</button>{link && <a href={link} target="_blank" rel="noopener noreferrer">Open original ↗</a>}</div><details className="article-actions"><summary>More article actions</summary>{detail.mailState === 'sent' ? <span>Mail sent</span> : <button disabled={!online || busy} onClick={() => void changeMailSelection()}>{detail.mailState === 'selected' ? 'Remove from mail queue' : 'Select for mail'}</button>}{karakeep.available && suitableKarakeepUrl(detail.url) && !karakeep.entry?.invalid && <button disabled={!online || karakeep.submitting || !!karakeep.entry?.taskId} onClick={() => void karakeep.save(detail.id)}>Save to Karakeep</button>}</details><div className="karakeep-status" role="status" aria-live="polite">{karakeepStatus(karakeep.entry)}{karakeep.entry?.error && <span> {karakeep.entry.error}</span>}</div><details key={`reevaluation:${detail.id}`} className="article-actions"><summary>Score reevaluation</summary><ScoreReevaluation articleId={detail.id} online={online} refresh={refresh} /></details><ArticleCatalog key={`ArticleCatalog:${detail.id}`} articleId={detail.id} online={online} refresh={refresh} onChanged={() => setCatalogChanges(n => n + 1)} /><FeedbackPicker key={`${detail.id}:${catalogChanges}`} articleId={detail.id} online={online} /></article>}</section>
+      <section className="detail" aria-label="Artikeldetails"><button ref={backRef} className="back" onClick={() => { const previous = selected; setSelected(null); setDetail(null); requestAnimationFrame(() => document.getElementById(`article-${previous}`)?.focus()); }}>← Zur Liste</button>{!selected ? <p>Wähle einen Artikel aus.</p> : !detail ? <p role="status">Artikel wird geladen…</p> : <ArticleDetail detail={detail} online={online} refresh={refresh} busy={busy} scores={scores} sourceName={sourceName(detail.sourceId)} dateText={date(detail.publishedAt || detail.importedAt)} karakeep={karakeep} catalogChanges={catalogChanges} onToggleRead={() => void changeRead()} onToggleMail={() => void changeMailSelection()} onCatalogChanged={() => setCatalogChanges(n => n + 1)} />}</section>
     </main>
   </>;
 }

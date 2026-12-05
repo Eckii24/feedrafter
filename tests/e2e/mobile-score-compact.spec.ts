@@ -20,10 +20,10 @@ for (const width of [320, 390, 1440]) {
     });
     await page.goto('/');
     await page.getByRole('button', { name: /GLM-5.4/ }).click();
-    const region = page.getByRole('region', { name: 'Score results' });
+    const region = page.getByRole('region', { name: 'Bewertungen' });
     await expect(region).toContainText('67');
     for (const score of scores) {
-      const summary = region.getByRole('button', { name: new RegExp(`^${score.name} score details:`) });
+      const summary = region.getByRole('button', { name: new RegExp(`^${score.name}: `) });
       await expect(summary).toBeVisible();
       const box = (await summary.boundingBox())!;
       expect(box.height).toBeGreaterThanOrEqual(44);
@@ -38,11 +38,11 @@ for (const width of [320, 390, 1440]) {
     if (width <= 390) expect(bounds!.height).toBeLessThanOrEqual(160);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     const stale = region.locator('summary').filter({ hasText: 'Persönliche Relevanz' });
-    await expect(stale).toContainText(/stale/i);
+    await expect(stale).toContainText(/veraltet/i);
     await stale.focus();
     await page.keyboard.press('Enter');
-    await expect(region.getByRole('button', { name: 'Persönliche Relevanz score details: 72.5, stale', expanded: true })).toBeVisible();
-    await expect(stale.locator('..').getByText(/Content revision: 1.*Assignment revision: 2/)).toBeVisible();
-    await expect(region.getByText('Condensed', { exact: true })).toBeVisible();
+    await expect(region.getByRole('button', { name: 'Persönliche Relevanz: 72.5, veraltet. Details', expanded: true })).toBeVisible();
+    await expect(stale.locator('..').getByText(/Älteres Ergebnis/)).toBeVisible();
+    await expect(region.getByText(/Verdichtete Grundlage/)).toBeVisible();
   });
 }

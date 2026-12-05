@@ -19,7 +19,7 @@ for (const width of [320, 390]) test(`list loads scores in one request at ${widt
   });
   await page.goto('/');
   await expect(page.getByRole('button', { name: /Article 1 / })).toContainText('Signal: 0');
-  await expect(page.getByRole('button', { name: /Article 2 / })).toContainText('Signal: 1 (stale)');
+  await expect(page.getByRole('button', { name: /Article 2 / })).toContainText('Signal: 1 (veraltet)');
   expect(bulk).toBe(1);
   expect(individual).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

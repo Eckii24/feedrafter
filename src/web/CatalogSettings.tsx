@@ -40,7 +40,7 @@ export function CatalogSettings({ online, onBack }: { online: boolean; onBack: (
   }
   return <main className="list catalog-settings">
     <button onClick={onBack}>← Back to reader</button>
-    <h1 ref={heading} tabIndex={-1}>Catalog settings</h1>
+    <h1 ref={heading} tabIndex={-1}>Katalog</h1>
     {!online && <p role="status">Offline. Catalog changes are unavailable.</p>}
     {error && <p role="alert">{error}</p>}{status && <p role="status">{status}</p>}
     {(['categories', 'tags'] as const).map(kind => <section key={kind} aria-labelledby={`${kind}-heading`}>

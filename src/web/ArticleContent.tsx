@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { request } from './api';
+import { qualityText } from './labels';
 
 type Content = { status: 'missing' } | { status: 'available' | 'outdated'; text: string; revision: number; quality: string; limitation: string | null; capturedAt: string };
 
@@ -15,11 +16,11 @@ export function ArticleContent({ articleId, online, refresh }: { articleId: stri
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [articleId, online, refresh]);
-  return <section aria-label="Article content" className="reader-content"><h3>Article content</h3>
-    {!online ? <p>Content is unavailable offline.</p> : failed ? <p role="status">Could not load article content.</p> : !content ? <p role="status">Loading article content…</p> : content.status === 'missing' ? <p>Article content is not available.</p> : <>
-      {content.status === 'outdated' && <p>Outdated content: a newer revision exists.</p>}
-      <p className="muted">Quality: {content.quality}{content.limitation && ` · ${content.limitation}`} · Captured: <time dateTime={content.capturedAt}>{content.capturedAt}</time></p>
-      {content.text.trim() ? <div className="reader-text" style={{ whiteSpace: 'pre-wrap' }}>{content.text}</div> : <p>Article content is empty.</p>}
+  return <section aria-label="Artikeltext" className="reader-content"><h3>Artikeltext</h3>
+    {!online ? <p>Der Text ist offline nicht verfügbar.</p> : failed ? <p role="status">Text konnte nicht geladen werden.</p> : !content ? <p role="status">Text wird geladen…</p> : content.status === 'missing' ? <p>Noch kein Text gespeichert. Den Verarbeitungsstatus findest du oben.</p> : <>
+      {content.status === 'outdated' && <p className="muted">Veraltet: Es gibt eine neuere Fassung.</p>}
+      <p className="muted"><span className={`quality quality-${content.quality}`}>{qualityText[content.quality] ?? content.quality}</span> · abgerufen <time dateTime={content.capturedAt}>{new Date(content.capturedAt).toLocaleString()}</time>{content.limitation && <> · {content.limitation}</>}</p>
+      {content.text.trim() ? <div className="reader-text">{content.text}</div> : <p>Der gespeicherte Text ist leer.</p>}
     </>}
   </section>;
 }
