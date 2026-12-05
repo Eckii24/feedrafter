@@ -14,6 +14,11 @@ The generated `GET /api/v1/openapi.json` is authoritative for implemented JSON s
 | GET `/api/v1/pipeline/runs/:id` | Run phase/status and fetched, confirmed, pending counts; 404 if absent. Pending FreshRSS acknowledgements remain unsent in D1. |
 | GET `/api/v1/settings/import` | Import enabled, interval in seconds, next scheduled time. |
 | PATCH `/api/v1/settings/import` | JSON with `importEnabled` and/or integer `importIntervalSeconds` (60..2147483647). |
+| GET `/api/v1/sources` | Source IDs and readable titles for the reader's filter and labels. |
+| POST `/api/v1/articles/:id/summary` | Explicit summary request, JSON `{}` or `{ "confirmRetry": true }`. 202 `{kind: started|already_running, taskId}`; 409 `{kind: content_missing}` or `{kind: confirmation_required, taskId}` when the previous attempt may already have reached the provider; 503 without local processing. Sends stored text to the configured generator; never runs on import. |
+| GET `/api/v1/articles/:id/summary` | Saved summary (`current`, `limited`, `outdated`, or `missing`) with `model` and the latest `request` `{taskId,state,errorCode,updatedAt}` or null. |
+| GET/PUT `/api/v1/settings/summary` | Base prompt for explicit summaries: `{prompt, defaultPrompt}`; PUT `{prompt}` (1–8000 characters). |
+| POST `/api/v1/articles/:id/reevaluations` | Score-only reevaluation; 503 without local processing. |
 | GET `/api/v1/events` | SSE advisory invalidations (`article.changed`, `pipeline.changed`, `settings.changed`) and 15-second heartbeats; not a durable event log. Stream cap 100. On reconnect reload authoritative snapshots; no replay guarantee. |
 
 Example pagination: request `/api/v1/articles?read=all&sort=date&direction=desc&limit=25`; if `nextCursor` is non-null, URL-encode it and request the same query plus `cursor=<encoded-value>`. Cursors bind the query and are not snapshots; restart at page one after changes. Never construct a cursor manually.

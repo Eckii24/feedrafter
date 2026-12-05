@@ -52,3 +52,16 @@ tar -C /absolute/path/to/empty/restore-data -xzf /secure/backup/feedrafter-data.
 ```
 
 Point an isolated app instance at that restored pair. Run the explicit migration only if upgrading the restored image/schema, after retaining the original matched backup. Verify readiness and persisted read state before any operator-controlled switch. For schema-changing rollback, restore the prior matched DB/data backup with its matching image; never rely on automatic downgrade. `tests/container/operations.sh` demonstrates matched DB/data backup and restore, including read-state continuity and a data-volume fixture; Pi session restore cannot be demonstrated until Pi exists. See [verification](verification.md#restore-evidence-and-limits) for the actual local command, result and unverified operator/deployment gates.
+
+## Migrations 0011 and 0012 (reader core)
+
+Back up the database and data volume before applying them (`npm run db:migrate`).
+
+- **0011 video kind**: stored YouTube links that were labelled `article` become `video`. Only the `kind` column changes; URLs, read flags, scores and history are untouched. Every change is recorded in `article_kind_corrections`. Exact revert: `update articles a set kind = c.previous_kind from article_kind_corrections c where c.article_id = a.id;`
+- **0012 reader core**: adds descriptive score levels (filled only for the four seeded scores and only where none are set; prompts are unchanged), score provenance (`article_scores.model`, `tags_unavailable`), the summary base prompt (`app_settings.summary_prompt`) and summary provenance (`article_summaries.prompt`, `model`). It clears the classifier (JEV) daily request limit only if it still has the seeded value 2000. Revert the budget change with `update budget_settings set daily_requests = 2000 where bucket = 'classifier';`.
+
+Both migrations are idempotent. Readiness (`/api/v1/health/ready`) reports 503 until 0012 is applied.
+
+## Recovery after a stop or crash
+
+No queued job is deleted. At startup, inference tasks left `running` are requeued when they never reserved provider usage, otherwise marked `failed`/`interrupted`; summary requests left open are marked failed (`interrupted` if they may have been sent). A background sweep requeues tasks paused by concurrency, daily limits or provider 429 after backoff and re-enqueues queued tasks whose job is missing. If local processing cannot start, the reader still serves with processing off; the log line names the reason.
