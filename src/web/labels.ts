@@ -49,6 +49,13 @@ const states: Record<string, string> = {
 export function stateText(state: string | null | undefined): string { return state ? states[state] ?? state : ''; }
 export const actionText: Record<string, string> = { prepare: 'Inhalt', category: 'Kategorie', tags: 'Schlagwörter', scores: 'Bewertung', summary: 'Zusammenfassung', karakeep: 'Karakeep' };
 export const kindText = (kind: string) => kind === 'video' ? 'Video' : 'Artikel';
+/** Activity step, e.g. "Bewertung: Relevanz". */
+export function stepText(action: string, scoreName: string | null): string {
+  if (action === 'scores') return `Bewertung: ${scoreName ?? 'unbekannt'}`;
+  return ({ prepare: 'Inhalt abrufen', category: 'Kategorie', tags: 'Tags', summary: 'Zusammenfassung' } as Record<string, string>)[action] ?? action;
+}
+export const runStatusText: Record<string, string> = { queued: 'wartet', running: 'läuft', succeeded: 'fertig', completed: 'fertig', failed: 'fehlgeschlagen', cancelled: 'abgebrochen' };
+export const runPhaseText: Record<string, string> = { fetch: 'Abruf', ack: 'Bestätigung', complete: 'abgeschlossen' };
 export const qualityText: Record<string, string> = {
   usable: 'Volltext', uncertain: 'Qualität unsicher', unassessed: 'Qualität nicht geprüft', unusable: 'Nicht verwertbar',
 };

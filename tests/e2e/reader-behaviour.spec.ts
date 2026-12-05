@@ -1,0 +1,346 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+import { article, mockReader, scoreDefinitions, uuid } from '../helpers/reader-mock';
+
+const first = uuid(1);
+const row = (page: Page, n: number) => page.locator(`li[data-article-id="${uuid(n)}"]`);
+const open = (page: Page, title: RegExp) => page.getByRole('button', { name: title }).click();
+const raw = (page: Page) => page.getByRole('button', { name: 'Rohtext anzeigen' }).click();
+const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body });
+const articles = () => [article(1, { title: 'Erster Artikel' }), article(2, { title: 'Zweiter Artikel' })];
+const processingTask = (id: number, action: string, state: string, errorCode: string | null = null, generation = 1) =>
+  ({ id: uuid(id), action, generation, state, errorCode, scoreTargetId: action === 'scores' ? uuid(101) : null, endedAt: '2026-12-05T10:00:00Z' });
+
+test.describe('reader behaviour', () => {
+  test('saved summary shows current, outdated and limited states and offline disables the request', async ({ page, context }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    state.summaries[first] = { status: 'current', text: 'Gespeicherte Zusammenfassung', contentRevision: 1, limitation: null, completedAt: '2026-01-02T03:04:05.000Z' };
+    await page.goto('/');
+    await open(page, /Erster Artikel/);
+    const summary = page.getByRole('region', { name: 'Zusammenfassung' });
+    await expect(summary).toContainText('Gespeicherte Zusammenfassung');
+    await expect(summary).toContainText('Erstellt');
+    await expect(page.getByRole('button', { name: 'Zusammenfassung neu anfordern' })).toBeEnabled();
+    state.summaries[first] = { status: 'outdated', text: 'Gespeicherte Zusammenfassung', contentRevision: 1, limitation: null, completedAt: '2026-01-02T03:04:05.000Z' };
+    await page.evaluate(id => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), first);
+    await expect(summary).toContainText('Veraltet');
+    state.summaries[first] = { status: 'limited', text: 'Gespeicherte Zusammenfassung', contentRevision: 1, limitation: 'Ersatzquelle', completedAt: '2026-01-02T03:04:05.000Z' };
+    await page.evaluate(id => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), first);
+    await expect(summary).toContainText('Grundlage: Ersatzquelle');
+    await context.setOffline(true);
+    await expect(summary).toContainText('Nur online verfügbar.');
+    await expect(page.getByRole('button', { name: 'Zusammenfassung neu anfordern' })).toBeDisabled();
+    await context.setOffline(false);
+  });
+
+  test('a deleted score falls back to date sort with a notice', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    let deleted = false;
+    const sorts: string[] = [];
+    await page.route('**/api/v1/scores', route => json(route, { items: scoreDefinitions.map(score => score.id === uuid(102) ? { ...score, active: !deleted, deletedAt: deleted ? '2026-01-01' : null } : score) }));
+    await page.route('**/api/v1/articles?**', route => {
+      const query = new URL(route.request().url()).searchParams;
+      sorts.push(query.get('sort') ?? '');
+      if (query.get('sort') === 'score' && deleted) return json(route, { error: { code: 'INVALID_REQUEST', message: 'Score is not active', requestId: 'r' } }, 400);
+      return json(route, { items: articles(), nextCursor: null });
+    });
+    await page.goto('/');
+    await page.getByRole('combobox', { name: 'Sortierung' }).selectOption(`score:${uuid(102)}`);
+    deleted = true;
+    await page.evaluate(() => window.__feed.reopen());
+    await expect(page.getByRole('combobox', { name: 'Sortierung' })).toHaveValue('date', { timeout: 10000 });
+    await expect(page.getByText('Die gewählte Bewertung ist nicht mehr aktiv. Sortiert nach Datum.')).toBeVisible();
+  });
+
+  test('an expired cursor restarts at page one with a notice', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    let cursorRequests = 0;
+    await page.route('**/api/v1/articles?**', route => {
+      const query = new URL(route.request().url()).searchParams;
+      if (query.has('cursor')) { cursorRequests++; return json(route, { error: { code: 'INVALID_REQUEST', message: 'Cursor expired', requestId: 'r' } }, 400); }
+      return json(route, { items: articles(), nextCursor: 'expired' });
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Weiter →' }).click();
+    await expect(page.getByText('Die Seitenangabe ist abgelaufen. Erste Seite wird angezeigt.')).toBeVisible();
+    await expect(page.getByText('Seite 1', { exact: true })).toBeVisible();
+    expect(cursorRequests).toBe(1);
+  });
+
+  test('a failed read change is not shown as done and the list reloads the server state', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    await page.route(`**/api/v1/articles/${first}`, route => route.request().method() === 'PATCH' ? json(route, { error: { code: 'INTERNAL', message: 'boom', requestId: 'r' } }, 500) : route.fallback());
+    await page.goto('/');
+    await row(page, 1).getByRole('button', { name: 'Als gelesen', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('Gelesen-Status nicht bestätigt');
+    await expect(row(page, 1).getByRole('button', { name: 'Als gelesen', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('sent mail is shown without a reset control', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, [article(1, { title: 'Erster Artikel', mailState: 'sent' })]);
+    await page.goto('/');
+    await expect(row(page, 1).getByText('Versendet', { exact: true })).toBeVisible();
+    await expect(row(page, 1).getByRole('button', { name: /Für Mail/ })).toHaveCount(0);
+    await open(page, /Erster Artikel/);
+    await expect(page.getByRole('button', { name: /Mail-Auswahl/ })).toHaveCount(0);
+  });
+
+  test('offline disables every write and says so', async ({ page, context }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    await page.goto('/');
+    await open(page, /Erster Artikel/);
+    await context.setOffline(true);
+    await expect(page.getByRole('status').filter({ hasText: 'Offline.' }).first()).toBeVisible();
+    await expect(row(page, 1).getByRole('button', { name: 'Als gelesen', exact: true })).toBeDisabled();
+    await expect(row(page, 1).getByRole('button', { name: 'Für Mail', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Importieren' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Seite als gelesen markieren (2)' })).toBeDisabled();
+    await context.setOffline(false);
+  });
+
+  test('raw text is loaded only on open and shows each stored state', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    const contents: [object, RegExp][] = [
+      [{ status: 'missing' }, /Noch kein Text gespeichert/],
+      [{ status: 'available', text: '   ', revision: 1, quality: 'usable', limitation: null, capturedAt: '2026-12-05T10:00:00Z' }, /Der gespeicherte Text ist leer\./],
+      [{ status: 'outdated', text: 'Absatz 120', revision: 0, quality: 'uncertain', limitation: null, capturedAt: '2026-12-05T10:00:00Z' }, /Veraltet/],
+    ];
+    let current = contents[0][0];
+    await page.route(`**/api/v1/articles/${first}/content`, route => json(route, current));
+    await page.goto('/');
+    await open(page, /Erster Artikel/);
+    expect(state.calls.some(call => call.endsWith('/content'))).toBe(false);
+    for (const [content, expectation] of contents) {
+      current = content;
+      await page.evaluate(id => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), first);
+      await raw(page);
+      await expect(page.getByRole('region', { name: 'Rohtext' })).toContainText(expectation);
+      await page.getByRole('button', { name: 'Rohtext ausblenden' }).click();
+    }
+    await expect(page.getByRole('region', { name: 'Rohtext' })).toBeHidden();
+    current = { status: 'available', text: 'Absatz 120', revision: 0, quality: 'uncertain', limitation: null, capturedAt: '2026-12-05T10:00:00Z' };
+    await page.evaluate(id => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), first);
+    await raw(page);
+    await expect(page.getByRole('region', { name: 'Rohtext' })).toContainText('Absatz 120');
+    await expect(page.getByRole('region', { name: 'Rohtext' })).toContainText('Qualität unsicher');
+  });
+
+  test('explicit processing reports admission, and an unconfirmed request is not shown as success', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    let fail = false;
+    await page.route(`**/api/v1/articles/${first}/processing`, route => {
+      if (route.request().method() === 'POST') return fail ? route.abort() : json(route, { kind: 'queued', prepareTaskId: uuid(601) }, 202);
+      return json(route, { eligibility: 'eligible', tasks: [] });
+    });
+    await page.goto('/');
+    await open(page, /Erster Artikel/);
+    await page.getByRole('button', { name: 'Artikel verarbeiten' }).click();
+    await expect(page.getByText('Verarbeitung angenommen. Das Ergebnis erscheint, sobald sie fertig ist.')).toBeVisible();
+    fail = true;
+    await page.getByRole('button', { name: 'Artikel verarbeiten' }).click();
+    await expect(page.getByText('Verarbeitung nicht bestätigt. Sie läuft eventuell schon.')).toBeVisible();
+  });
+
+  test('a failed pipeline retry is sent once and stays fenced after reload', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    const failed = processingTask(611, 'category', 'failed', 'provider_failure');
+    const posts: unknown[] = [];
+    await page.route(`**/api/v1/articles/${first}/processing`, route => json(route, { eligibility: 'already_started', tasks: [failed] }));
+    await page.route(`**/api/v1/articles/${first}/pipeline/retry`, route => { posts.push(route.request().postDataJSON()); return json(route, { kind: 'admitted' }, 202); });
+    await page.goto('/');
+    await open(page, /Erster Artikel/);
+    const retry = page.getByRole('button', { name: 'Kategorie und Bewertung wiederholen' });
+    await retry.click();
+    await expect(page.getByText('Wiederholung angenommen.')).toBeVisible();
+    expect(posts).toEqual([{ failedTaskId: uuid(611) }]);
+    await page.reload();
+    await open(page, /Erster Artikel/);
+    await expect(page.getByRole('button', { name: 'Kategorie und Bewertung wiederholen' })).toBeDisabled();
+    await expect(page.getByText('Gesperrt, bis ein neuer Versuch im Verlauf erscheint.').first()).toBeVisible();
+    expect(posts).toHaveLength(1);
+  });
+
+  test('a score retry sends exactly the selected failed task', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    const failed = processingTask(621, 'scores', 'failed', 'invalid_score_answer');
+    const posts: unknown[] = [];
+    await page.route(`**/api/v1/articles/${first}/processing`, route => json(route, { eligibility: 'already_started', tasks: [failed] }));
+    await page.route(`**/api/v1/articles/${first}/scores/retry`, route => { posts.push(route.request().postDataJSON()); return json(route, { result: 'ok' }, 202); });
+    await page.goto('/');
+    await open(page, /Erster Artikel/);
+    await page.getByRole('region', { name: 'Verarbeitung' }).getByText('Verlauf', { exact: true }).click();
+    await page.getByRole('button', { name: 'Bewertung wiederholen' }).click();
+    await expect(page.getByText('Neue Bewertung angenommen.')).toBeVisible();
+    expect(posts).toEqual([{ failedTaskId: uuid(621) }]);
+  });
+
+  test('video without an address is not eligible for processing', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, [article(1, { title: 'Ohne Adresse', kind: 'video', url: null })]);
+    await page.route(`**/api/v1/articles/${first}/processing`, route => json(route, { eligibility: 'ineligible', tasks: [] }));
+    await page.goto('/');
+    await open(page, /Ohne Adresse/);
+    await expect(page.getByText('Nur Artikel und Videos mit Adresse können verarbeitet werden.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Artikel verarbeiten' })).toHaveCount(0);
+  });
+
+  test('source names are readable and unknown sources show no identifier', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, [article(1, { title: 'Bekannt' }), article(2, { title: 'Unbekannt', sourceId: uuid(999) })]);
+    await page.goto('/');
+    await page.getByRole('button', { name: /^Filter/ }).click();
+    await expect(row(page, 1)).toContainText('Quelle Eins');
+    await expect(row(page, 2)).toContainText('Unbekannte Quelle');
+    await expect(row(page, 2)).not.toContainText(uuid(999));
+    const options = await page.getByRole('combobox', { name: 'Quelle' }).locator('option').allTextContents();
+    expect(options).toEqual(['Alle Quellen', 'Quelle Eins']);
+  });
+
+  test('the Art filter narrows the list to videos', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, [article(1, { title: 'Text' }), article(2, { title: 'Film', kind: 'video' })]);
+    const kinds: string[] = [];
+    await page.route('**/api/v1/articles?**', route => {
+      const query = new URL(route.request().url()).searchParams;
+      kinds.push(query.get('kind') ?? '');
+      const items = [article(1, { title: 'Text' }), article(2, { title: 'Film', kind: 'video' })].filter(item => !query.get('kind') || item.kind === query.get('kind'));
+      return json(route, { items, nextCursor: null });
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: /^Filter/ }).click();
+    await page.getByRole('combobox', { name: 'Art' }).selectOption('video');
+    await expect(page.locator('li[data-article-id]')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /Film/ })).toBeVisible();
+    expect(kinds).toContain('video');
+  });
+
+  test('an import is visible as progress in the activity panel', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    state.activity.import = { id: uuid(888), status: 'running', phase: 'fetch', fetchedCount: 12, confirmedCount: 3, pendingCount: 9, errorCode: null };
+    await page.getByRole('button', { name: 'Importieren' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Import gestartet' }).first()).toBeVisible();
+    await page.getByRole('button', { name: /Aktivität:/ }).click();
+    await expect(page.getByRole('dialog', { name: 'Aktivität' })).toContainText('läuft · Abruf · abgerufen 12, bestätigt 3, ausstehend 9');
+  });
+
+  test('reevaluation shows admission state and a rejected request is not described as admitted', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    await page.route(`**/api/v1/articles/${first}/reevaluations`, route => json(route, { error: { code: 'INVALID_REQUEST', message: 'Keine Konfiguration', requestId: 'r' } }, 400));
+    await page.goto('/');
+    await open(page, /Erster Artikel/);
+    await page.getByText('Weitere Aktionen').click();
+    const region = page.getByRole('region', { name: 'Score reevaluation' });
+    await region.getByRole('button', { name: 'Neu bewerten' }).click();
+    await expect(region).toContainText('Neubewertung abgelehnt: Keine Konfiguration');
+    await expect(region).not.toContainText('angenommen');
+  });
+
+  test('a late reevaluation answer cannot appear after switching articles', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    let release: () => void = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route(`**/api/v1/articles/${first}/reevaluations`, async route => {
+      await gate;
+      await json(route, { tasks: [{ taskId: uuid(701), scoreTargetId: uuid(101), generation: 2, state: 'queued' }] }, 202);
+    });
+    await page.goto('/');
+    await open(page, /Erster Artikel/);
+    await page.getByText('Weitere Aktionen').click();
+    await page.getByRole('region', { name: 'Score reevaluation' }).getByRole('button', { name: 'Neu bewerten' }).click();
+    await open(page, /Zweiter Artikel/);
+    await page.getByText('Weitere Aktionen', { exact: true }).click();
+    release();
+    await page.waitForTimeout(300);
+    await expect(page.getByRole('region', { name: 'Score reevaluation' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Score reevaluation' })).not.toContainText('Generation 2');
+    await expect(page.getByRole('region', { name: 'Score reevaluation' })).not.toContainText(uuid(701));
+  });
+
+  test('a failed content retry is sent once and stays fenced after reload', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    const failed = processingTask(631, 'prepare', 'failed', 'fetch_failed');
+    const posts: unknown[] = [];
+    await page.route(`**/api/v1/articles/${first}/processing`, route => json(route, { eligibility: 'already_started', retryFailedTaskId: uuid(631), tasks: [failed] }));
+    await page.route(`**/api/v1/articles/${first}/processing/retry`, route => { posts.push(route.request().postDataJSON()); return json(route, { kind: 'queued', prepareTaskId: uuid(632) }, 202); });
+    await page.goto('/');
+    await open(page, /Erster Artikel/);
+    await page.getByRole('button', { name: 'Inhalt erneut abrufen' }).click();
+    await expect(page.getByText('Neuer Abruf angenommen.')).toBeVisible();
+    expect(posts).toEqual([{ failedTaskId: uuid(631) }]);
+    await page.reload();
+    await open(page, /Erster Artikel/);
+    await expect(page.getByRole('button', { name: 'Inhalt erneut abrufen' })).toBeDisabled();
+    expect(posts).toHaveLength(1);
+  });
+
+  test('a failed pipeline task superseded by a newer generation offers no retry', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    const old = processingTask(641, 'category', 'failed', 'provider_failure', 1);
+    const newer = processingTask(642, 'category', 'succeeded', null, 2);
+    await page.route(`**/api/v1/articles/${first}/processing`, route => json(route, { eligibility: 'already_started', tasks: [old, newer] }));
+    await page.goto('/');
+    await open(page, /Erster Artikel/);
+    await expect(page.getByRole('button', { name: 'Kategorie und Bewertung wiederholen' })).toHaveCount(0);
+  });
+
+  test('a lost reevaluation response is ambiguous, and reevaluation is disabled offline', async ({ page, context }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    await page.route(`**/api/v1/articles/${first}/reevaluations`, route => route.abort());
+    await page.goto('/');
+    await open(page, /Erster Artikel/);
+    await page.getByText('Weitere Aktionen').click();
+    const region = page.getByRole('region', { name: 'Score reevaluation' });
+    await region.getByRole('button', { name: 'Neu bewerten' }).click();
+    await expect(region).toContainText('Neubewertung nicht bestätigt.');
+    await context.setOffline(true);
+    await expect(region.getByRole('button', { name: 'Neu bewerten' })).toBeDisabled();
+    await context.setOffline(false);
+  });
+
+  test('titles are rendered as text and unsafe links are not offered', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, [article(1, { title: '<img src=x onerror=alert(1)>', url: 'javascript:alert(1)' })]);
+    await page.goto('/');
+    await expect(row(page, 1)).toContainText('<img src=x onerror=alert(1)>');
+    expect(await page.locator('img[src="x"]').count()).toBe(0);
+    await expect(row(page, 1).getByRole('link', { name: /Original/ })).toHaveCount(0);
+  });
+
+  test('a failed category change shows an error and the saved category stays', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    await page.route(`**/api/v1/articles/${first}/category`, route => json(route, { error: { code: 'INTERNAL', message: 'boom', requestId: 'r' } }, 500));
+    await page.goto('/');
+    await open(page, /Erster Artikel/);
+    await page.getByRole('combobox', { name: 'Kategorie' }).selectOption(uuid(302));
+    await expect(page.getByRole('alert')).toContainText('Kategorie nicht gespeichert');
+    await expect(page.getByRole('combobox', { name: 'Kategorie' })).toHaveValue(uuid(301));
+  });
+
+  test('an unavailable source catalogue shows no identifiers', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, [article(1, { title: 'Ohne Quelle', sourceId: uuid(999) })]);
+    await page.route('**/api/v1/sources', route => json(route, { error: { code: 'INTERNAL', message: 'boom', requestId: 'r' } }, 500));
+    await page.goto('/');
+    await page.getByRole('button', { name: /^Filter/ }).click();
+    await expect(row(page, 1)).toContainText('Unbekannte Quelle');
+    await expect(row(page, 1)).not.toContainText(uuid(999));
+    await expect(page.getByRole('combobox', { name: 'Quelle' })).toHaveValue('');
+  });
+});

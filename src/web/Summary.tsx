@@ -1,43 +1,40 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { HttpError, request, type SavedSummary } from './api';
+import { HttpError, isAbort, mutation, request, type SavedSummary } from './api';
 import { errorText } from './labels';
 
 const pending = ['queued', 'running'];
 
-/** Shared state so the request button can live in the action bar above long content. */
-export function useSummary(articleId: string, online: boolean, refresh: number) {
+/**
+ * Saved summary plus the explicit request. The worker executes requests; progress arrives as live
+ * updates (`token`), so nothing polls here.
+ */
+export function useSummary(articleId: string, online: boolean, token: number) {
   const [summary, setSummary] = useState<SavedSummary | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [needsConfirmation, setNeedsConfirmation] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
-  const [poll, setPoll] = useState(0);
+  const [reload, setReload] = useState(0);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => { setSummary(null); setNotice(''); setNeedsConfirmation(false); setUnavailable(false); }, [articleId]);
   useEffect(() => {
     if (!online) return;
-    let active = true;
+    const controller = new AbortController();
     setFailed(false);
-    request<SavedSummary>(`/api/v1/articles/${encodeURIComponent(articleId)}/summary`)
-      .then(value => { if (active) setSummary(value); })
-      .catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
-  }, [articleId, online, refresh, poll]);
+    request<SavedSummary>(`/api/v1/articles/${encodeURIComponent(articleId)}/summary`, { signal: controller.signal })
+      .then(value => setSummary(value))
+      .catch(e => { if (!isAbort(e)) setFailed(true); });
+    return () => controller.abort();
+  }, [articleId, online, token, reload]);
   const running = !!summary?.request && pending.includes(summary.request.state);
-  // Poll only while a request is open; a 202 alone is never shown as success.
-  useEffect(() => {
-    if (!running || !online) return;
-    const timer = window.setTimeout(() => setPoll(n => n + 1), 2000);
-    return () => window.clearTimeout(timer);
-  }, [running, online, summary]);
   const requestSummary = useCallback(async (confirmRetry = false) => {
     if (!online || busy) return;
     setBusy(true); setNotice('');
     try {
-      await request(`/api/v1/articles/${encodeURIComponent(articleId)}/summary`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(confirmRetry ? { confirmRetry: true } : {}) });
-      if (alive.current) { setNeedsConfirmation(false); setPoll(n => n + 1); }
+      await request(`/api/v1/articles/${encodeURIComponent(articleId)}/summary`, mutation('POST', confirmRetry ? { confirmRetry: true } : {}));
+      if (alive.current) { setNeedsConfirmation(false); setReload(n => n + 1); }
     } catch (error) {
       if (!alive.current) return;
       const kind = error instanceof HttpError && error.body && typeof error.body === 'object' ? (error.body as { kind?: string }).kind : undefined;
@@ -53,30 +50,33 @@ export type SummaryState = ReturnType<typeof useSummary>;
 
 export function SummaryRequestButton({ state, online }: { state: SummaryState; online: boolean }) {
   const label = state.running ? 'Zusammenfassung läuft…' : state.summary && state.summary.status !== 'missing' ? 'Zusammenfassung neu anfordern' : 'Zusammenfassung anfordern';
-  return <button type="button" disabled={!online || state.busy || state.unavailable} onClick={() => void state.requestSummary()}>{label}</button>;
+  return <button type="button" disabled={!online || state.busy || state.unavailable} onClick={() => void state.requestSummary()}
+    className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50">{label}</button>;
 }
 
 export function Summary({ state, online }: { state: SummaryState; online: boolean }) {
   const { summary, failed, notice, needsConfirmation } = state;
   const request = summary?.request ?? null;
   const lastFailed = request && !pending.includes(request.state) && request.state !== 'succeeded' ? request : null;
-  // Nothing to show yet: the request button in the action bar is enough; keep long content close.
-  if (online && !failed && summary?.status === 'missing' && !request && !notice && !needsConfirmation) return null;
-  return <section aria-label="Zusammenfassung" className="summary"><h3>Zusammenfassung</h3>
-    <div role="status" aria-live="polite">
+  return <section aria-labelledby="summary-heading" className="space-y-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 id="summary-heading" className="text-sm font-semibold text-slate-900">Zusammenfassung</h3>
+      <SummaryRequestButton state={state} online={online} />
+    </div>
+    <div role="status" aria-live="polite" className="text-sm text-slate-700">
       {!online ? <p>Nur online verfügbar.</p> : failed ? <p>Zusammenfassung konnte nicht geladen werden.</p> : !summary ? <p>Lädt…</p> : null}
       {state.running && <p>Wird erstellt… Das kann bis zu einigen Minuten dauern.</p>}
-      {lastFailed && <p className="error-text">Letzte Anforderung fehlgeschlagen: {errorText(lastFailed.errorCode)}</p>}
+      {lastFailed && <p className="text-red-800">Letzte Anforderung fehlgeschlagen: {errorText(lastFailed.errorCode)}</p>}
       {notice && <p>{notice}</p>}
     </div>
-    {needsConfirmation && <div className="confirm" role="alertdialog" aria-label="Wiederholung bestätigen">
+    {needsConfirmation && <div role="alertdialog" aria-label="Wiederholung bestätigen" className="rounded-lg bg-amber-50 p-3 text-sm ring-1 ring-amber-200">
       <p>Die letzte Anforderung kam eventuell schon beim Anbieter an. Eine Wiederholung sendet den Artikel erneut und kann zusätzliche Kosten verursachen.</p>
-      <button type="button" disabled={!online || state.busy} onClick={() => void state.requestSummary(true)}>Trotzdem erneut anfordern</button>
+      <button type="button" className="mt-2 min-h-11 rounded-lg border border-amber-400 bg-white px-3 font-medium disabled:opacity-50" disabled={!online || state.busy} onClick={() => void state.requestSummary(true)}>Trotzdem erneut anfordern</button>
     </div>}
     {summary && summary.status !== 'missing' ? <>
-      {summary.status === 'outdated' && <p className="muted">Veraltet: Der Artikeltext hat sich seit der Zusammenfassung geändert.</p>}
-      <div className="summary-text">{summary.text}</div>
-      <p className="muted">Erstellt <time dateTime={summary.completedAt}>{new Date(summary.completedAt).toLocaleString()}</time>{summary.model && <> · {summary.model}</>}{summary.limitation && <> · Grundlage: {summary.limitation}</>}</p>
-    </> : summary && !state.running && !lastFailed && <p className="muted">Noch keine Zusammenfassung. Sie wird nur auf Anforderung erstellt.</p>}
+      {summary.status === 'outdated' && <p className="text-xs text-slate-500">Veraltet: Der Artikeltext hat sich seit der Zusammenfassung geändert.</p>}
+      <div className="whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-[0.95rem] leading-relaxed text-slate-900 ring-1 ring-slate-200">{summary.text}</div>
+      <p className="text-xs text-slate-500">Erstellt <time dateTime={summary.completedAt}>{new Date(summary.completedAt).toLocaleString('de-DE')}</time>{summary.model && <> · {summary.model}</>}{summary.limitation && <> · Grundlage: {summary.limitation}</>}</p>
+    </> : summary && !state.running && !lastFailed && <p className="text-sm text-slate-600">Noch keine Zusammenfassung. Sie wird nur auf Anforderung erstellt.</p>}
   </section>;
 }

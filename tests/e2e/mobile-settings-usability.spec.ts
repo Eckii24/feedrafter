@@ -21,25 +21,6 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('reader resolves source names without exposing opaque IDs', async ({ page }) => {
-  await page.goto('/');
-  const item = page.getByRole('button', { name: /Mobile article/ });
-  await expect(item).toContainText('Readable News');
-  await item.click();
-  await expect(page.getByLabel('Artikeldetails')).toContainText('Readable News');
-  await expect(page.getByLabel('Artikeldetails')).not.toContainText(sourceId);
-});
-
-test('unknown and unavailable source catalogues do not expose IDs', async ({ page }) => {
-  await page.route('**/api/v1/sources', route => route.fulfill({ status: 503, json: {} }));
-  await page.goto('/');
-  const item = page.getByRole('button', { name: /Mobile article/ });
-  await expect(item).toContainText('Unbekannte Quelle');
-  await expect(item).not.toContainText(sourceId);
-  await item.click();
-  await expect(page.getByLabel('Artikeldetails')).toContainText('Unbekannte Quelle');
-});
-
 test('mobile settings collapse long lists and preserve keyboard access', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Katalog' }).click();

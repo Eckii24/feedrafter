@@ -2,6 +2,8 @@ export interface Article {
   id: string; sourceId: string | null; title: string | null; url: string | null;
   author: string | null; publishedAt: string | null; importedAt: string;
   kind: 'article' | 'video'; isRead: boolean; mailState: 'not_selected' | 'selected' | 'sent'; scoreValue: number | null;
+  /** Present on list items only. */
+  category?: { id: string; label: string } | null;
 }
 export type SummaryRequestState = { taskId: string; state: string; errorCode: string | null; updatedAt: string } | null;
 export type SavedSummary = ({ status: 'missing' } | { status: 'current' | 'limited' | 'outdated'; text: string; contentRevision: number; limitation: string | null; completedAt: string; model?: string | null }) & { request?: SummaryRequestState };
@@ -9,16 +11,37 @@ export interface ScoreAdmission { taskId: string; scoreTargetId: string; generat
 export interface ScoreTask { id: string; articleId: string; action: 'scores'; scoreTargetId: string | null; generation: number; state: string; errorCode: string | null; endedAt: string | null }
 export interface Page { items: Article[]; nextCursor: string | null }
 export interface Run { id: string; status: string; phase: string; fetchedCount: number; confirmedCount: number; pendingCount: number; errorCode: string | null }
+export interface ActivityItem {
+  taskId: string; articleId: string; articleTitle: string | null;
+  action: 'prepare' | 'category' | 'tags' | 'scores' | 'summary'; scoreName: string | null;
+  state: string; errorCode: string | null; startedAt: string | null; updatedAt: string;
+}
+export interface Activity {
+  worker: { state: 'online' | 'offline' | 'unknown'; lastSeenAt: string | null; processing: 'enabled' | 'disabled' | 'refused' | null };
+  import: Run | null;
+  counts: { running: number; queued: number; waiting: number; paused: number; failedRecent: number };
+  items: ActivityItem[];
+}
 export class HttpError extends Error {
   constructor(message: string, readonly status: number, readonly body: unknown = null) { super(message); }
 }
+const timeoutMs = 15000;
+/** Aborting `signal` cancels only this request; callers must ignore AbortError for superseded requests. */
 export async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, { ...init, cache: 'no-store', signal: AbortSignal.timeout(15000) });
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const response = await fetch(url, { ...init, cache: 'no-store', signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { error?: { message?: string } } | null;
     throw new HttpError(body?.error?.message || `Anfrage fehlgeschlagen (${response.status})`, response.status, body);
   }
   return response.json() as Promise<T>;
+}
+/** JSON mutation init; the server requires a JSON content type on every mutation. */
+export function mutation(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body: unknown = {}, signal?: AbortSignal): RequestInit {
+  return { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal };
+}
+export function isAbort(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError';
 }
 export function safeLink(value: string | null): string | null {
   if (!value) return null;

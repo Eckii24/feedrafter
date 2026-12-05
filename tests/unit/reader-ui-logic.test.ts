@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { activitySummary } from '../../src/web/activity.js';
+import { relativeTime } from '../../src/web/format.js';
+
+const idle = { worker: { state: 'online' as const }, counts: { running: 0, queued: 0, waiting: 0, paused: 0 } };
+
+describe('activitySummary', () => {
+  it('lets browser offline and worker state win over counts', () => {
+    expect(activitySummary({ ...idle, counts: { ...idle.counts, running: 2 } }, false, false, 'open')).toEqual({ tone: 'error', label: 'Offline' });
+    expect(activitySummary({ ...idle, worker: { state: 'offline' } }, false, true, 'open')).toEqual({ tone: 'error', label: 'Worker offline' });
+    expect(activitySummary({ ...idle, worker: { state: 'unknown' } }, false, true, 'open').tone).toBe('warn');
+  });
+  it('counts running and waiting work, and flags paused work as needing attention', () => {
+    expect(activitySummary({ ...idle, counts: { running: 2, queued: 10, waiting: 2, paused: 0 } }, false, true, 'open')).toEqual({ tone: 'ok', label: '2 aktiv · 12 wartend' });
+    expect(activitySummary({ ...idle, counts: { running: 0, queued: 0, waiting: 0, paused: 1 } }, false, true, 'open')).toEqual({ tone: 'warn', label: '1 pausiert' });
+  });
+  it('reads Leerlauf when nothing is active and marks missing live updates', () => {
+    expect(activitySummary(idle, false, true, 'open')).toEqual({ tone: 'idle', label: 'Leerlauf' });
+    expect(activitySummary(idle, false, true, 'closed').label).toBe('Leerlauf · ohne Live-Updates');
+    expect(activitySummary(null, true, true, 'open').label).toBe('Status nicht verfügbar');
+  });
+});
+
+describe('relativeTime', () => {
+  const now = Date.parse('2026-12-05T10:05:00Z');
+  it('is empty for missing or invalid timestamps and "gerade eben" within 45 seconds', () => {
+    expect(relativeTime(null, now)).toBe('');
+    expect(relativeTime('not a date', now)).toBe('');
+    expect(relativeTime('2026-12-05T10:04:30Z', now)).toBe('gerade eben');
+  });
+  it('picks the largest fitting unit', () => {
+    expect(relativeTime('2026-12-05T10:00:00Z', now)).toBe('vor 5 Minuten');
+    expect(relativeTime('2026-12-05T08:05:00Z', now)).toBe('vor 2 Stunden');
+  });
+});

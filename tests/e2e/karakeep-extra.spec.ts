@@ -29,7 +29,7 @@ test('failed start can be checked again; polling continues away from the article
   await expect(page.getByText(/Could not confirm Karakeep request/)).toBeVisible();
   await page.getByRole('button', { name: 'In Karakeep speichern' }).click();
   await expect(page.getByText('Saving to Karakeep…')).toBeVisible();
-  await page.getByRole('button', { name: 'Zur Liste' }).click();
+  await page.getByRole('button', { name: 'Article', exact: false }).click();
   const response = page.waitForResponse(r => r.url().endsWith(`/processing-tasks/${taskId}`));
   release(); await response;
   await page.getByRole('button', { name: 'Article', exact: false }).click(); await page.getByText('Weitere Aktionen', { exact: true }).click();

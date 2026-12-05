@@ -1,0 +1,215 @@
+import { expect, test, type Page } from '@playwright/test';
+import { article, mockReader, uuid, type ReaderMock } from '../helpers/reader-mock';
+
+const articles = () => [
+  article(1, { title: 'Erster Artikel', mailState: 'not_selected' }),
+  article(2, { title: 'Zweiter Artikel', mailState: 'selected', author: 'Autorin' }),
+  article(3, { title: 'Video-Beitrag', kind: 'video', category: null }),
+  article(4, { title: 'Schon gelesen', isRead: true }),
+];
+const row = (page: Page, n: number) => page.locator(`li[data-article-id="${uuid(n)}"]`);
+const rowButton = (page: Page, title: RegExp) => page.getByRole('button', { name: title });
+const count = (state: ReaderMock, call: string) => state.calls.filter(item => item === call).length;
+
+test.describe('reader screening core paths', () => {
+  test('list rows show title, source, category and every score', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    await page.goto('/');
+    const first = rowButton(page, /Erster Artikel/);
+    await expect(first).toHaveAttribute('aria-expanded', 'false');
+    await expect(first).toContainText('Quelle Eins');
+    await expect(first).toContainText('Technik');
+    await expect(first).toContainText('Facts: 1');
+    await expect(first).toContainText('Signal: 55');
+    await expect(first).not.toContainText('veraltet');
+    await expect(rowButton(page, /Zweiter Artikel/)).toContainText('Signal: 55 (veraltet)');
+    await expect(first).toContainText('Persönliche Relevanz: fehlgeschlagen');
+    await expect(rowButton(page, /Schon gelesen/)).toBeHidden();
+    await expect(rowButton(page, /Video-Beitrag/)).toContainText('Video');
+  });
+
+  test('read and mail toggles work in the list without opening the article', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    const item = row(page, 1);
+    await item.getByRole('button', { name: 'Als gelesen', exact: true }).click();
+    await expect(item.getByRole('button', { name: '✓ Gelesen' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(rowButton(page, /Erster Artikel/)).toHaveCSS('font-weight', '400');
+    await item.getByRole('button', { name: 'Für Mail', exact: true }).click();
+    await expect(item.getByRole('button', { name: '✉ Für Mail' })).toHaveAttribute('aria-pressed', 'true');
+    expect(state.calls).toContain(`PATCH /api/v1/articles/${uuid(1)}`);
+    expect(state.calls).toContain(`PUT /api/v1/articles/${uuid(1)}/mail-selection`);
+  });
+
+  test('mark the visible page as read with one bulk request', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Seite als gelesen markieren (3)' }).click();
+    await expect(page.getByRole('status').filter({ hasText: '3 Artikel als gelesen markiert.' })).toBeVisible();
+    expect(state.calls.filter(call => call === 'POST /api/v1/articles/read-state')).toHaveLength(1);
+    await expect(row(page, 1).getByRole('button', { name: '✓ Gelesen' })).toBeVisible();
+  });
+
+  test('expanding is inline and only one article is open at a time', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    await rowButton(page, /Erster Artikel/).click();
+    await expect(rowButton(page, /Erster Artikel/)).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('region', { name: 'Bewertungen' })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Kategorie' })).toHaveValue(uuid(301));
+    // Raw text is not requested until the reader opens it.
+    expect(state.calls.some(call => call.endsWith('/content'))).toBe(false);
+    await page.getByRole('button', { name: 'Rohtext anzeigen' }).click();
+    await expect(page.getByText('Rohtext Zeile eins')).toBeVisible();
+    await rowButton(page, /Zweiter Artikel/).click();
+    await expect(rowButton(page, /Erster Artikel/)).toHaveAttribute('aria-expanded', 'false');
+    await expect(rowButton(page, /Zweiter Artikel/)).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('[aria-expanded="true"]')).toHaveCount(1);
+  });
+
+  test('tags: remove with ×, add an existing tag, create a new one', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    state.attached[uuid(1)] = [uuid(201)];
+    await page.goto('/');
+    await rowButton(page, /Erster Artikel/).click();
+    const tags = page.getByRole('region', { name: 'Kategorie und Schlagwörter' });
+    await expect(tags.getByRole('listitem').filter({ hasText: 'Kubernetes' })).toBeVisible();
+    await tags.getByRole('button', { name: 'Schlagwort Kubernetes entfernen' }).click();
+    await expect(tags.getByRole('listitem').filter({ hasText: 'Kubernetes' })).toHaveCount(0);
+    expect(state.calls).toContain(`DELETE /api/v1/articles/${uuid(1)}/tags/${uuid(201)}`);
+
+    await tags.getByRole('textbox', { name: 'Schlagwort hinzufügen' }).fill('Sicher');
+    await tags.getByRole('button', { name: 'Sicherheit', exact: true }).click();
+    await expect(tags.getByRole('listitem').filter({ hasText: 'Sicherheit' })).toBeVisible();
+    expect(state.calls).toContain(`PUT /api/v1/articles/${uuid(1)}/tags/${uuid(202)}`);
+
+    await tags.getByRole('textbox', { name: 'Schlagwort hinzufügen' }).fill('Neues Thema');
+    await tags.getByRole('button', { name: 'Hinzufügen' }).click();
+    await expect(tags.getByRole('listitem').filter({ hasText: 'Neues Thema' })).toBeVisible();
+    expect(state.calls).toContain('POST /api/v1/tags');
+  });
+
+  test('category change is saved and shown in the row', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    await rowButton(page, /Erster Artikel/).click();
+    await page.getByRole('combobox', { name: 'Kategorie' }).selectOption(uuid(302));
+    await expect(page.getByRole('status').filter({ hasText: 'Kategorie gespeichert.' })).toBeVisible();
+    await expect(rowButton(page, /Erster Artikel/)).toContainText('Politik');
+    expect(state.calls).toContain(`PATCH /api/v1/articles/${uuid(1)}/category`);
+  });
+
+  test('activity indicator, panel and worker-offline state', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    state.activity.items = [{ taskId: uuid(701), articleId: uuid(1), articleTitle: 'Erster Artikel', action: 'scores', scoreName: 'Facts', state: 'running', errorCode: null, startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }];
+    await page.goto('/');
+    const indicator = page.getByRole('button', { name: /Aktivität: 2 aktiv · 12 wartend/ });
+    await expect(indicator).toBeVisible();
+    await indicator.click();
+    const panel = page.getByRole('dialog', { name: 'Aktivität' });
+    await expect(panel).toContainText('Erster Artikel');
+    await expect(panel).toContainText('Bewertung: Facts · läuft');
+    await panel.getByRole('button', { name: 'Schließen' }).click();
+    await expect(panel).toBeHidden();
+
+    state.activity.worker = { state: 'offline', lastSeenAt: '2026-12-05T09:00:00Z', processing: null };
+    await page.evaluate(() => window.__feed.emit({ type: 'activity.changed', articleIds: [] }));
+    await expect(page.getByRole('button', { name: /Worker offline/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Worker offline/ }).locator('span[aria-hidden="true"]')).toHaveClass(/bg-red-500/);
+  });
+
+  test('a summary produced by the worker appears without reloading the page', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    await rowButton(page, /Erster Artikel/).click();
+    await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toContainText('Noch keine Zusammenfassung');
+    state.summaries[uuid(1)] = { status: 'current', text: 'Kurzfassung vom Worker', contentRevision: 1, limitation: null, completedAt: '2026-12-05T10:00:00Z' };
+    await page.evaluate((id) => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), uuid(1));
+    await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toContainText('Kurzfassung vom Worker');
+  });
+
+  test('a summary request for another article does not refresh the open one', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    await rowButton(page, /Erster Artikel/).click();
+    await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toBeVisible();
+    const summaryCalls = () => count(state, `GET /api/v1/articles/${uuid(1)}/summary`);
+    const before = summaryCalls();
+    await page.evaluate((id) => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), uuid(2));
+    await page.waitForTimeout(1500);
+    expect(summaryCalls()).toBe(before);
+  });
+
+  test('event storm: many messages cause a bounded number of requests', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    await rowButton(page, /Erster Artikel/).click();
+    await expect(page.getByRole('region', { name: 'Bewertungen' })).toBeVisible();
+    state.calls.length = 0;
+    // 300 task changes in one tick, spread over all visible articles and the open one.
+    await page.evaluate((ids) => {
+      for (let i = 0; i < 300; i++) window.__feed.emit({ type: 'activity.changed', articleIds: [ids[i % ids.length]] });
+      window.__feed.emit({ type: 'activity.changed', articleIds: [] });
+    }, [uuid(1), uuid(2), uuid(3)]);
+    await page.waitForTimeout(2500);
+    // Throttled to about one flush per second: list, scores, activity and the open article once each.
+    expect(state.calls.length).toBeGreaterThan(0);
+    expect(state.calls.length).toBeLessThanOrEqual(12);
+    expect(count(state, 'GET /api/v1/articles')).toBeLessThanOrEqual(3);
+    expect(count(state, 'GET /api/v1/article-scores')).toBeLessThanOrEqual(3);
+    expect(count(state, `GET /api/v1/articles/${uuid(1)}/scores`)).toBeLessThanOrEqual(3);
+  });
+
+  test('reconnect reloads once in place and keeps the open article', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    await rowButton(page, /Zweiter Artikel/).click();
+    await expect(page.getByRole('region', { name: 'Bewertungen' })).toBeVisible();
+    state.calls.length = 0;
+    await page.evaluate(() => window.__feed.reopen());
+    await expect(rowButton(page, /Zweiter Artikel/)).toHaveAttribute('aria-expanded', 'true');
+    await page.waitForTimeout(300);
+    expect(count(state, 'GET /api/v1/articles')).toBe(1);
+  });
+
+  for (const width of [320, 390]) {
+    test(`${width}px: no horizontal overflow, touch targets at least 44px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await mockReader(page, [...articles(), article(5, { title: 'Ein sehr langer Titel ohne Leerzeichen und mit vielen Wörtern, damit der Umbruch geprüft wird', url: null, category: { id: uuid(301), label: 'Eine besonders lange Kategorie-Bezeichnung' } })]);
+      await page.goto('/');
+      await rowButton(page, /Erster Artikel/).click();
+      await expect(page.getByRole('region', { name: 'Bewertungen' })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      for (const name of [/^Als gelesen$/, /^Für Mail$/]) {
+        const box = await row(page, 1).getByRole('button', { name }).boundingBox();
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      }
+      await page.getByRole('button', { name: 'Zusammenfassung anfordern' }).click();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    });
+  }
+
+  test('screenshots of the list and an expanded article', async ({ page }) => {
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await mockReader(page, articles());
+      await page.goto('/');
+      await expect(rowButton(page, /Erster Artikel/)).toBeVisible();
+      await page.screenshot({ path: `test-results/c1/list-${width}.png`, fullPage: true });
+      await rowButton(page, /Erster Artikel/).click();
+      await expect(page.getByRole('region', { name: 'Bewertungen' })).toBeVisible();
+      await page.screenshot({ path: `test-results/c1/expanded-${width}.png`, fullPage: true });
+    }
+  });
+});
