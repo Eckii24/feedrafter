@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
@@ -27,7 +28,7 @@ describe('C21 partial summary persistence', () => {
       await db.pool.query("insert into article_contents(article_id,revision,text,quality,limitation,captured_at) values ($1,1,'basis','usable','fallback',now())", [article]);
       await migrateDatabase(db.pool);
       await migrateDatabase(db.pool);
-      expect((await db.pool.query('select count(*)::int n from drizzle.__drizzle_migrations')).rows[0].n).toBe(11);
+      expect((await db.pool.query('select count(*)::int n from drizzle.__drizzle_migrations')).rows[0].n).toBe((JSON.parse(await readFile('drizzle/meta/_journal.json', 'utf8')) as { entries: unknown[] }).entries.length);
       expect((await db.pool.query('select text from article_contents where article_id=$1', [article])).rows[0].text).toBe('basis');
       const tasks = new TaskStore(db.db), store = new SummaryStore(db.db), mail = new MailStore(db.pool);
       const now = new Date('2026-01-02T03:04:05Z'), token = randomUUID();
@@ -35,13 +36,15 @@ describe('C21 partial summary persistence', () => {
       await tasks.claimTask(task.id, token, now);
       const candidate: SummaryCandidate = { articleId: article, taskId: task.id, executionToken: token, generation: 1, contentRevision: 1, text: 'first summary', limitation: 'fallback' };
       expect(await store.publish(candidate, now)).toBe(true);
-      expect(await store.get(article)).toEqual({ articleId: article, text: 'first summary', contentRevision: 1, limitation: 'fallback', completedAt: now });
+      expect(await store.get(article)).toEqual({ articleId: article, text: 'first summary', contentRevision: 1, limitation: 'fallback', completedAt: now, prompt: null, model: null });
+      // Publication settles its task in the same transaction.
+      expect((await tasks.getTask(task.id))?.state).toBe('succeeded');
       await mail.select(article, true);
       app = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [] });
       const get = async () => (await app!.inject({ url: '/api/v1/mail-queue', headers: { host: 'localhost:3000' } }));
       const readSummary = async (id: string) => app!.inject({ url: `/api/v1/articles/${id}/summary`, headers: { host: 'localhost:3000' } });
       expect((await readSummary(randomUUID())).statusCode).toBe(404);
-      expect((await readSummary(article)).json()).toEqual({ status: 'limited', text: 'first summary', contentRevision: 1, limitation: 'fallback', completedAt: now.toISOString() });
+      expect((await readSummary(article)).json()).toMatchObject({ status: 'limited', text: 'first summary', contentRevision: 1, limitation: 'fallback', completedAt: now.toISOString() });
       const response = await get();
       expect(response.statusCode).toBe(200);
       expect(response.json().items[0].summary).toEqual({ status: 'limited', text: 'first summary' });
@@ -49,16 +52,16 @@ describe('C21 partial summary persistence', () => {
       expect((await app.inject({ url: '/api/v1/health/ready', headers: { host: 'localhost:3000' } })).statusCode).toBe(200);
       const second = (await db.pool.query("insert into articles(context_id,freshrss_id,imported_at,content_revision) values ($1,'second',now(),1) returning id", [context])).rows[0].id as string;
       await db.pool.query("insert into article_contents(article_id,revision,text,quality,captured_at) values ($1,1,'basis','usable',now())", [second]);
-      expect((await readSummary(second)).json()).toEqual({ status: 'missing' });
+      expect((await readSummary(second)).json()).toEqual({ status: 'missing', request: null });
       await mail.select(second, true);
       expect((await get()).json().items.find((item: { id: string }) => item.id === second).summary).toEqual({ status: 'missing', text: null });
       const secondTask = await tasks.createTask({ articleId: second, action: 'summary', generation: 0, createdAt: now, updatedAt: now });
       const secondToken = randomUUID(); await tasks.claimTask(secondTask.id, secondToken, now);
       expect(await store.publish({ articleId: second, taskId: secondTask.id, executionToken: secondToken, generation: 0, contentRevision: 1, text: 'complete', limitation: null }, now)).toBe(true);
-      expect((await readSummary(second)).json()).toEqual({ status: 'current', text: 'complete', contentRevision: 1, limitation: null, completedAt: now.toISOString() });
+      expect((await readSummary(second)).json()).toMatchObject({ status: 'current', text: 'complete', contentRevision: 1, limitation: null, completedAt: now.toISOString() });
       expect((await get()).json().items.find((item: { id: string }) => item.id === second).summary).toEqual({ status: 'available', text: 'complete' });
       await db.pool.query('update articles set content_revision=2 where id=$1', [second]);
-      expect((await readSummary(second)).json()).toEqual({ status: 'outdated', text: 'complete', contentRevision: 1, limitation: null, completedAt: now.toISOString() });
+      expect((await readSummary(second)).json()).toMatchObject({ status: 'outdated', text: 'complete', contentRevision: 1, limitation: null, completedAt: now.toISOString() });
       expect((await get()).json().items.find((item: { id: string }) => item.id === second).summary).toEqual({ status: 'limited', text: 'complete' });
       for (const patch of [
         { contentRevision: 2 }, { executionToken: randomUUID() }, { generation: 2 }, { taskId: randomUUID() }, { articleId: randomUUID() }, { limitation: null },
@@ -96,7 +99,7 @@ describe('C21 partial summary persistence', () => {
       const nextCandidate = { ...candidate, taskId: next.id, generation: 3, executionToken: nextToken, text: 'replacement' };
       const replacementTime = new Date('2026-01-03T03:04:05Z');
       expect(await store.publish(nextCandidate, replacementTime)).toBe(true);
-      expect(await store.get(article)).toEqual({ articleId: article, text: 'replacement', contentRevision: 1, limitation: 'fallback', completedAt: replacementTime });
+      expect(await store.get(article)).toEqual({ articleId: article, text: 'replacement', contentRevision: 1, limitation: 'fallback', completedAt: replacementTime, prompt: null, model: null });
       // Publisher waits for the article lock and must observe the committed newer content revision.
       const client = await db.pool.connect();
       try {

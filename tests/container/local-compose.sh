@@ -80,7 +80,7 @@ curl -fsS "http://127.0.0.1:$port/api/v1/health/ready" >/dev/null
 "${compose[@]}" stop app
 "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U feedrafter -d feedrafter -c "update model_roles set provider='openai-codex', model='gpt-6-luna' where role in ('tags','context_reduction')" >/dev/null
 export LOCAL_PROCESSING_ENABLED=true LOCAL_EXCLUSIVE_DB_ACK=true LOCAL_UNVERIFIED_SIZING_ACK=true LOCAL_CODEX_COST_ACK=true
-export LOCAL_CLASSIFIER_DAILY=1 LOCAL_CLASSIFIER_CONCURRENCY=1 LOCAL_AUTOMATIC_DAILY=1 LOCAL_AUTOMATIC_CONCURRENCY=1
+export LOCAL_CLASSIFIER_CONCURRENCY=1 LOCAL_AUTOMATIC_DAILY=1 LOCAL_AUTOMATIC_CONCURRENCY=1
 "${compose[@]}" up -d --force-recreate --wait app
 curl -fsS "http://127.0.0.1:$port/api/v1/health/ready" >/dev/null
 echo 'Local Compose migration, persistence and synthetic opt-in startup passed.'

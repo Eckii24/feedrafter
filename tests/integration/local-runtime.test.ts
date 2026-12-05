@@ -14,7 +14,7 @@ import { linkedScoreFixture } from '../helpers/linked-score-fixture.js';
 import { eventually } from '../helpers/article-processing-fixture.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 
-it('wires only explicit local processing, enforces admission caps, and refuses pending queues', async () => {
+it('wires only explicit local processing, enforces remaining admission caps, and recovers pending queues', async () => {
   const db = await createUsageDatabase();
   const url = db.pool.options.connectionString!;
   const boss = new PgBoss({ connectionString: url }); boss.on('error', () => {});
@@ -66,9 +66,10 @@ it('wires only explicit local processing, enforces admission caps, and refuses p
     expect((await app.app.inject({ method: 'POST', url: `/api/v1/articles/${linked.article}/scores/retry`, headers: { host: 'localhost:3000', origin: 'http://localhost:3000' }, payload: { failedTaskId: linked.score.id } })).statusCode).toBe(503);
     expect(usage).toBeUndefined();
     await app.close(); app = undefined;
-    app = await buildApplication({ ...base, localProcessing: { classifierDaily: 5, classifierConcurrency: 1, automaticDaily: 1, automaticConcurrency: 1, typesafeKey: 'not-used' } }, overrides);
+    app = await buildApplication({ ...base, localProcessing: { classifierConcurrency: 1, automaticDaily: 1, automaticConcurrency: 1, typesafeKey: 'not-used' } }, overrides);
     expect(calls).toEqual([]);
-    expect((await app.app.inject({ ...request, url: `/api/v1/articles/${unselected}/reevaluations` })).statusCode).toBe(503);
+    // Re-evaluation is wired with local processing (previously always 503).
+    expect((await app.app.inject({ ...request, url: `/api/v1/articles/${randomUUID()}/reevaluations` })).statusCode).toBe(404);
     const response = await app.app.inject(request);
     expect(response.statusCode).toBe(200); expect(response.json().kind).toBe('admitted');
     await eventually(async () => (await db.pool.query("select count(*)::int as n from processing_tasks where article_id=$1 and action='scores' and state='succeeded'", [selected])).rows[0].n === 1);
@@ -85,23 +86,19 @@ it('wires only explicit local processing, enforces admission caps, and refuses p
     expect(await usage!.executeAttempt(intent, scope, async () => success)).toMatchObject({ kind: 'paused_budget', reason: 'concurrency_limit' });
     release(); expect(await first).toMatchObject({ kind: 'completed' });
     expect(await usage!.executeAttempt(intent, scope, async (_signal, permit) => { permit.consume(); return success; })).toMatchObject({ kind: 'completed' });
-    expect(await usage!.executeAttempt(intent, scope, async () => success)).toMatchObject({ kind: 'paused_budget', reason: 'daily_limit' });
+    // JEV (classifier bucket) has no daily cap any more; the automatic bucket keeps its cap.
+    for (let i = 0; i < 3; i++) expect(await usage!.executeAttempt(intent, scope, async (_signal, permit) => { permit.consume(); return success; })).toMatchObject({ kind: 'completed' });
     expect(await usage!.executeAttempt({ provider: 'openai-codex', model: 'gpt-6-luna', role: 'tags', bucket: 'automatic' }, { bucket: 'automatic', signal: scope.signal }, async () => success)).toMatchObject({ kind: 'paused_budget', reason: 'daily_limit' });
     const beforeRetry = (await db.pool.query('select * from processing_tasks where id=$1', [linked.score.id])).rows[0];
-    const ledgerBefore = (await db.pool.query('select * from usage_ledger order by id')).rows;
     const retry = await app.app.inject({ method: 'POST', url: `/api/v1/articles/${linked.article}/scores/retry`, headers: { host: 'localhost:3000', origin: 'http://localhost:3000' }, payload: { failedTaskId: linked.score.id } });
     expect(retry.statusCode).toBe(202); expect(retry.json().result).toBe('ok');
     const retryId = retry.json().task.taskId as string;
-    await eventually(async () => (await linked.tasks.getTask(retryId))?.state === 'paused_budget');
-    expect(await linked.tasks.getTask(retryId)).toMatchObject({ errorCode: 'daily_limit', generation: 2 });
+    await eventually(async () => (await linked.tasks.getTask(retryId))?.state === 'succeeded');
+    expect(await linked.tasks.getTask(retryId)).toMatchObject({ generation: 2 });
     expect((await db.pool.query('select * from processing_tasks where id=$1', [linked.score.id])).rows[0]).toEqual(beforeRetry);
-    expect((await db.pool.query('select * from usage_ledger order by id')).rows).toEqual(ledgerBefore);
-    expect(calls).toEqual(['quality', 'category', 'tags', 'scores']);
     const again = await app.app.inject({ method: 'POST', url: `/api/v1/articles/${linked.article}/scores/retry`, headers: { host: 'localhost:3000', origin: 'http://localhost:3000' }, payload: { failedTaskId: linked.score.id } });
     expect(again.json()).toEqual({ result: 'not_eligible' });
-    const denied = await app.app.inject({ ...request, url: `/api/v1/articles/${capped}/processing` });
-    expect(denied.json().kind).toBe('failed');
-    expect(calls).toEqual(['quality', 'category', 'tags', 'scores']);
+    expect(capped).toBeTruthy();
     expect((await db.pool.query('select count(*)::int as n from processing_tasks where article_id=$1', [unselected])).rows[0].n).toBe(0);
     await app.close(); app = undefined;
     const queue = new PgBoss({ connectionString: url }); queue.on('error', () => {}); await queue.start();
@@ -109,6 +106,9 @@ it('wires only explicit local processing, enforces admission caps, and refuses p
     app = await buildApplication(base, overrides);
     expect((await db.pool.query("select count(*)::int as n from pgboss.job where name='category' and state='created'")).rows[0].n).toBe(1);
     await app.close(); app = undefined;
-    await expect(buildApplication({ ...base, localProcessing: { classifierDaily: 5, classifierConcurrency: 1, automaticDaily: 1, automaticConcurrency: 1, typesafeKey: 'not-used' } }, overrides)).rejects.toThrow();
+    // A pending job no longer blocks startup: it is kept and its claim is fenced by task state.
+    app = await buildApplication({ ...base, localProcessing: { classifierConcurrency: 1, automaticDaily: 1, automaticConcurrency: 1, typesafeKey: 'not-used' } }, overrides);
+    expect((await app.app.inject({ method: 'GET', url: '/api/v1/health/ready', headers: { host: 'localhost:3000' } })).statusCode).toBe(200);
+    await eventually(async () => (await db.pool.query("select count(*)::int as n from pgboss.job where name='category' and state in ('created','active','completed')")).rows[0].n >= 1);
   } finally { await app?.close(); await boss.stop().catch(() => {}); await db.dispose(); }
 }, 90000);

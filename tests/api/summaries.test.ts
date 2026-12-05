@@ -10,7 +10,8 @@ const saved = { articleId: id, text: 'Saved', contentRevision: 1, limitation: nu
 describe('read-only summary API', () => {
   it('distinguishes absent articles, missing, current, limited and outdated summaries', async () => {
     let rows: { revision: number; summary: typeof saved | null }[] = [];
-    const db = { select: () => ({ from: () => ({ leftJoin: () => ({ where: async () => rows }) }) }) };
+    // Second select reads the latest summary request (none here).
+    const db = { select: () => ({ from: () => ({ leftJoin: () => ({ where: async () => rows }), where: () => ({ orderBy: () => ({ limit: async () => [] }) }) }) }) };
     const app = await buildHttpApp({ db, pool: {}, origin: 'http://localhost:3000', trustedProxies: [] } as unknown as HttpDependencies);
     try {
       const headers = { host: 'localhost:3000' };
@@ -19,10 +20,10 @@ describe('read-only summary API', () => {
       const get = () => app.inject({ url: `/api/v1/articles/${id}/summary`, headers });
       expect((await get()).statusCode).toBe(404);
       for (const [row, expected] of [
-        [{ revision: 1, summary: null }, { status: 'missing' }],
-        [{ revision: 1, summary: saved }, { status: 'current', text: 'Saved', contentRevision: 1, limitation: null, completedAt: saved.completedAt.toISOString() }],
-        [{ revision: 1, summary: { ...saved, limitation: 'fallback' } }, { status: 'limited', text: 'Saved', contentRevision: 1, limitation: 'fallback', completedAt: saved.completedAt.toISOString() }],
-        [{ revision: 2, summary: { ...saved, limitation: 'fallback' } }, { status: 'outdated', text: 'Saved', contentRevision: 1, limitation: 'fallback', completedAt: saved.completedAt.toISOString() }],
+        [{ revision: 1, summary: null }, { status: 'missing', request: null }],
+        [{ revision: 1, summary: saved }, { status: 'current', text: 'Saved', contentRevision: 1, limitation: null, completedAt: saved.completedAt.toISOString(), request: null }],
+        [{ revision: 1, summary: { ...saved, limitation: 'fallback' } }, { status: 'limited', text: 'Saved', contentRevision: 1, limitation: 'fallback', completedAt: saved.completedAt.toISOString(), request: null }],
+        [{ revision: 2, summary: { ...saved, limitation: 'fallback' } }, { status: 'outdated', text: 'Saved', contentRevision: 1, limitation: 'fallback', completedAt: saved.completedAt.toISOString(), request: null }],
       ] as const) {
         rows = [row];
         const response = await get();
@@ -34,7 +35,8 @@ describe('read-only summary API', () => {
       expect(validate({ status: 'current' })).toBe(false);
       expect(validate({ status: 'current', text: 'Saved', contentRevision: 1, limitation: 'fallback', completedAt: saved.completedAt.toISOString() })).toBe(false);
       expect((await app.inject({ url: '/api/v1/articles/not-a-uuid/summary', headers })).statusCode).toBe(400);
-      expect((await app.inject({ method: 'POST', url: `/api/v1/articles/${id}/summary`, headers, payload: {} })).statusCode).toBe(404);
+      // Generation exists only as an explicit request and needs local processing.
+      expect((await app.inject({ method: 'POST', url: `/api/v1/articles/${id}/summary`, headers, payload: {} })).statusCode).toBe(503);
     } finally { await app.close(); }
   });
 });

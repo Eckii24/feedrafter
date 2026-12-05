@@ -1,0 +1,137 @@
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { Database } from './client.js';
+import { appSettings, articleContents, articles, processingTasks } from './schema/index.js';
+import { SummaryStore } from './summary-store.js';
+import { summarizeArticle } from '../../application/summarize-article.js';
+import { UsageAbortError, UsageAttemptError } from '../../application/usage.js';
+import type { RequestModel } from '../../application/score-context-request.js';
+import type { AiPort } from '../../ports/ai.js';
+import { isProcessableContentQuality } from '../../domain/content-quality.js';
+import { defaultSummaryPrompt, validateSummaryPrompt } from '../../../shared/summaries.js';
+
+const unfinished = ['queued', 'running'];
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Error codes after which the request may already have reached the provider. */
+export const uncertainSummaryCodes = ['dispatch_uncertain', 'interrupted'];
+
+export type SummaryRequestResult =
+  | { kind: 'started' | 'already_running'; taskId: string }
+  | { kind: 'not_found' }
+  | { kind: 'content_missing' }
+  | { kind: 'confirmation_required'; taskId: string };
+
+/** Base prompt in settings: editable, durable, never applied without an explicit request. */
+export class SummarySettings {
+  constructor(private readonly db: Database) {}
+  async get(): Promise<{ prompt: string; defaultPrompt: string }> {
+    await this.db.insert(appSettings).values({ id: 1 }).onConflictDoNothing();
+    const [row] = await this.db.select({ prompt: appSettings.summaryPrompt }).from(appSettings).where(eq(appSettings.id, 1));
+    return { prompt: row?.prompt ?? defaultSummaryPrompt, defaultPrompt: defaultSummaryPrompt };
+  }
+  async set(prompt: string): Promise<{ prompt: string; defaultPrompt: string }> {
+    const value = validateSummaryPrompt(prompt);
+    await this.db.insert(appSettings).values({ id: 1, summaryPrompt: value }).onConflictDoUpdate({ target: appSettings.id, set: { summaryPrompt: value } });
+    return this.get();
+  }
+}
+
+/**
+ * Explicit, user-initiated summaries (AC8). One request per article at a time.
+ * A request whose previous attempt may have reached the provider needs `confirmRetry`,
+ * because repeating it can cost again. Nothing here runs on import.
+ */
+export class SummaryJobs {
+  private readonly running = new Set<Promise<unknown>>();
+  private readonly controller = new AbortController();
+  constructor(private readonly db: Database, private readonly ai: Pick<AiPort, 'generate'>, private readonly generator: () => RequestModel) {}
+
+  async request(articleId: string, options: { confirmRetry?: boolean } = {}, now = new Date()): Promise<SummaryRequestResult> {
+    if (!uuid.test(articleId)) return { kind: 'not_found' };
+    const admitted = await this.db.transaction(async tx => {
+      const [article] = await tx.select({ id: articles.id, revision: articles.contentRevision }).from(articles).where(eq(articles.id, articleId)).for('update');
+      if (!article) return { kind: 'not_found' as const };
+      const [content] = await tx.select({ revision: articleContents.revision, quality: articleContents.quality }).from(articleContents).where(eq(articleContents.articleId, article.id));
+      if (!content || content.revision !== article.revision || !isProcessableContentQuality(content.quality)) return { kind: 'content_missing' as const };
+      const history = await tx.select().from(processingTasks).where(and(eq(processingTasks.articleId, article.id), eq(processingTasks.action, 'summary'))).orderBy(desc(processingTasks.generation));
+      const active = history.find(task => unfinished.includes(task.state));
+      if (active) return { kind: 'already_running' as const, taskId: active.id };
+      const last = history[0];
+      if (last && last.state === 'failed' && uncertainSummaryCodes.includes(last.errorCode ?? '') && !options.confirmRetry) return { kind: 'confirmation_required' as const, taskId: last.id };
+      const generation = (last?.generation ?? 0) + 1;
+      const [task] = await tx.insert(processingTasks).values({ articleId: article.id, action: 'summary', generation, state: 'queued', createdAt: now, updatedAt: now,
+        ...(last && options.confirmRetry && uncertainSummaryCodes.includes(last.errorCode ?? '') ? { result: { confirmedRetryOf: last.id } } : {}) }).returning({ id: processingTasks.id });
+      return { kind: 'started' as const, taskId: task!.id };
+    });
+    if (admitted.kind === 'started') this.track(this.execute(admitted.taskId));
+    return admitted;
+  }
+
+  private track(promise: Promise<unknown>) {
+    const guarded = promise.catch(() => { console.error('Summary task failed unexpectedly; inspect persisted task state'); });
+    this.running.add(guarded);
+    void guarded.finally(() => this.running.delete(guarded));
+  }
+
+  /** Claim, generate once, publish with the task outcome. Exposed for tests. */
+  async execute(taskId: string): Promise<string> {
+    const token = randomUUID();
+    const at = () => new Date();
+    const [claimed] = await this.db.update(processingTasks).set({ state: 'running', executionToken: token, startedAt: at(), updatedAt: at(), attemptCount: sql`${processingTasks.attemptCount} + 1` })
+      .where(and(eq(processingTasks.id, taskId), eq(processingTasks.action, 'summary'), eq(processingTasks.state, 'queued'))).returning();
+    if (!claimed) return 'not_claimed';
+    const settle = async (state: 'failed' | 'needs_input' | 'paused_auth' | 'paused_budget' | 'superseded', errorCode: string) => {
+      // Pauses end an interactive request too (the error code says why): the person decides when to ask again.
+      const final = state === 'paused_auth' || state === 'paused_budget' ? 'failed' : state;
+      await this.db.update(processingTasks).set({ state: final, errorCode, updatedAt: at(), endedAt: at() })
+        .where(and(eq(processingTasks.id, taskId), eq(processingTasks.executionToken, token), eq(processingTasks.state, 'running')));
+      return errorCode;
+    };
+    const [article] = await this.db.select({ title: articles.title, revision: articles.contentRevision }).from(articles).where(eq(articles.id, claimed.articleId));
+    const [content] = await this.db.select().from(articleContents).where(eq(articleContents.articleId, claimed.articleId));
+    if (!article || !content || content.revision !== article.revision || !isProcessableContentQuality(content.quality)) return settle('needs_input', 'content_missing');
+    const { prompt } = await new SummarySettings(this.db).get();
+    let outcome: Awaited<ReturnType<typeof summarizeArticle>>;
+    try {
+      outcome = await summarizeArticle({ articleId: claimed.articleId, taskId, executionToken: token, generation: claimed.generation, contentRevision: content.revision,
+        title: article.title, content: content.text, quality: content.quality, limitation: content.limitation, prompt, generator: this.generator(), signal: this.controller.signal }, this.ai);
+    } catch (error) {
+      if (error instanceof UsageAbortError) return settle('failed', 'cancelled_before_dispatch');
+      if (error instanceof UsageAttemptError) {
+        if (error.kind === 'auth') return settle('paused_auth', 'auth_required');
+        if (error.kind === 'rate_limited') return settle('failed', 'provider_rate_limited');
+        if (error.kind === 'context_limit') return settle('needs_input', 'context_too_large');
+        if (error.kind === 'provider') return settle('failed', 'provider_failure');
+        if (error.kind === 'aborted') return settle('failed', 'cancelled_before_dispatch');
+        return settle('failed', 'dispatch_uncertain');
+      }
+      return settle('failed', 'summary_failure');
+    }
+    switch (outcome.kind) {
+      case 'completed': {
+        let published: boolean;
+        try { published = await new SummaryStore(this.db).publish(outcome.value, at()); }
+        catch { return 'publication_unknown'; }
+        return published ? 'succeeded' : settle('superseded', 'stale_basis');
+      }
+      case 'paused_budget': return settle('paused_budget', outcome.reason);
+      case 'paused_auth': return settle('paused_auth', 'auth_required');
+      case 'paused_configuration': return settle('needs_input', 'configuration_required');
+      case 'unsupported_context': return settle('needs_input', 'context_too_large');
+      case 'invalid_output': return settle('failed', 'invalid_summary_output');
+      default: return settle('failed', 'summary_failure');
+    }
+  }
+
+  async close() { this.controller.abort(); await Promise.all([...this.running]); }
+}
+
+/** Startup: a summary left running by a stopped process may have been sent; never repeat it silently. */
+export async function recoverInterruptedSummaries(db: Database): Promise<number> {
+  const at = new Date();
+  const queued = await db.update(processingTasks).set({ state: 'failed', errorCode: 'interrupted_before_dispatch', updatedAt: at, endedAt: at })
+    .where(and(eq(processingTasks.action, 'summary'), eq(processingTasks.state, 'queued'))).returning({ id: processingTasks.id });
+  const running = await db.update(processingTasks).set({ state: 'failed', errorCode: 'interrupted', updatedAt: at, endedAt: at })
+    .where(and(eq(processingTasks.action, 'summary'), inArray(processingTasks.state, ['running']))).returning({ id: processingTasks.id });
+  return queued.length + running.length;
+}

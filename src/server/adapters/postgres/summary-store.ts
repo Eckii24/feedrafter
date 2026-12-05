@@ -1,4 +1,5 @@
-import { and, eq, gt } from 'drizzle-orm';
+import { isProcessableContentQuality } from '../../domain/content-quality.js';
+import { and, desc, eq, gt } from 'drizzle-orm';
 import { validSummaryString, validSummaryText, type ArticleSummary } from '../../../shared/summaries.js';
 import type { SummaryCandidate } from '../../application/summarize-article.js';
 import type { Database } from './client.js';
@@ -18,10 +19,14 @@ export class SummaryStore {
       .from(articles).leftJoin(articleSummaries, eq(articles.id, articleSummaries.articleId))
       .where(eq(articles.id, articleId));
     if (!row) return null;
-    if (!row.summary) return { status: 'missing' as const };
-    const { text, contentRevision, limitation, completedAt } = row.summary;
+    const [latest] = await this.db.select({ id: processingTasks.id, state: processingTasks.state, errorCode: processingTasks.errorCode, updatedAt: processingTasks.updatedAt })
+      .from(processingTasks).where(and(eq(processingTasks.articleId, articleId), eq(processingTasks.action, 'summary'))).orderBy(desc(processingTasks.generation)).limit(1);
+    // The latest request's state; a running request never hides an older saved summary.
+    const request = latest ? { taskId: latest.id, state: latest.state, errorCode: latest.errorCode, updatedAt: latest.updatedAt.toISOString() } : null;
+    if (!row.summary) return { status: 'missing' as const, request };
+    const { text, contentRevision, limitation, completedAt, model } = row.summary;
     const status = contentRevision !== row.revision ? 'outdated' : limitation !== null ? 'limited' : 'current';
-    return { status, text, contentRevision, limitation, completedAt: completedAt.toISOString() };
+    return { status, text, contentRevision, limitation, completedAt: completedAt.toISOString(), model, request };
   }
 
   // Caller passes only completed candidates; failure never replaces a saved result.
@@ -42,9 +47,12 @@ export class SummaryStore {
       )).limit(1);
       if (newer) return false;
       const [content] = await tx.select({ revision: articleContents.revision, quality: articleContents.quality, limitation: articleContents.limitation }).from(articleContents).where(eq(articleContents.articleId, candidate.articleId));
-      if (!content || content.revision !== candidate.contentRevision || content.quality !== 'usable' || content.limitation !== candidate.limitation) return false;
-      const value = { text: candidate.text, contentRevision: candidate.contentRevision, limitation: candidate.limitation, completedAt: at };
+      if (!content || content.revision !== candidate.contentRevision || !isProcessableContentQuality(content.quality) || content.limitation !== candidate.limitation) return false;
+      const value = { text: candidate.text, contentRevision: candidate.contentRevision, limitation: candidate.limitation, completedAt: at,
+        prompt: typeof candidate.prompt === 'string' && candidate.prompt.length <= 8000 ? candidate.prompt : null, model: typeof candidate.model === 'string' && candidate.model.length <= 200 ? candidate.model : null };
       await tx.insert(articleSummaries).values({ articleId: candidate.articleId, ...value }).onConflictDoUpdate({ target: articleSummaries.articleId, set: value });
+      // The result and the task outcome commit together.
+      await tx.update(processingTasks).set({ state: 'succeeded', errorCode: null, updatedAt: at, endedAt: at }).where(eq(processingTasks.id, task.id));
       return true;
     });
   }

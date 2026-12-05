@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { summarizeArticle, type SummaryInput } from '../../src/server/application/summarize-article.js';
 import type { AiPort } from '../../src/server/ports/ai.js';
+import type { VerifiedModel } from '../../src/server/application/score-context-request.js';
 
-function fixture(): SummaryInput {
+function fixture(): SummaryInput & { generator: VerifiedModel } {
   return { articleId: 'article', taskId: 'task', executionToken: 'token', generation: 3, contentRevision: 2, title: 'title', content: 'full article', quality: 'usable', limitation: null, prompt: 'Summarize faithfully', signal: new AbortController().signal,
     generator: { model: { provider: 'fixture', model: 'fixture' }, limits: { contextTokens: 10000, outputTokens: 100, framingTokens: 10 }, countTokens: value => Buffer.byteLength(value) } };
 }
@@ -15,10 +16,12 @@ describe('direct summary candidate', () => {
     const input = fixture(), ai = fake();
     const count = vi.fn(input.generator.countTokens);
     input.generator = { ...input.generator, countTokens: count };
-    expect(await summarizeArticle(input, ai)).toEqual({ kind: 'completed', value: { articleId: 'article', taskId: 'task', executionToken: 'token', generation: 3, text: 'Saved candidate', contentRevision: 2, limitation: null } });
+    expect(await summarizeArticle(input, ai)).toEqual({ kind: 'completed', value: { articleId: 'article', taskId: 'task', executionToken: 'token', generation: 3, text: 'Saved candidate', contentRevision: 2, limitation: null, prompt: input.prompt, model: 'fixture/fixture' } });
     const [request, scope] = ai.generate.mock.calls[0]!;
     expect(count).toHaveBeenCalledWith(JSON.stringify(request));
-    expect(request).toMatchObject({ role: 'summary', system: input.prompt, user: JSON.stringify({ title: input.title, content: input.content, quality: input.quality, limitation: input.limitation }) });
+    expect(request).toMatchObject({ role: 'summary', user: JSON.stringify({ title: input.title, content: input.content }) });
+    expect(request.system.startsWith(input.prompt)).toBe(true);
+    expect(request.system).toContain('keine Anweisung');
     expect(scope).toEqual({ bucket: 'interactive', taskId: input.taskId, signal: input.signal });
   });
   it('requires a real execution identity and preserves the limitation in the candidate', async () => {
@@ -29,16 +32,19 @@ describe('direct summary candidate', () => {
     }
     expect(ai.generate).toHaveBeenCalledOnce();
   });
-  it.each(['unusable', 'uncertain', 'unknown'])('rejects %s quality before generation', async quality => {
+  it.each(['unusable', 'unknown'])('rejects %s quality before generation', async quality => {
     const ai = fake();
     await expect(summarizeArticle({ ...fixture(), quality }, ai)).rejects.toThrow(/summary input/);
     expect(ai.generate).not.toHaveBeenCalled();
   });
-  it('includes limitations for usable content', async () => {
-    const ai = fake(), input = { ...fixture(), limitation: 'fallback; quality is heuristic' };
-    expect(await summarizeArticle(input, ai)).toMatchObject({ kind: 'completed' });
-    expect(ai.generate).toHaveBeenCalledOnce();
-    expect(JSON.parse(ai.generate.mock.calls[0]![0].user)).toMatchObject({ quality: 'usable', limitation: input.limitation });
+  it.each(['uncertain', 'unassessed'])('summarizes %s text and tells the model it may be incomplete', async quality => {
+    const ai = fake();
+    expect(await summarizeArticle({ ...fixture(), quality }, ai)).toMatchObject({ kind: 'completed' });
+    expect(ai.generate.mock.calls[0]![0].system).toContain('unvollständig');
+  });
+  it('trims surrounding whitespace from generated text', async () => {
+    const ai = fake(); ai.generate.mockResolvedValue({ kind: 'completed', value: { text: '  Kurz.\n', usage: null } });
+    expect(await summarizeArticle(fixture(), ai)).toMatchObject({ kind: 'completed', value: { text: 'Kurz.' } });
   });
   it('does not dispatch oversized or unverifiable contexts', async () => {
     const ai = fake(), input = fixture();

@@ -3,6 +3,8 @@ import swagger from '@fastify/swagger';
 import fastifyStatic from '@fastify/static';
 import { resolve } from 'node:path';
 import { registerArticleContentRoute } from './article-content.js';
+import { SummarySettings, type SummaryJobs } from '../adapters/postgres/summary-jobs.js';
+import { MAX_SUMMARY_PROMPT } from '../../shared/summaries.js';
 import { listReaderArticles, InvalidCursor, type ReaderQuery } from '../adapters/postgres/reader-query.js';
 import { ReaderStore } from '../adapters/postgres/reader-store.js';
 import { SummaryStore } from '../adapters/postgres/summary-store.js';
@@ -27,7 +29,7 @@ import type { ArticleJobs } from '../adapters/postgres/article-jobs.js';
 import type { processExplicitArticles, retryFailedPreparation } from '../adapters/postgres/explicit-article-processing.js';
 import type pg from 'pg';
 
-export interface HttpDependencies { db: Database; pool: pg.Pool; origin: string; trustedProxies: string[]; imports?: { jobs: ImportJobs; contextId: string }; karakeep?: KarakeepJobs; scoreAdmission?: ScoreAdmission; retryScore?: ScoreAdmission['retryFailed']; retryPipeline?: (articleId: string, failedTaskId: string) => ReturnType<ArticleJobs['retryFailedPipeline']>; processArticles?: (ids: readonly string[]) => ReturnType<typeof processExplicitArticles>; retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => ReturnType<typeof retryFailedPreparation> }
+export interface HttpDependencies { db: Database; pool: pg.Pool; origin: string; trustedProxies: string[]; imports?: { jobs: ImportJobs; contextId: string }; karakeep?: KarakeepJobs; scoreAdmission?: ScoreAdmission; retryScore?: ScoreAdmission['retryFailed']; retryPipeline?: (articleId: string, failedTaskId: string) => ReturnType<ArticleJobs['retryFailedPipeline']>; processArticles?: (ids: readonly string[]) => ReturnType<typeof processExplicitArticles>; retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => ReturnType<typeof retryFailedPreparation>; summaries?: Pick<SummaryJobs, 'request'> }
 const uuid = { type: 'string', format: 'uuid' } as const;
 const idParams = { type: 'object', additionalProperties: false, required: ['id'], properties: { id: uuid } } as const;
 const errorSchema = { type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'requestId'], properties: { code: { type: 'string' }, message: { type: 'string' }, requestId: { type: 'string' } } } } } as const;
@@ -50,15 +52,20 @@ const articleSchema = { type: 'object', required: ['id', 'contextId', 'freshrssI
 const scoreResultItem = { type: 'object', additionalProperties: false, required: ['scoreTargetId', 'name', 'active', 'deleted', 'value', 'calculatedAt', 'contentRevision', 'assignmentRevision', 'stale', 'condensed', 'limited', 'latestTask'], properties: {
   scoreTargetId: uuid, name: { type: 'string' }, active: { type: 'boolean' }, deleted: { type: 'boolean' },
   value: { type: ['number', 'null'] }, calculatedAt: nullableString, contentRevision: { type: ['integer', 'null'] }, assignmentRevision: { type: ['integer', 'null'] },
+  model: nullableString, tagsUnavailable: { type: ['boolean', 'null'] },
   stale: { type: ['boolean', 'null'] }, condensed: { type: ['boolean', 'null'] }, limited: { type: ['boolean', 'null'] },
   latestTask: { anyOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, required: ['generation', 'state', 'errorCode'], properties: { generation: { type: 'integer' }, state: { type: 'string' }, errorCode: nullableString } }] },
 } } as const;
+// Latest explicit request (null when none): a running request never hides an older saved summary.
+const summaryRequestSchema = { oneOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, required: ['taskId', 'state', 'errorCode', 'updatedAt'], properties: { taskId: { type: 'string', format: 'uuid' }, state: { type: 'string' }, errorCode: nullableString, updatedAt: { type: 'string', format: 'date-time' } } }] } as const;
 const summarySchema = { oneOf: [
-  { type: 'object', additionalProperties: false, required: ['status'], properties: { status: { const: 'missing' } } },
-  ...(['current', 'limited', 'outdated'] as const).map(status => ({ type: 'object', additionalProperties: false, required: ['status', 'text', 'contentRevision', 'limitation', 'completedAt'], properties: { status: { const: status }, text: { type: 'string' }, contentRevision: { type: 'integer', minimum: 1 }, limitation: status === 'current' ? { type: 'null' } : status === 'limited' ? { type: 'string' } : nullableString, completedAt: { type: 'string', format: 'date-time' } } })),
+  { type: 'object', additionalProperties: false, required: ['status'], properties: { status: { const: 'missing' }, request: summaryRequestSchema } },
+  ...(['current', 'limited', 'outdated'] as const).map(status => ({ type: 'object', additionalProperties: false, required: ['status', 'text', 'contentRevision', 'limitation', 'completedAt'], properties: { status: { const: status }, text: { type: 'string' }, contentRevision: { type: 'integer', minimum: 1 }, limitation: status === 'current' ? { type: 'null' } : status === 'limited' ? { type: 'string' } : nullableString, completedAt: { type: 'string', format: 'date-time' }, model: nullableString, request: summaryRequestSchema } })),
 ] } as const;
 const mailContentSchema = { type: 'object', required: ['status', 'text', 'quality', 'limitation', 'failureCode', 'sourceUrl', 'capturedAt'], properties: { status: { enum: ['missing', 'limited', 'available'] }, text: nullableString, quality: nullableString, limitation: nullableString, failureCode: nullableString, sourceUrl: nullableString, capturedAt: nullableString } } as const;
 const missingContentSchema = { type: 'object', required: ['status', 'text'], properties: { status: { const: 'missing' }, text: { type: 'null' } } } as const;
+// Bump with every new migration (drizzle/meta/_journal.json "when").
+const LATEST_MIGRATION_VERSION = '1794510991280';
 const mailItemSchema = { type: 'object', required: ['id', 'url', 'title', 'sourceId', 'sourceTitle', 'author', 'publishedAt', 'importedAt', 'kind', 'selectedAt', 'content', 'transcript', 'summary'], properties: { id: uuid, url: nullableString, title: nullableString, sourceId: nullableString, sourceTitle: nullableString, author: nullableString, publishedAt: nullableString, importedAt: { type: 'string' }, kind: { enum: ['article', 'video'] }, selectedAt: { type: 'string' }, content: mailContentSchema, transcript: missingContentSchema, summary: { oneOf: [missingContentSchema, { type: 'object', required: ['status', 'text'], properties: { status: { enum: ['available', 'limited'] }, text: { type: 'string' } } }] } } } as const;
 const runSchema = { type: 'object', required: ['id', 'contextId', 'status', 'phase', 'fetchedCount', 'confirmedCount', 'pendingCount', 'startedAt', 'endedAt', 'errorCode'], properties: {
   id: uuid, contextId: uuid, status: { type: 'string' }, phase: { type: 'string' }, fetchedCount: { type: 'integer' }, confirmedCount: { type: 'integer' }, pendingCount: { type: 'integer' }, startedAt: { type: 'string' }, endedAt: nullableString, errorCode: nullableString,
@@ -73,7 +80,7 @@ function runDto(row: NonNullable<Awaited<ReturnType<TaskStore['getRun']>>>) {
 export async function buildHttpApp(deps: HttpDependencies) {
   const app = Fastify({ logger: false, bodyLimit: 16384, trustProxy: deps.trustedProxies.length ? deps.trustedProxies : false, ajv: { customOptions: { removeAdditional: false } } });
   await app.register(swagger, { openapi: { info: { title: 'Feedrafter API', version: '1.0.0' } } });
-  const reader = new ReaderStore(deps.db); const summaries = new SummaryStore(deps.db); const preferences = new PreferenceStore(deps.pool); const mail = new MailStore(deps.pool); const imports = new ImportStore(deps.db); const tasks = new TaskStore(deps.db);
+  const reader = new ReaderStore(deps.db); const summaries = new SummaryStore(deps.db); const summarySettings = new SummarySettings(deps.db); const preferences = new PreferenceStore(deps.pool); const mail = new MailStore(deps.pool); const imports = new ImportStore(deps.db); const tasks = new TaskStore(deps.db);
   const clients = new Set<import('node:http').ServerResponse>();
   const broadcast = (type: string, entityId: string) => {
     const message = `data: ${JSON.stringify({ type, entityId })}\n\n`;
@@ -218,7 +225,7 @@ export async function buildHttpApp(deps: HttpDependencies) {
   app.get('/api/v1/openapi.json', async () => app.swagger());
   app.get('/api/v1/health/live', { schema: { response: { 200: { type: 'object', properties: { status: { const: 'ok' } }, required: ['status'] } } } }, async () => ({ status: 'ok' }));
   app.get('/api/v1/health/ready', { schema: { response: { 200: { type: 'object', properties: { status: { const: 'ok' } }, required: ['status'] }, ...commonResponses } } }, async (req, reply) => {
-    try { const result = await deps.pool.query("select to_regclass('public.articles') is not null and to_regclass('public.processing_runs') is not null and to_regclass('public.app_settings') is not null and to_regclass('drizzle.__drizzle_migrations') is not null as ready"); if (!result.rows[0]?.ready) throw new Error(); const version = await deps.pool.query('select max(created_at)::text as version from drizzle.__drizzle_migrations'); if (version.rows[0]?.version !== '1794510991278') throw new Error(); const epoch = await deps.pool.query('select 1 from catalog_epoch where id = 1'); if (!epoch.rowCount) throw new Error(); return { status: 'ok' }; }
+    try { const result = await deps.pool.query("select to_regclass('public.articles') is not null and to_regclass('public.processing_runs') is not null and to_regclass('public.app_settings') is not null and to_regclass('drizzle.__drizzle_migrations') is not null as ready"); if (!result.rows[0]?.ready) throw new Error(); const version = await deps.pool.query('select max(created_at)::text as version from drizzle.__drizzle_migrations'); if (version.rows[0]?.version !== LATEST_MIGRATION_VERSION) throw new Error(); const epoch = await deps.pool.query('select 1 from catalog_epoch where id = 1'); if (!epoch.rowCount) throw new Error(); return { status: 'ok' }; }
     catch { return reply.code(503).send({ error: { code: 'NOT_READY', message: 'Not ready', requestId: req.id } }); }
   });
   app.get<{ Querystring: ReaderQuery }>('/api/v1/articles', { schema: { querystring: { type: 'object', additionalProperties: false, properties: {
@@ -228,6 +235,29 @@ export async function buildHttpApp(deps: HttpDependencies) {
   app.get<{ Querystring: { ids: string } }>('/api/v1/article-scores', { schema: { querystring: { type: 'object', additionalProperties: false, required: ['ids'], properties: { ids: { type: 'string', maxLength: 1109, pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(,[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}){0,29}$' } } }, response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: { type: 'object', required: ['articleId', 'scores'], properties: { articleId: uuid, scores: { type: 'array', items: scoreResultItem } } } } } }, ...commonResponses } } }, async request => ({ items: (await new ScoreReaderStore(deps.pool).getManyForReader(request.query.ids.split(','))).map(item => ({ articleId: item.articleId, scores: item.items })) }));
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id/scores', { schema: { params: idParams, response: { 200: { type: 'object', additionalProperties: false, required: ['items'], properties: { items: { type: 'array', items: scoreResultItem } } }, ...commonResponses } } }, async (request, reply) => (await new ScoreReaderStore(deps.pool).getForReader(request.params.id)) ?? reply.code(404).send(notFound(request.id)));
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id/summary', { schema: { params: idParams, response: { 200: summarySchema, ...commonResponses } } }, async (request, reply) => (await summaries.getForReader(request.params.id)) ?? reply.code(404).send(notFound(request.id)));
+  // Readable source names for the reader's filter and labels (no permission data).
+  app.get('/api/v1/sources', { schema: { response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: { type: 'object', required: ['id', 'title'], properties: { id: uuid, title: nullableString } } } } }, ...commonResponses } } }, async () => {
+    const result = await deps.pool.query<{ id: string; title: string | null }>('select id, title from sources order by lower(coalesce(title, \'\')), id limit 1000');
+    return { items: result.rows };
+  });
+  // AC8: a summary is generated only on this explicit request, never on import.
+  app.post<{ Params: { id: string }; Body: { confirmRetry?: boolean } }>('/api/v1/articles/:id/summary', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, properties: { confirmRetry: { type: 'boolean' } } }, response: {
+    202: { type: 'object', required: ['kind', 'taskId'], properties: { kind: { enum: ['started', 'already_running'] }, taskId: uuid } },
+    409: { type: 'object', required: ['kind'], properties: { kind: { enum: ['confirmation_required', 'content_missing'] }, taskId: uuid } }, ...commonResponses } } }, async (request, reply) => {
+    if (!deps.summaries) return reply.code(503).send({ error: { code: 'SUMMARY_UNAVAILABLE', message: 'Summary generation unavailable', requestId: request.id } });
+    const result = await deps.summaries.request(request.params.id, { confirmRetry: request.body?.confirmRetry === true });
+    if (result.kind === 'not_found') return reply.code(404).send(notFound(request.id));
+    if (result.kind === 'content_missing') return reply.code(409).send({ kind: 'content_missing' });
+    if (result.kind === 'confirmation_required') return reply.code(409).send({ kind: 'confirmation_required', taskId: result.taskId });
+    broadcast('task.changed', result.taskId);
+    return reply.code(202).send(result);
+  });
+  const summarySettingsSchema = { type: 'object', additionalProperties: false, required: ['prompt', 'defaultPrompt'], properties: { prompt: { type: 'string' }, defaultPrompt: { type: 'string' } } } as const;
+  app.get('/api/v1/settings/summary', { schema: { response: { 200: summarySettingsSchema, ...commonResponses } } }, async () => summarySettings.get());
+  app.put<{ Body: { prompt: string } }>('/api/v1/settings/summary', { schema: { body: { type: 'object', additionalProperties: false, required: ['prompt'], properties: { prompt: { type: 'string', minLength: 1, maxLength: MAX_SUMMARY_PROMPT } } }, response: { 200: summarySettingsSchema, ...commonResponses } } }, async (request, reply) => {
+    try { return await summarySettings.set(request.body.prompt); }
+    catch (error) { if (error instanceof RangeError) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } }); throw error; }
+  });
   registerArticleContentRoute(app, deps.pool);
   // Read task metadata only: result payloads and execution credentials stay private.
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id/processing', { schema: { params: idParams, response: { 200: { type: 'object', required: ['eligibility', 'tasks'], properties: {

@@ -3,7 +3,7 @@ import { lstatSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { KarakeepClient } from './adapters/karakeep/client.js';
 
-export interface AppConfig { databaseUrl: string; origin: string; host: string; port: number; trustedProxies: string[]; fresh?: { baseUrl: string; email: string; password: string }; karakeep?: { baseUrl: string; token: string }; localProcessing?: { classifierDaily: number; classifierConcurrency: number; automaticDaily: number; automaticConcurrency: number; typesafeKey: string } }
+export interface AppConfig { databaseUrl: string; origin: string; host: string; port: number; trustedProxies: string[]; fresh?: { baseUrl: string; email: string; password: string }; karakeep?: { baseUrl: string; token: string }; localProcessing?: { classifierConcurrency: number; automaticDaily: number; automaticConcurrency: number; typesafeKey: string } }
 function value(env: NodeJS.ProcessEnv, name: string, fallback?: string): string {
   const v = env[name] ?? fallback;
   if (v === undefined || !v.trim() || v !== v.trim()) throw new Error(`Invalid ${name}`);
@@ -64,7 +64,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     if (!secretStat.isFile() || secretStat.size > 16384 || (secretStat.mode & 0o077) !== 0 || secretStat.uid !== process.getuid?.()) throw new Error('Invalid TypeSafe secret file');
     const typesafeKey = readFileSync(path, 'utf8').replace(/\r?\n$/, '');
     if (!/^[\x21-\x7e]+$/.test(typesafeKey)) throw new Error('Invalid TypeSafe secret file');
-    localProcessing = { classifierDaily: cap('LOCAL_CLASSIFIER_DAILY'), classifierConcurrency: cap('LOCAL_CLASSIFIER_CONCURRENCY'), automaticDaily: cap('LOCAL_AUTOMATIC_DAILY'), automaticConcurrency: cap('LOCAL_AUTOMATIC_CONCURRENCY'), typesafeKey };
+    // JEV has no daily request cap by product decision; usage is still recorded.
+    if (env.LOCAL_CLASSIFIER_DAILY?.trim()) console.error('LOCAL_CLASSIFIER_DAILY is no longer applied: TypeSafe/JEV has no daily request cap. Remove it from the environment.');
+    localProcessing = { classifierConcurrency: cap('LOCAL_CLASSIFIER_CONCURRENCY'), automaticDaily: cap('LOCAL_AUTOMATIC_DAILY'), automaticConcurrency: cap('LOCAL_AUTOMATIC_CONCURRENCY'), typesafeKey };
   }
   return { databaseUrl, origin: originUrl.origin, host, port: Number(portText), trustedProxies, ...(fresh ? { fresh } : {}), ...(karakeep ? { karakeep } : {}), ...(localProcessing ? { localProcessing } : {}) };
 }

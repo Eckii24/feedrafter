@@ -15,9 +15,11 @@ describe('configuration', () => {
       const path = join(dir, 'key'); writeFileSync(path, 'synthetic-key\n', { mode: 0o600 });
       const env = { ...base, LOCAL_PROCESSING_ENABLED: 'true', LOCAL_EXCLUSIVE_DB_ACK: 'true', LOCAL_UNVERIFIED_SIZING_ACK: 'true', LOCAL_CODEX_COST_ACK: 'true', LOCAL_CLASSIFIER_DAILY: '10', LOCAL_CLASSIFIER_CONCURRENCY: '1', LOCAL_AUTOMATIC_DAILY: '5', LOCAL_AUTOMATIC_CONCURRENCY: '1', TYPESAFE_API_KEY_FILE: path };
       expect(loadConfig(base).localProcessing).toBeUndefined();
-      expect(loadConfig(env).localProcessing).toEqual({ classifierDaily: 10, classifierConcurrency: 1, automaticDaily: 5, automaticConcurrency: 1, typesafeKey: 'synthetic-key' });
-      for (const key of ['LOCAL_EXCLUSIVE_DB_ACK', 'LOCAL_UNVERIFIED_SIZING_ACK', 'LOCAL_CODEX_COST_ACK', 'LOCAL_CLASSIFIER_DAILY', 'LOCAL_CLASSIFIER_CONCURRENCY', 'LOCAL_AUTOMATIC_DAILY', 'LOCAL_AUTOMATIC_CONCURRENCY', 'TYPESAFE_API_KEY_FILE'] as const) expect(() => loadConfig({ ...env, [key]: '' })).toThrow();
-      expect(() => loadConfig({ ...env, LOCAL_CLASSIFIER_DAILY: '-1' })).toThrow();
+      expect(loadConfig(env).localProcessing).toEqual({ classifierConcurrency: 1, automaticDaily: 5, automaticConcurrency: 1, typesafeKey: 'synthetic-key' });
+      for (const key of ['LOCAL_EXCLUSIVE_DB_ACK', 'LOCAL_UNVERIFIED_SIZING_ACK', 'LOCAL_CODEX_COST_ACK', 'LOCAL_CLASSIFIER_CONCURRENCY', 'LOCAL_AUTOMATIC_DAILY', 'LOCAL_AUTOMATIC_CONCURRENCY', 'TYPESAFE_API_KEY_FILE'] as const) expect(() => loadConfig({ ...env, [key]: '' })).toThrow();
+      // JEV has no daily cap: the old variable is ignored (with a warning), not required.
+      const withoutDaily: Record<string, string> = { ...env }; delete withoutDaily.LOCAL_CLASSIFIER_DAILY;
+      expect(loadConfig(withoutDaily).localProcessing).toEqual(loadConfig(env).localProcessing);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   it('validates optional Karakeep authority and exclusive secret sources', () => {

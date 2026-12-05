@@ -31,7 +31,7 @@ it('wires automatic import into the opted-in application without processing pre-
     };
     const calls: string[] = [];
     const fresh = { baseUrl: 'http://127.0.0.1:1/api/greader.php', email: 'fixture', password: 'fixture', transport };
-    app = await buildApplication({ databaseUrl: url, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], fresh, localProcessing: { classifierDaily: 250, classifierConcurrency: 1, automaticDaily: 50, automaticConcurrency: 1, typesafeKey: 'not-used' } }, {
+    app = await buildApplication({ databaseUrl: url, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], fresh, localProcessing: { classifierConcurrency: 1, automaticDaily: 50, automaticConcurrency: 1, typesafeKey: 'not-used' } }, {
       web: { async get() { return { status: 200, finalUrl: 'https://example.com/article', headers: { 'content-type': 'text/html' }, body: Buffer.from(`<html><body><article><h1>Report</h1><p>${'Synthetic article facts. '.repeat(100)}</p></article></body></html>`) }; } },
       async createAi(usage: UsageService) { return { async classify(request, scope) { return usage.executeAttempt({ ...request.model, role: request.role, bucket: scope.bucket, ...(scope.taskId ? { taskId: scope.taskId } : {}) }, scope, async (_signal, permit) => { permit.consume(); calls.push(request.role); const question = Object.values(request.questions)[0]!; if (question.type !== 'bool') throw new Error('stop after quality'); return { kind: 'success', value: { answers: { [Object.keys(request.questions)[0]!]: { type: 'bool', probability: 1 } }, usage: null }, terminal: { status: 'succeeded', inputTokens: null, outputTokens: null, costUsd: null, tokensSource: 'unknown', costSource: 'unknown', outcomeCode: null } }; }); }, async generate() { throw new Error('Unexpected generate'); }, async createRestrictedSession() { throw new Error('Unexpected session'); } }; },
     });
@@ -43,8 +43,12 @@ it('wires automatic import into the opted-in application without processing pre-
     await app.close(); app = undefined;
     const pendingBoss = new PgBoss({ connectionString: url }); pendingBoss.on('error', () => {}); await pendingBoss.start();
     try { await pendingBoss.send('category', { taskId: '00000000-0000-4000-8000-000000000001' }, { startAfter: 3600 }); } finally { await pendingBoss.stop(); }
-    await expect(buildApplication({ databaseUrl: url, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], fresh, localProcessing: { classifierDaily: 250, classifierConcurrency: 1, automaticDaily: 50, automaticConcurrency: 1, typesafeKey: 'not-used' } }, {
-      web: { async get() { throw new Error('No fetch on refused startup'); } }, async createAi() { throw new Error('No AI on refused startup'); },
-    })).rejects.toThrow('Local inference queues are missing or contain pending jobs');
+    // C8: a pending job no longer blocks startup, and a processing failure (here: no AI) keeps the reader up.
+    app = await buildApplication({ databaseUrl: url, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], fresh, localProcessing: { classifierConcurrency: 1, automaticDaily: 50, automaticConcurrency: 1, typesafeKey: 'not-used' } }, {
+      web: { async get() { throw new Error('No fetch while processing is disabled'); } }, async createAi() { throw new Error('AI unavailable'); },
+    });
+    expect((await app.app.inject({ method: 'GET', url: '/api/v1/health/ready', headers: { host: 'localhost:3000' } })).statusCode).toBe(200);
+    expect((await app.app.inject({ method: 'GET', url: '/api/v1/articles', headers: { host: 'localhost:3000' } })).statusCode).toBe(200);
+    expect((await f.pool.query("select count(*)::int as n from pgboss.job where name='category' and state='created' and data->>'taskId'='00000000-0000-4000-8000-000000000001'")).rows[0].n).toBe(1);
   } finally { await app?.close(); await boss.stop().catch(() => {}); await f.dispose(); }
 }, 60000);
