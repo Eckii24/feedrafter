@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import { articles } from "./import.js";
+import { articles, sources } from "./import.js";
 import { processingTasks } from "./processing.js";
 
 const time = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -28,6 +28,12 @@ export const articleTags = pgTable("article_tags", {
   articleId: uuid("article_id").notNull().references(() => articles.id, { onDelete: "cascade" }),
   tagId: uuid("tag_id").notNull().references(() => tags.id),
 }, (t) => [primaryKey({ columns: [t.articleId, t.tagId] }), index("article_tags_tag_idx").on(t.tagId)]);
+
+/** Tags attached idempotently by the category step; additive to AI tags and never removed by the tag step. */
+export const sourceDefaultTags = pgTable("source_default_tags", {
+  sourceId: uuid("source_id").notNull().references(() => sources.id, { onDelete: "cascade" }),
+  tagId: uuid("tag_id").notNull().references(() => tags.id),
+}, (t) => [primaryKey({ columns: [t.sourceId, t.tagId] }), index("source_default_tags_tag_idx").on(t.tagId)]);
 
 export const articleContents = pgTable("article_contents", {
   articleId: uuid("article_id").primaryKey().references(() => articles.id, { onDelete: "cascade" }),

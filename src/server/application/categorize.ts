@@ -1,6 +1,6 @@
 import { fallbackCategoryId } from '../../shared/taxonomy.js';
 import type { CategoryTaskInputStore } from '../adapters/postgres/category-task-input-store.js';
-import type { CatalogStore } from '../adapters/postgres/catalog-store.js';
+import type { CatalogStore, CategoryOrigin } from '../adapters/postgres/catalog-store.js';
 import type { TaskStore } from '../adapters/postgres/task-store.js';
 import type { AiPort, ClassificationRequest } from '../ports/ai.js';
 import type { RequestModel } from './score-context-request.js';
@@ -33,10 +33,22 @@ export async function categorize(taskId: string, executionToken: string, { input
   if (loaded.kind === 'not_owned') return { kind: 'ownership_lost' };
   if (loaded.kind === 'stale_basis') return settle('superseded', 'stale_basis');
   if (loaded.kind === 'configuration_required' || loaded.kind === 'prerequisite_required' || loaded.kind === 'missing_selected_content' || loaded.kind === 'content_not_usable' || loaded.kind === 'invalid_handoff') return settle('needs_input', loaded.kind);
-  const { basis, title, content, categories, classifier } = loaded.input;
+  const { basis, title, content, categories, classifier, currentCategoryId, sourceDefault } = loaded.input;
   if (!content?.trim() || basis.contentRevision === 0) return settle('needs_input', 'missing_selected_content');
   const categoryIds = categories.map(c => c.id);
   const allowed = new Set(categoryIds);
+  const publish = async (categoryId: string, categoryOrigin: CategoryOrigin): Promise<Result> => {
+    // Publisher entry is the cancellation cutoff; usage from a completed call remains settled.
+    if (signal.aborted) return settle('failed', 'cancelled_before_publication');
+    // A lost publication response is ambiguous: do not overwrite a possibly committed task.
+    let published: Awaited<ReturnType<CatalogStore['publishCategoryCandidate']>>;
+    try { published = await catalog.publishCategoryCandidate({ ...basis, categoryId, categoryOrigin, defaultTagIds: sourceDefault.tagIds }, now()); }
+    catch { throw new Error('Category publication failed'); }
+    return published ? { kind: 'published' } : settle('superseded', 'stale_basis');
+  };
+  // An assigned category (manual or earlier) is authoritative: keep it without the source default or classifier.
+  if (currentCategoryId !== fallbackCategoryId && allowed.has(currentCategoryId)) return publish(currentCategoryId, 'existing_assignment');
+  if (sourceDefault.categoryId !== null) return publish(sourceDefault.categoryId, 'source_default');
   const criteria = Object.fromEntries(categories.map(c => [c.id, c.label]));
   let request: ClassificationRequest | null;
   try {
@@ -67,11 +79,5 @@ export async function categorize(taskId: string, executionToken: string, { input
   const probability = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
   if (!answers || typeof answers !== 'object' || Array.isArray(answers) || Object.keys(answers).length !== 1 || !Object.hasOwn(answers, 'category') || !answer || answer.type !== 'choice' || typeof answer.choice !== 'string' || !allowed.has(answer.choice) || !probability(answer.confidence) || !answer.probabilities || typeof answer.probabilities !== 'object' || Array.isArray(answer.probabilities) || Object.keys(answer.probabilities).length !== categoryIds.length || categoryIds.some(id => !Object.hasOwn(answer.probabilities, id)) || !Object.values(answer.probabilities).every(probability)) return settle('failed', 'invalid_category_answer');
   const categoryId = answer.probabilities[answer.choice]! >= 0.7 && answer.confidence >= 0.7 ? answer.choice : fallbackCategoryId;
-  // Publisher entry is the cancellation cutoff; usage from the completed call remains settled.
-  if (signal.aborted) return settle('failed', 'cancelled_before_publication');
-  // A lost publication response is ambiguous: do not overwrite a possibly committed task.
-  let published: Awaited<ReturnType<CatalogStore['publishCategoryCandidate']>>;
-  try { published = await catalog.publishCategoryCandidate({ ...basis, categoryId }, now()); }
-  catch { throw new Error('Category publication failed'); }
-  return published ? { kind: 'published' } : settle('superseded', 'stale_basis');
+  return publish(categoryId, 'classifier');
 }

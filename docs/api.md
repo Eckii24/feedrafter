@@ -7,7 +7,7 @@ The generated `GET /api/v1/openapi.json` is authoritative for implemented JSON s
 | GET `/api/v1/health/live` | Process liveness. |
 | GET `/api/v1/health/ready` | DB and schema readiness; 503 if unavailable or incompatible. Not a provider check. |
 | GET `/api/v1/openapi.json` | Generated OpenAPI. |
-| GET `/api/v1/articles` | Filter and globally sort before pagination. `read=unread|read|all`, `sort=date|title`, `direction=asc|desc`, `limit=1..100`, optional `source` UUID, `kind=article|video`, `title`, opaque `cursor`. Defaults: unread, date descending, 50. Returns `{items,nextCursor}`. |
+| GET `/api/v1/articles` | Each item includes `category` `{id,label}` or null. Filter and globally sort before pagination. `read=unread|read|all`, `sort=date|title`, `direction=asc|desc`, `limit=1..100`, optional `source` UUID, `kind=article|video`, `title`, opaque `cursor`. Defaults: unread, date descending, 50. Returns `{items,nextCursor}`. |
 | GET `/api/v1/articles/:id` | Article by application UUID, 404 if absent. `preparation` is `unavailable` in D1. |
 | PATCH `/api/v1/articles/:id` | JSON `{ "isRead": true }` or false; returns persisted article, 404 if absent. This changes application read state, not FreshRSS. |
 | POST `/api/v1/pipeline/runs` | JSON `{}` starts an import or returns the active run; 202 `{runId,state,reused}`. 503 if import is unavailable. Asynchronous: poll the run or reload after an event. |
@@ -15,6 +15,9 @@ The generated `GET /api/v1/openapi.json` is authoritative for implemented JSON s
 | GET `/api/v1/settings/import` | Import enabled, interval in seconds, next scheduled time. |
 | PATCH `/api/v1/settings/import` | JSON with `importEnabled` and/or integer `importIntervalSeconds` (60..2147483647). |
 | GET `/api/v1/sources` | Source IDs and readable titles for the reader's filter and labels. |
+| GET `/api/v1/settings/sources` | Per source: `articleCount`, `unreadCount`, `manualOffset`, `defaultCategory` `{id,label,archivedAt}` or null, `defaultTags` `[{id,label,archivedAt}]`. |
+| PUT `/api/v1/sources/:id/defaults` | JSON `{ "categoryId": UUID or null, "tagIds": [UUID…] }` (max 20, distinct, non-archived tags; category non-archived or null). Replaces both defaults; returns the source item as above; 404 unknown source, 400 invalid category/tags. Applies to articles categorized afterwards only; no backfill. |
+| POST `/api/v1/articles/read-state` | JSON `{ "ids": [UUID…] (1–100), "isRead": boolean }` sets local read state; returns `{ "updated": n }` (articles whose state changed). No FreshRSS acknowledgement, no per-article event. |
 | POST `/api/v1/articles/:id/summary` | Explicit summary request (queued; the worker executes it), JSON `{}` or `{ "confirmRetry": true }`. 202 `{kind: started|already_running, taskId}`; 409 `{kind: content_missing}` or `{kind: confirmation_required, taskId}` when the previous attempt may already have reached the provider; 503 without local processing. Sends stored text to the configured generator; never runs on import. |
 | GET `/api/v1/articles/:id/summary` | Saved summary (`current`, `limited`, `outdated`, or `missing`) with `model` and the latest `request` `{taskId,state,errorCode,updatedAt}` or null. |
 | GET/PUT `/api/v1/settings/summary` | Base prompt for explicit summaries: `{prompt, defaultPrompt}`; PUT `{prompt}` (1–8000 characters). |

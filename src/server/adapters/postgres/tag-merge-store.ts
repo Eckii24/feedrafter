@@ -32,6 +32,10 @@ export class TagMergeStore {
         on conflict do nothing`, [sourceIds, targetId]);
       await client.query('delete from article_tags where tag_id = any($1::uuid[])', [sourceIds]);
       await client.query('delete from tag_votes where tag_id = any($1::uuid[])', [sourceIds]);
+      await client.query(`insert into source_default_tags (source_id, tag_id)
+        select distinct source_id, $2::uuid from source_default_tags where tag_id = any($1::uuid[])
+        on conflict do nothing`, [sourceIds, targetId]);
+      await client.query('delete from source_default_tags where tag_id = any($1::uuid[])', [sourceIds]);
       await client.query('update tags set manual_offset = (select sum(manual_offset) from tags where id = any($1::uuid[])) where id = $2', [ids, targetId]);
       if (articles.length) await client.query('update articles set assignment_revision = assignment_revision + 1 where id = any($1::uuid[])', [articles]);
       await client.query('update catalog_epoch set revision = revision + 1 where id = 1');

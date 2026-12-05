@@ -9,6 +9,10 @@ export type CategoryTaskInput = {
   title: string | null;
   content: string | null;
   categories: { id: string; label: string }[];
+  /** Category on the article when the step captured its basis; the fallback means unassigned. */
+  currentCategoryId: string;
+  /** Active source default category and tags at capture time; null category leaves the choice to the classifier. */
+  sourceDefault: { categoryId: string | null; tagIds: string[] };
   classifier: RequestModel;
   signal: AbortSignal;
 };
@@ -35,7 +39,7 @@ export class CategoryTaskInputStore {
       const epoch = await client.query<{ revision: number }>('select revision from catalog_epoch where id=1 for share');
       const hint = await client.query<{ article_id: string }>('select article_id from processing_tasks where id=$1', [taskId]);
       if (!hint.rows[0]) { await client.query('rollback'); return { kind: 'not_owned' }; }
-      const article = await client.query<{ id: string; title: string | null; source_id: string | null; content_revision: number; assignment_revision: number }>('select id,title,source_id,content_revision,assignment_revision from articles where id=$1 for update', [hint.rows[0].article_id]);
+      const article = await client.query<{ id: string; title: string | null; source_id: string | null; category_id: string; content_revision: number; assignment_revision: number }>('select id,title,source_id,category_id,content_revision,assignment_revision from articles where id=$1 for update', [hint.rows[0].article_id]);
       const task = await client.query<{ id: string; article_id: string; action: string; state: string; execution_token: string | null; generation: number; prerequisite_id: string | null; result: Record<string, unknown> | null }>('select id,article_id,action,state,execution_token,generation,prerequisite_id,result from processing_tasks where id=$1 for update', [taskId]);
       const a = article.rows[0]; const t = task.rows[0];
       if (!a || !t || t.article_id !== a.id || t.action !== 'category' || t.state !== 'running' || t.execution_token !== executionToken.toLowerCase()) { await client.query('rollback'); return { kind: 'not_owned' }; }
@@ -68,16 +72,18 @@ export class CategoryTaskInputStore {
       if (!selected || a.content_revision <= 0 || !selected.text.trim()) { await client.query('rollback'); return { kind: 'missing_selected_content' }; }
       if (!isProcessableContentQuality(selected.quality)) { await client.query('rollback'); return { kind: 'content_not_usable' }; }
       // Fresh statement snapshot after the article lock sees newer task inserts.
-      const details = await client.query<{ provider: string | null; model: string | null; newer: boolean; categories: { id: string; label: string }[] }>(`select mr.provider, mr.model,
+      const details = await client.query<{ provider: string | null; model: string | null; newer: boolean; categories: { id: string; label: string }[]; default_category_id: string | null; default_tag_ids: string[] }>(`select mr.provider, mr.model,
         exists(select 1 from processing_tasks n where n.article_id=$1 and n.action='category' and n.generation>$2) as newer,
-        coalesce((select json_agg(json_build_object('id', c.id, 'label', c.label) order by c.id) from categories c where c.archived_at is null), '[]'::json) as categories
-        from (select 1) x left join model_roles mr on mr.role='category'`, [a.id, t.generation]);
+        coalesce((select json_agg(json_build_object('id', c.id, 'label', c.label) order by c.id) from categories c where c.archived_at is null), '[]'::json) as categories,
+        (select c.id from sources s join categories c on c.id=s.default_category_id and c.archived_at is null where s.id=$3) as default_category_id,
+        coalesce((select json_agg(t.id order by t.id) from source_default_tags d join tags t on t.id=d.tag_id and t.archived_at is null where d.source_id=$3), '[]'::json) as default_tag_ids
+        from (select 1) x left join model_roles mr on mr.role='category'`, [a.id, t.generation, a.source_id]);
       const d = details.rows[0]!;
       if (d.newer) { await client.query('rollback'); return stale; }
       if (!classifier || d.provider !== classifier.model.provider || d.model !== classifier.model.model || !d.categories.some(c => c.id === fallbackCategoryId)) {
         await client.query('rollback'); return { kind: 'configuration_required' };
       }
-      const input: CategoryTaskInput = { basis: { taskId: t.id, executionToken: t.execution_token!, articleId: a.id, generation: t.generation, prerequisiteId: t.prerequisite_id, contentRevision: a.content_revision, contentText: selected.text, assignmentRevision: a.assignment_revision, catalogEpoch: epoch.rows[0].revision, ...(chain ? { articleInputHash: hash, chainRoot: chain } : {}) }, title: a.title, content: selected.text, categories: d.categories, classifier, signal };
+      const input: CategoryTaskInput = { basis: { taskId: t.id, executionToken: t.execution_token!, articleId: a.id, generation: t.generation, prerequisiteId: t.prerequisite_id, contentRevision: a.content_revision, contentText: selected.text, assignmentRevision: a.assignment_revision, catalogEpoch: epoch.rows[0].revision, ...(chain ? { articleInputHash: hash, chainRoot: chain } : {}) }, title: a.title, content: selected.text, categories: d.categories, currentCategoryId: a.category_id, sourceDefault: { categoryId: d.default_category_id, tagIds: d.default_tag_ids }, classifier, signal };
       await client.query('commit');
       return { kind: 'loaded', input };
     } catch (error) {

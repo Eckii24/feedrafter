@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import type { Database } from "./client.js";
 import { articles } from "./schema/index.js";
 
@@ -11,5 +11,10 @@ export class ReaderStore {
   async setRead(id: string, isRead: boolean) {
     const [row] = await this.db.update(articles).set({ isRead }).where(eq(articles.id, id)).returning();
     return row ?? null;
+  }
+  /** Local read state only; returns how many articles changed (FreshRSS is not acknowledged). */
+  async setReadState(ids: string[], isRead: boolean) {
+    const rows = await this.db.update(articles).set({ isRead }).where(and(inArray(articles.id, ids), ne(articles.isRead, isRead))).returning({ id: articles.id });
+    return rows.length;
   }
 }

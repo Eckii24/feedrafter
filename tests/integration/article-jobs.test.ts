@@ -92,7 +92,7 @@ it.each([['catalog', 0], ['catalog', 1], ['article jobs', 0], ['article jobs', 1
     expect(published).toEqual({ assignmentRevision: changed ? 1 : 0, receipt });
     const stored = await tasks.getTask(task.id);
     expect(stored).toMatchObject({ state: 'succeeded' });
-    expect(stored!.result).toEqual({ other: { preserved: true }, handoffReceipt: receipt });
+    expect(stored!.result).toEqual({ other: { preserved: true }, handoffReceipt: receipt, categoryOrigin: 'classifier' });
     expect(readHandoffReceipt(stored!.result)).toEqual(receipt);
     expect(Object.hasOwn(stored!.result!, 'articleChain')).toBe(false);
     expect((await database.pool.query("select id from processing_tasks where article_id=$1 and action='tags'", [id])).rows).toEqual([]);

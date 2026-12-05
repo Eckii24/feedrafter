@@ -18,6 +18,8 @@ export const sources = pgTable("sources", {
   title: text(),
   manualOffset: doublePrecision("manual_offset").notNull().default(0),
   permissionOverride: boolean("permission_override"),
+  /** Category used by the category step instead of the classifier; null lets the classifier decide. */
+  defaultCategoryId: uuid("default_category_id").references(() => categories.id),
 }, (t) => [
   check("source_offset_finite", sql`${t.manualOffset} > '-Infinity'::float8 and ${t.manualOffset} < 'Infinity'::float8`),
   unique().on(t.contextId, t.externalFeedId),

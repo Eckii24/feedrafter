@@ -17,6 +17,7 @@ import { PreferenceStore, type FeedbackTarget } from '../adapters/postgres/prefe
 import { TagMergeStore } from '../adapters/postgres/tag-merge-store.js';
 import { PreferenceAdminStore, type PreferenceQuery } from '../adapters/postgres/preference-admin-store.js';
 import { SourcePermissionStore } from '../adapters/postgres/source-permission-store.js';
+import { MAX_SOURCE_DEFAULT_TAGS, SourceDefaultsStore } from '../adapters/postgres/source-defaults-store.js';
 import { normalizePermissionHost } from '../domain/source-permission.js';
 import type { VoteValue } from '../domain/preferences.js';
 import { MailStore } from '../adapters/postgres/mail-store.js';
@@ -66,12 +67,17 @@ const summarySchema = { oneOf: [
 const mailContentSchema = { type: 'object', required: ['status', 'text', 'quality', 'limitation', 'failureCode', 'sourceUrl', 'capturedAt'], properties: { status: { enum: ['missing', 'limited', 'available'] }, text: nullableString, quality: nullableString, limitation: nullableString, failureCode: nullableString, sourceUrl: nullableString, capturedAt: nullableString } } as const;
 const missingContentSchema = { type: 'object', required: ['status', 'text'], properties: { status: { const: 'missing' }, text: { type: 'null' } } } as const;
 // Bump with every new migration (drizzle/meta/_journal.json "when").
-const LATEST_MIGRATION_VERSION = '1796499876168';
+const LATEST_MIGRATION_VERSION = '1796504460710';
 const mailItemSchema = { type: 'object', required: ['id', 'url', 'title', 'sourceId', 'sourceTitle', 'author', 'publishedAt', 'importedAt', 'kind', 'selectedAt', 'content', 'transcript', 'summary'], properties: { id: uuid, url: nullableString, title: nullableString, sourceId: nullableString, sourceTitle: nullableString, author: nullableString, publishedAt: nullableString, importedAt: { type: 'string' }, kind: { enum: ['article', 'video'] }, selectedAt: { type: 'string' }, content: mailContentSchema, transcript: missingContentSchema, summary: { oneOf: [missingContentSchema, { type: 'object', required: ['status', 'text'], properties: { status: { enum: ['available', 'limited'] }, text: { type: 'string' } } }] } } } as const;
 const runSchema = { type: 'object', required: ['id', 'contextId', 'status', 'phase', 'fetchedCount', 'confirmedCount', 'pendingCount', 'startedAt', 'endedAt', 'errorCode'], properties: {
   id: uuid, contextId: uuid, status: { type: 'string' }, phase: { type: 'string' }, fetchedCount: { type: 'integer' }, confirmedCount: { type: 'integer' }, pendingCount: { type: 'integer' }, startedAt: { type: 'string' }, endedAt: nullableString, errorCode: nullableString,
 } } as const;
 const settingsSchema = { type: 'object', required: ['importEnabled', 'importIntervalSeconds', 'nextImportAt'], properties: { importEnabled: { type: 'boolean' }, importIntervalSeconds: { type: 'integer' }, nextImportAt: nullableString } } as const;
+const categoryRef = { type: 'object', required: ['id', 'label'], properties: { id: uuid, label: { type: 'string' } } } as const;
+const articleListItemSchema = { ...articleSchema, required: [...articleSchema.required, 'category'], properties: { ...articleSchema.properties, category: { oneOf: [{ type: 'null' }, categoryRef] } } } as const;
+const catalogRefSchema = { type: 'object', required: ['id', 'label', 'archivedAt'], properties: { id: uuid, label: { type: 'string' }, archivedAt: nullableString } } as const;
+const sourceDefaultsItemSchema = { type: 'object', required: ['id', 'title', 'articleCount', 'unreadCount', 'defaultCategory', 'defaultTags', 'manualOffset'], properties: { id: uuid, title: nullableString, articleCount: { type: 'integer' }, unreadCount: { type: 'integer' }, defaultCategory: { oneOf: [{ type: 'null' }, catalogRefSchema] }, defaultTags: { type: 'array', maxItems: MAX_SOURCE_DEFAULT_TAGS, items: catalogRefSchema }, manualOffset: { type: 'number' } } } as const;
+const sourceDefaultsBody = { type: 'object', additionalProperties: false, required: ['categoryId', 'tagIds'], properties: { categoryId: { type: ['string', 'null'], format: 'uuid' }, tagIds: { type: 'array', maxItems: MAX_SOURCE_DEFAULT_TAGS, uniqueItems: true, items: uuid } } } as const;
 function articleDto(row: NonNullable<Awaited<ReturnType<ReaderStore['getArticle']>>>) {
   return { id: row.id, contextId: row.contextId, freshrssId: row.freshrssId, sourceId: row.sourceId, title: row.title, url: row.url, author: row.author, publishedAt: row.publishedAt?.toISOString() ?? null, importedAt: row.importedAt.toISOString(), kind: row.kind, isRead: row.isRead, mailState: row.mailState, scoreValue: null, preparation: 'unavailable' };
 }
@@ -242,7 +248,7 @@ export async function buildHttpApp(deps: HttpDependencies) {
   });
   app.get<{ Querystring: ReaderQuery }>('/api/v1/articles', { schema: { querystring: { type: 'object', additionalProperties: false, properties: {
     read: { enum: ['unread', 'read', 'all'], default: 'unread' }, sort: { enum: ['date', 'title', 'score'], default: 'date' }, direction: { enum: ['asc', 'desc'], default: 'desc' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, source: uuid, scoreId: { ...uuid, description: 'Required for score sort; must identify an active, non-deleted score' }, kind: { enum: ['article', 'video'] }, title: { type: 'string', minLength: 1, maxLength: 200 }, cursor: { type: 'string', minLength: 1, maxLength: 4096 },
-  } }, response: { 200: { type: 'object', required: ['items', 'nextCursor'], properties: { items: { type: 'array', items: articleSchema }, nextCursor: nullableString } }, ...commonResponses } } }, async request => listReaderArticles(deps.db, request.query));
+  } }, response: { 200: { type: 'object', required: ['items', 'nextCursor'], properties: { items: { type: 'array', items: articleListItemSchema }, nextCursor: nullableString } }, ...commonResponses } } }, async request => listReaderArticles(deps.db, request.query));
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id', { schema: { params: idParams, response: { 200: articleSchema, ...commonResponses } } }, async (request, reply) => { const row = await reader.getArticle(request.params.id); return row ? articleDto(row) : reply.code(404).send(notFound(request.id)); });
   app.get<{ Querystring: { ids: string } }>('/api/v1/article-scores', { schema: { querystring: { type: 'object', additionalProperties: false, required: ['ids'], properties: { ids: { type: 'string', maxLength: 1109, pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(,[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}){0,29}$' } } }, response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: { type: 'object', required: ['articleId', 'scores'], properties: { articleId: uuid, scores: { type: 'array', items: scoreResultItem } } } } } }, ...commonResponses } } }, async request => ({ items: (await new ScoreReaderStore(deps.pool).getManyForReader(request.query.ids.split(','))).map(item => ({ articleId: item.articleId, scores: item.items })) }));
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id/scores', { schema: { params: idParams, response: { 200: { type: 'object', additionalProperties: false, required: ['items'], properties: { items: { type: 'array', items: scoreResultItem } } }, ...commonResponses } } }, async (request, reply) => (await new ScoreReaderStore(deps.pool).getForReader(request.params.id)) ?? reply.code(404).send(notFound(request.id)));
@@ -393,6 +399,15 @@ export async function buildHttpApp(deps: HttpDependencies) {
     broadcast('settings.changed', 'source-permissions');
     return rule;
   });
+  const sourceDefaults = new SourceDefaultsStore(deps.pool);
+  app.get('/api/v1/settings/sources', { schema: { response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: sourceDefaultsItemSchema } } }, ...commonResponses } } }, async () => ({ items: await sourceDefaults.list() }));
+  app.put<{ Params: { id: string }; Body: { categoryId: string | null; tagIds: string[] } }>('/api/v1/sources/:id/defaults', { schema: { params: idParams, body: sourceDefaultsBody, response: { 200: sourceDefaultsItemSchema, ...commonResponses } } }, async (request, reply) => {
+    const result = await sourceDefaults.setDefaults(request.params.id, request.body.categoryId, request.body.tagIds);
+    if (result.kind === 'not_found') return reply.code(404).send(notFound(request.id));
+    if (result.kind !== 'ok') return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: result.kind === 'invalid_category' ? 'Invalid category' : 'Invalid tags', requestId: request.id } });
+    broadcast('settings.changed', 'source-defaults');
+    return result.item;
+  });
   app.get('/api/v1/settings/preferences', { schema: { response: { 200: preferenceSettings, ...commonResponses } } }, async () => preferenceAdmin.settings());
   app.patch<{ Body: { halfLifeDays: number } }>('/api/v1/settings/preferences', { schema: { body: { ...preferenceSettings, additionalProperties: false }, response: { 200: preferenceSettings, ...commonResponses } } }, async request => preferenceAdmin.setHalfLife(request.body.halfLifeDays));
   const offsetBody = { type: 'object', additionalProperties: false, required: ['manualOffset'], properties: { manualOffset: { type: 'number' } } } as const;
@@ -418,6 +433,8 @@ export async function buildHttpApp(deps: HttpDependencies) {
     return await preferences.remove(request.params.id, request.params.kind === 'tags' ? 'tag' : 'source', request.params.targetId) ? { ok: true } : reply.code(404).send(notFound(request.id));
   });
   app.patch<{ Params: { id: string }; Body: { isRead: boolean } }>('/api/v1/articles/:id', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['isRead'], properties: { isRead: { type: 'boolean' } } }, response: { 200: articleSchema, ...commonResponses } } }, async (request, reply) => { const row = await reader.setRead(request.params.id, request.body.isRead); if (!row) return reply.code(404).send(notFound(request.id)); broadcast('article.changed', row.id); return articleDto(row); });
+  // Bulk local read state for the screening toolbar; no FreshRSS acknowledgement and no per-article event.
+  app.post<{ Body: { ids: string[]; isRead: boolean } }>('/api/v1/articles/read-state', { schema: { body: { type: 'object', additionalProperties: false, required: ['ids', 'isRead'], properties: { ids: { type: 'array', minItems: 1, maxItems: 100, items: uuid }, isRead: { type: 'boolean' } } }, response: { 200: { type: 'object', required: ['updated'], properties: { updated: { type: 'integer' } } }, ...commonResponses } } }, async request => ({ updated: await reader.setReadState(request.body.ids, request.body.isRead) }));
   app.put<{ Params: { id: string }; Body: { selected: boolean } }>('/api/v1/articles/:id/mail-selection', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['selected'], properties: { selected: { type: 'boolean' } } }, response: { 200: articleSchema, 409: errorSchema, ...commonResponses } } }, async (request, reply) => {
     const result = await mail.select(request.params.id, request.body.selected);
     if (result === 'not_found') return reply.code(404).send(notFound(request.id));

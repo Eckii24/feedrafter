@@ -1,5 +1,5 @@
 import { isProcessableContentQuality } from "../../domain/content-quality.js";
-import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { validateModelRoleSettings, type ModelRoleSettings } from "../../../shared/settings.js";
 import { validateScoreDefinition, type ScoreDefinitionInput } from "../../../shared/scores.js";
 import { fallbackCategoryId, normalizeTagLabel } from "../../../shared/taxonomy.js";
@@ -8,6 +8,9 @@ import type { Database } from "./client.js";
 import { articleContents, articleTags, catalogEpoch, categories, modelRoles, scoreCategoryPrompts, scoreDefinitions, tags } from "./schema/enrichment.js";
 import { articles } from "./schema/import.js";
 import { processingTasks } from "./schema/processing.js";
+
+/** How the category was chosen; recorded in the task result. Manual or earlier assignments are kept, never replaced. */
+export type CategoryOrigin = 'classifier' | 'source_default' | 'existing_assignment';
 
 export type CategoryCandidate = {
   taskId: string;
@@ -20,6 +23,10 @@ export type CategoryCandidate = {
   assignmentRevision: number;
   catalogEpoch: number;
   categoryId: string;
+  /** Absent means classifier (the kernel always states it). */
+  categoryOrigin?: CategoryOrigin;
+  /** Source default tags, attached idempotently and only while active; absent means none. */
+  defaultTagIds?: string[];
   articleInputHash?: string;
   chainRoot?: ChainMetadataV1;
 };
@@ -27,7 +34,7 @@ export type CategoryCandidate = {
 export type CategoryPublication = { assignmentRevision: number; receipt: HandoffReceiptV1 };
 export type TagPublication = { assignmentRevision: number; catalogEpoch: number; receipt: HandoffReceiptV1 };
 
-export type TagCandidate = Omit<CategoryCandidate, 'prerequisiteId'> & {
+export type TagCandidate = Omit<CategoryCandidate, 'prerequisiteId' | 'categoryOrigin' | 'defaultTagIds'> & {
   prerequisiteTaskId: string;
   prerequisiteGeneration: number;
   categoryPrerequisiteId: string | null;
@@ -42,6 +49,8 @@ const candidateUuid = (value: unknown) => typeof value === 'string' && /^[0-9a-f
 const candidateRevision = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 2147483647;
 const validCategoryCandidate = (candidate: CategoryCandidate, at: Date) => Boolean(candidate &&
   [candidate.taskId, candidate.executionToken, candidate.articleId, candidate.categoryId].every(candidateUuid) &&
+  (candidate.categoryOrigin === undefined || ['classifier', 'source_default', 'existing_assignment'].includes(candidate.categoryOrigin)) &&
+  (candidate.defaultTagIds === undefined || (Array.isArray(candidate.defaultTagIds) && candidate.defaultTagIds.length <= 20 && candidate.defaultTagIds.every(candidateUuid))) &&
   (candidate.prerequisiteId === null || candidateUuid(candidate.prerequisiteId)) && typeof candidate.contentText === 'string' && candidate.contentText.trim() && candidate.contentRevision > 0 &&
   [candidate.generation, candidate.contentRevision, candidate.assignmentRevision, candidate.catalogEpoch].every(candidateRevision) &&
   at instanceof Date && Number.isFinite(at.getTime()));
@@ -199,19 +208,26 @@ export class CatalogStore {
       )).limit(1);
       if (newer) return null;
       const changed = article.categoryId !== category.id;
-      if (changed && article.assignmentRevision === 2147483647) return null;
-      const assignmentRevision = article.assignmentRevision + (changed ? 1 : 0);
+      // Attach only missing active default tags; one assignment revision covers category and tag changes together.
+      const defaultIds = [...new Set((candidate.defaultTagIds ?? []).map(id => id.toLowerCase()))];
+      const live = defaultIds.length ? await tx.select({ id: tags.id }).from(tags).where(and(inArray(tags.id, defaultIds), isNull(tags.archivedAt))).for('share') : [];
+      const linked = live.length ? new Set((await tx.select({ tagId: articleTags.tagId }).from(articleTags).where(and(eq(articleTags.articleId, article.id), inArray(articleTags.tagId, live.map(tag => tag.id))))).map(row => row.tagId)) : new Set<string>();
+      const toAttach = live.map(tag => tag.id).filter(id => !linked.has(id));
+      const bump = changed || toAttach.length > 0;
+      if (bump && article.assignmentRevision === 2147483647) return null;
+      const assignmentRevision = article.assignmentRevision + (bump ? 1 : 0);
       // A standalone fingerprint records the locked row, not request freshness.
       const receipt = decodeHandoffReceiptV1({ version: 1, taskId: task.id, generation: task.generation, action: 'category', articleId: article.id,
         prerequisiteId: task.prerequisiteId, categoryId: category.id, basis: { contentRevision: article.contentRevision, assignmentRevision,
           articleInputHash: candidate.chainRoot ? candidate.articleInputHash : articleFingerprint(article.title, article.sourceId) }, catalogEpoch: epoch.revision });
       if (!receipt) return null;
-      if (changed) {
+      if (toAttach.length) await tx.insert(articleTags).values(toAttach.map(tagId => ({ articleId: article.id, tagId }))).onConflictDoNothing();
+      if (bump) {
         const assigned = await tx.update(articles).set({ categoryId: category.id, assignmentRevision }).where(eq(articles.id, article.id))
           .returning({ id: articles.id, categoryId: articles.categoryId, assignmentRevision: articles.assignmentRevision });
         if (assigned.length !== 1 || assigned[0]?.categoryId !== category.id || assigned[0]?.assignmentRevision !== assignmentRevision) throw new Error('Category assignment update failed');
       }
-      const updated = await tx.update(processingTasks).set({ state: 'succeeded', result: { ...task.result, handoffReceipt: receipt }, errorCode: null, updatedAt: at, endedAt: at }).where(eq(processingTasks.id, task.id))
+      const updated = await tx.update(processingTasks).set({ state: 'succeeded', result: { ...task.result, handoffReceipt: receipt, categoryOrigin: candidate.categoryOrigin ?? 'classifier' }, errorCode: null, updatedAt: at, endedAt: at }).where(eq(processingTasks.id, task.id))
         .returning({ id: processingTasks.id, state: processingTasks.state, result: processingTasks.result });
       if (updated.length !== 1 || updated[0]?.state !== 'succeeded' || JSON.stringify(readHandoffReceipt(updated[0]?.result)) !== JSON.stringify(receipt)) throw new Error('Category task success update failed');
       return { assignmentRevision, receipt };

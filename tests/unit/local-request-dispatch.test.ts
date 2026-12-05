@@ -14,7 +14,7 @@ it.each(['category', 'tags'] as const)('bounds the exact local %s request before
     const model = { ...local, limits: { ...local.limits, maxRequestBytes } };
     const common = { ai: port, model, signal, tasks: { updateOwnedTask } };
     if (role === 'category') {
-      const input = { basis: { taskId: 'task', executionToken: 'token', articleId: 'a', generation: 1, prerequisiteId: null, contentRevision: 1, contentText: 'café 😀', assignmentRevision: 1, catalogEpoch: 1 }, title: 'title', content: 'café 😀', categories: [{ id: 'one', label: 'One' }], classifier: model, signal };
+      const input = { basis: { taskId: 'task', executionToken: 'token', articleId: 'a', generation: 1, prerequisiteId: null, contentRevision: 1, contentText: 'café 😀', assignmentRevision: 1, catalogEpoch: 1 }, title: 'title', content: 'café 😀', categories: [{ id: 'one', label: 'One' }], currentCategoryId: '00000000-0000-4000-8000-000000000001', sourceDefault: { categoryId: null, tagIds: [] }, classifier: model, signal };
       return categorize('task', 'token', { ...common, inputs: { loadResult: async () => ({ kind: 'loaded', input }) }, catalog: { publishCategoryCandidate: vi.fn() } });
     }
     const input = { basis: { taskId: 'task', contentRevision: 1 }, title: 'title', category: 'One', content: 'café 😀', generator: model };

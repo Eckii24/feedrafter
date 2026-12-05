@@ -13,7 +13,7 @@ it.each(['category', 'tags'] as const)('dispatches bounded labelled Unicode exce
   const common = { ai, tasks, model, signal: new AbortController().signal };
   const basis = { taskId: 'task', executionToken: 'token', articleId: 'a', generation: 1, prerequisiteId: null, contentRevision: 1, contentText: content, assignmentRevision: 1, catalogEpoch: 1 };
   const result = role === 'category'
-    ? await categorize('task', 'token', { ...common, inputs: { loadResult: async () => ({ kind: 'loaded', input: { basis, title: 'title', content, categories: [{ id: 'one', label: 'One' }], classifier: model, signal: common.signal } }) }, catalog: { publishCategoryCandidate: vi.fn() } })
+    ? await categorize('task', 'token', { ...common, inputs: { loadResult: async () => ({ kind: 'loaded', input: { basis, title: 'title', content, categories: [{ id: 'one', label: 'One' }], currentCategoryId: '00000000-0000-4000-8000-000000000001', sourceDefault: { categoryId: null, tagIds: [] }, classifier: model, signal: common.signal } }) }, catalog: { publishCategoryCandidate: vi.fn() } })
     : await assignTags('task', 'token', { ...common, inputs: { loadResult: async () => ({ kind: 'loaded', input: { basis, title: 'title', category: 'One', content, generator: model } }) } as unknown as Parameters<typeof assignTags>[2]['inputs'], catalog: { publishTagCandidate: vi.fn(), tagKeysFit: vi.fn() } });
   expect(result).toEqual({ kind: 'paused_auth' });
   const call = role === 'category' ? ai.classify.mock.calls[0] : ai.generate.mock.calls[0];
@@ -36,7 +36,7 @@ it.each(['category', 'tags'] as const)('retains the full revision basis when pub
   const publish = vi.fn().mockResolvedValue({});
   const common = { ai, model, signal: new AbortController().signal, tasks: { updateOwnedTask: vi.fn() } };
   const result = role === 'category'
-    ? await categorize('task', 'token', { ...common, inputs: { loadResult: async () => ({ kind: 'loaded', input: { basis, title: 'title', content, categories: [{ id: 'one', label: 'One' }], classifier: model, signal: common.signal } }) }, catalog: { publishCategoryCandidate: publish } })
+    ? await categorize('task', 'token', { ...common, inputs: { loadResult: async () => ({ kind: 'loaded', input: { basis, title: 'title', content, categories: [{ id: 'one', label: 'One' }], currentCategoryId: '00000000-0000-4000-8000-000000000001', sourceDefault: { categoryId: null, tagIds: [] }, classifier: model, signal: common.signal } }) }, catalog: { publishCategoryCandidate: publish } })
     : await assignTags('task', 'token', { ...common, inputs: { loadResult: async () => ({ kind: 'loaded', input: { basis, title: 'title', category: 'One', content, generator: model } }) } as unknown as Parameters<typeof assignTags>[2]['inputs'], catalog: { publishTagCandidate: publish, tagKeysFit: vi.fn().mockResolvedValue(true) } });
   expect(result).toEqual({ kind: 'published' });
   expect(publish).toHaveBeenCalledWith(expect.objectContaining(basis), expect.any(Date));
@@ -46,7 +46,7 @@ it('fails closed when metadata leaves no room for meaningful excerpts', async ()
   const updateOwnedTask = vi.fn().mockResolvedValue({});
   const classify = vi.fn<AiPort['classify']>();
   const basis = { taskId: 'task', executionToken: 'token', articleId: 'a', generation: 1, prerequisiteId: null, contentRevision: 1, contentText: content, assignmentRevision: 1, catalogEpoch: 1 };
-  const result = await categorize('task', 'token', { ai: { classify, generate: vi.fn(), createRestrictedSession: vi.fn() }, model, signal: new AbortController().signal, tasks: { updateOwnedTask }, inputs: { loadResult: async () => ({ kind: 'loaded', input: { basis, title: 'x'.repeat(20000), content, categories: [{ id: 'one', label: 'One' }], classifier: model, signal: new AbortController().signal } }) }, catalog: { publishCategoryCandidate: vi.fn() } });
+  const result = await categorize('task', 'token', { ai: { classify, generate: vi.fn(), createRestrictedSession: vi.fn() }, model, signal: new AbortController().signal, tasks: { updateOwnedTask }, inputs: { loadResult: async () => ({ kind: 'loaded', input: { basis, title: 'x'.repeat(20000), content, categories: [{ id: 'one', label: 'One' }], currentCategoryId: '00000000-0000-4000-8000-000000000001', sourceDefault: { categoryId: null, tagIds: [] }, classifier: model, signal: new AbortController().signal } }) }, catalog: { publishCategoryCandidate: vi.fn() } });
   expect(result).toEqual({ kind: 'needs_input' });
   expect(updateOwnedTask).toHaveBeenCalledWith('task', 'token', expect.objectContaining({ errorCode: 'context_too_large' }));
   expect(classify).not.toHaveBeenCalled();
