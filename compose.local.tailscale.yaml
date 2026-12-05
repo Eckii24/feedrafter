@@ -3,3 +3,6 @@ services:
   app:
     environment:
       APP_ORIGIN: https://hermes-vps.echo-skink.ts.net:3000
+  worker:
+    environment:
+      APP_ORIGIN: https://hermes-vps.echo-skink.ts.net:3000

@@ -37,9 +37,11 @@ it('exposes sanitized category and tag progress over real HTTP and emits task ch
     await f.database.pool.query("update processing_tasks set state='failed',error_code='synthetic_error',updated_at=now(),ended_at=now() where id=$1", [f.admitted.tagsTaskId]);
     await delay(2500);
     const text = received.join('');
-    expect(text).toContain(f.admitted.categoryTaskId);
-    expect(text).toContain(f.admitted.tagsTaskId);
-    expect(text).toContain('task.changed');
+    // Worker progress is one activity.changed per poll tick, identified by article; no per-task events.
+    expect(text).toContain('"type":"activity.changed"');
+    expect(text).toContain(f.article);
+    expect(text).not.toContain('task.changed');
+    expect(text).not.toContain(f.admitted.categoryTaskId);
     const changed = await (await get(f.admitted.categoryTaskId)).json();
     expect(changed).toMatchObject({ state: 'paused_auth', errorCode: 'auth_required' });
     expect(Object.keys(changed).sort()).toEqual(['action', 'articleId', 'createdAt', 'endedAt', 'errorCode', 'generation', 'id', 'scoreTargetId', 'state', 'updatedAt'].sort());

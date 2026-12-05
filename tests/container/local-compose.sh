@@ -29,6 +29,7 @@ fi
 cleanup() {
   "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
   docker image rm "$project-app" >/dev/null 2>&1 || true
+  docker image rm "$project-worker" >/dev/null 2>&1 || true
   rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -61,26 +62,26 @@ if (( failures < initial_failures + 2 )); then
 fi
 "${compose[@]}" exec -T postgres touch /tmp/bootstrap-release
 "${compose[@]}" up -d --wait postgres
-"${compose[@]}" build app
+"${compose[@]}" build app worker
 "${compose[@]}" run --rm --no-deps app migrate
-"${compose[@]}" up -d --wait app
+"${compose[@]}" up -d --wait app worker
 curl -fsS "http://127.0.0.1:$port/api/v1/health/ready" >/dev/null
 curl -fsS "http://127.0.0.1:$port/" >/dev/null
 "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U feedrafter -d feedrafter -c "insert into import_contexts (id,instance,account) values ('00000000-0000-4000-8000-000000000001','fixture','fixture')" >/dev/null
-"${compose[@]}" exec -T app sh -c 'printf fixture > /data/fixture'
+"${compose[@]}" exec -T worker sh -c 'printf fixture > /data/fixture'
 "${compose[@]}" down
-"${compose[@]}" up -d --wait app
+"${compose[@]}" up -d --wait app worker
 curl -fsS "http://127.0.0.1:$port/api/v1/health/ready" >/dev/null
 [ "$("${compose[@]}" exec -T postgres psql -U feedrafter -d feedrafter -Atc "select count(*) from import_contexts where instance='fixture'")" = 1 ]
 # Expansion belongs to the shell inside the app container.
 # shellcheck disable=SC2016
-"${compose[@]}" exec -T app sh -c 'test "$(cat /data/fixture)" = fixture'
+"${compose[@]}" exec -T worker sh -c 'test "$(cat /data/fixture)" = fixture'
 # Opt-in startup only: synthetic files, no article requests or provider traffic.
-"${compose[@]}" exec -T app sh -c 'umask 077; mkdir -p /data/pi-auth; chmod 700 /data/pi-auth; printf "{}" > /data/pi-auth/auth.json; printf "synthetic-key" > /data/pi-auth/typesafe-key'
-"${compose[@]}" stop app
+"${compose[@]}" exec -T worker sh -c 'umask 077; mkdir -p /data/pi-auth; chmod 700 /data/pi-auth; printf "{}" > /data/pi-auth/auth.json; printf "synthetic-key" > /data/pi-auth/typesafe-key'
+"${compose[@]}" stop app worker
 "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U feedrafter -d feedrafter -c "update model_roles set provider='openai-codex', model='gpt-6-luna' where role in ('tags','context_reduction')" >/dev/null
 export LOCAL_PROCESSING_ENABLED=true LOCAL_EXCLUSIVE_DB_ACK=true LOCAL_UNVERIFIED_SIZING_ACK=true LOCAL_CODEX_COST_ACK=true
 export LOCAL_CLASSIFIER_CONCURRENCY=1 LOCAL_AUTOMATIC_DAILY=1 LOCAL_AUTOMATIC_CONCURRENCY=1
-"${compose[@]}" up -d --force-recreate --wait app
+"${compose[@]}" up -d --force-recreate --wait app worker
 curl -fsS "http://127.0.0.1:$port/api/v1/health/ready" >/dev/null
 echo 'Local Compose migration, persistence and synthetic opt-in startup passed.'

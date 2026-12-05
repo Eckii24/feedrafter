@@ -1,38 +1,27 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
-import { prepareArticle, type ArticleQualityClassifier, type ArticleExtractionFallback } from '../../application/prepare-article.js';
+import { prepareArticle, type ArticleQualityClassifier } from '../../application/prepare-article.js';
 import type { PublicWeb } from '../../ports/public-web.js';
-import type { SourceFallbackPermission } from '../../ports/source-fallback-permission.js';
 import { ArticleJobs } from './article-jobs.js';
 import type { Database } from './client.js';
 import { ContentStore } from './content-store.js';
 import { articleContents, articles, processingTasks } from './schema/index.js';
+import { startPollLoop } from './poll-loop.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ARTICLES = 20;
+const active = ['waiting_dependency', 'queued', 'running', 'retry_wait', 'paused_budget', 'paused_auth', 'needs_input'];
 
-/** Explicit, first-time processing only. Does not provision queues, register workers, or recover tasks. */
-type Dependencies = {
-  db: Database; boss: PgBoss; web: PublicWeb; classifier: ArticleQualityClassifier;
-  fallback?: ArticleExtractionFallback; permission?: SourceFallbackPermission;
-};
-export async function processExplicitArticles(deps: Dependencies, articleIds: readonly string[], signal?: AbortSignal) {
-  return processArticles(deps, articleIds, signal);
-}
+export type ExplicitEnqueueResult =
+  | { articleId: string; kind: 'not_found' | 'ineligible' | 'already_started' }
+  | { articleId: string; kind: 'queued'; prepareTaskId: string };
 
-/** User-authorized retry only. A previous failed task may already have dispatched an AI call;
- * this starts a new call through the supplied classifier and its normal usage admission. */
-export async function retryFailedPreparation(deps: Dependencies, attempts: readonly { articleId: string; failedTaskId: string }[], signal?: AbortSignal) {
-  if (!Array.isArray(attempts) || attempts.length < 1 || attempts.length > MAX_ARTICLES ||
-      attempts.some(item => !item || typeof item.articleId !== 'string' || !uuid.test(item.articleId) ||
-        typeof item.failedTaskId !== 'string' || !uuid.test(item.failedTaskId))) throw new Error('Expected 1–20 distinct article IDs and failed task IDs');
-  const snapshot = attempts.map(item => ({ articleId: item.articleId.toLowerCase(), failedTaskId: item.failedTaskId.toLowerCase() }));
-  if (new Set(snapshot.map(item => item.articleId)).size !== snapshot.length) throw new Error('Expected 1–20 distinct article IDs and failed task IDs');
-  return processArticles(deps, snapshot.map(item => item.articleId), signal, new Map(snapshot.map(item => [item.articleId, item.failedTaskId])));
-}
-
-async function processArticles(deps: Dependencies, articleIds: readonly string[], signal?: AbortSignal, retry?: ReadonlyMap<string, string>) {
+/**
+ * Web side: records an explicit first-time preparation as a queued task and returns.
+ * Nothing here fetches content or calls a provider; the worker claims the task.
+ */
+export async function enqueueExplicitArticles(deps: { db: Database }, articleIds: readonly string[]): Promise<ExplicitEnqueueResult[]> {
   if (!Array.isArray(articleIds)) throw new Error('Expected 1–20 distinct article IDs');
   const snapshot = [...articleIds];
   if (snapshot.length < 1 || snapshot.length > MAX_ARTICLES || snapshot.some(id => typeof id !== 'string' || !uuid.test(id))) {
@@ -40,57 +29,122 @@ async function processArticles(deps: Dependencies, articleIds: readonly string[]
   }
   const ids = snapshot.map(id => id.toLowerCase());
   if (new Set(ids).size !== ids.length) throw new Error('Expected 1–20 distinct article IDs');
-  const content = new ContentStore(deps.db);
-  const jobs = new ArticleJobs(deps.db, deps.boss);
-  const results: Array<
-    | { articleId: string; kind: 'not_found' | 'ineligible' | 'already_started' }
-    | { articleId: string; kind: 'failed' | 'stale'; prepareTaskId: string }
-    | { articleId: string; kind: 'admission'; prepareTaskId: string; admission: Awaited<ReturnType<ArticleJobs['admitFirstPreparedArticle']>> }
-  > = [];
+  return enqueuePreparations(deps.db, ids);
+}
+
+/** User-authorized retry only. The worker starts a new provider call through normal usage admission. */
+export async function enqueueFailedPreparationRetry(deps: { db: Database }, attempts: readonly { articleId: string; failedTaskId: string }[]): Promise<ExplicitEnqueueResult[]> {
+  if (!Array.isArray(attempts) || attempts.length < 1 || attempts.length > MAX_ARTICLES ||
+      attempts.some(item => !item || typeof item.articleId !== 'string' || !uuid.test(item.articleId) ||
+        typeof item.failedTaskId !== 'string' || !uuid.test(item.failedTaskId))) throw new Error('Expected 1–20 distinct article IDs and failed task IDs');
+  const snapshot = attempts.map(item => ({ articleId: item.articleId.toLowerCase(), failedTaskId: item.failedTaskId.toLowerCase() }));
+  if (new Set(snapshot.map(item => item.articleId)).size !== snapshot.length) throw new Error('Expected 1–20 distinct article IDs and failed task IDs');
+  return enqueuePreparations(deps.db, snapshot.map(item => item.articleId), new Map(snapshot.map(item => [item.articleId, item.failedTaskId])));
+}
+
+async function enqueuePreparations(db: Database, ids: readonly string[], retry?: ReadonlyMap<string, string>): Promise<ExplicitEnqueueResult[]> {
+  const results: ExplicitEnqueueResult[] = [];
   for (const articleId of ids) {
-    signal?.throwIfAborted();
-    const token = randomUUID();
-    const started = await deps.db.transaction(async tx => {
+    results.push(await db.transaction(async tx => {
       const [article] = await tx.select().from(articles).where(eq(articles.id, articleId)).for('update');
-      if (!article) return { kind: 'not_found' as const };
-      if (!['article', 'video'].includes(article.kind) || !article.url) return { kind: 'ineligible' as const };
+      if (!article) return { articleId, kind: 'not_found' as const };
+      if (!['article', 'video'].includes(article.kind) || !article.url) return { articleId, kind: 'ineligible' as const };
       const history = await tx.select().from(processingTasks).where(eq(processingTasks.articleId, articleId)).orderBy(processingTasks.id).for('update');
       const [existingContent] = await tx.select({ articleId: articleContents.articleId }).from(articleContents).where(eq(articleContents.articleId, articleId)).for('share');
-      if (article.contentRevision !== 0 || existingContent) return { kind: 'already_started' as const };
+      if (article.contentRevision !== 0 || existingContent) return { articleId, kind: 'already_started' as const };
       let generation = 1;
-      let result: Record<string, unknown> | undefined;
+      let result: Record<string, unknown>;
       if (retry) {
         const prior = history.filter(task => task.action === 'prepare').sort((a, b) => b.generation - a.generation);
         const last = prior[0];
         if (!last || last.id !== retry.get(articleId) || prior.some(task => task.state !== 'failed' || !task.endedAt || task.generation < 1) ||
             new Set(prior.map(task => task.generation)).size !== prior.length ||
-            history.some(task => ['category', 'tags', 'scores'].includes(task.action) ||
-              ['waiting_dependency', 'queued', 'running', 'retry_wait', 'paused_budget', 'paused_auth', 'needs_input'].includes(task.state))) return { kind: 'already_started' as const };
+            history.some(task => ['category', 'tags', 'scores'].includes(task.action) || active.includes(task.state))) return { articleId, kind: 'already_started' as const };
         if (last.generation >= 2147483647) throw new RangeError('Task generation overflow');
         generation = last.generation + 1;
         result = { explicitPreparationRetry: { version: 1, previousTaskId: last.id } };
-      } else if (history.some(task => ['prepare', 'category', 'tags', 'scores'].includes(task.action))) return { kind: 'already_started' as const };
+      } else {
+        if (history.some(task => ['prepare', 'category', 'tags', 'scores'].includes(task.action))) return { articleId, kind: 'already_started' as const };
+        result = { explicitPreparation: { version: 1 } };
+      }
       const at = new Date();
-      const [task] = await tx.insert(processingTasks).values({ articleId, action: 'prepare', generation, state: 'running',
-        executionToken: token, attemptCount: 1, ...(result ? { result } : {}), createdAt: at, updatedAt: at, startedAt: at }).returning({ id: processingTasks.id });
+      const [task] = await tx.insert(processingTasks).values({ articleId, action: 'prepare', generation, state: 'queued', result, createdAt: at, updatedAt: at }).returning({ id: processingTasks.id });
       if (!task) throw new Error('Preparation task creation failed');
-      return { kind: 'started' as const, taskId: task.id, url: article.url, revision: article.contentRevision, generation };
-    }, { isolationLevel: 'read committed' });
-    if (started.kind !== 'started') { results.push({ articleId, kind: started.kind }); continue; }
-    const prepared = await prepareArticle({ web: deps.web, classifier: deps.classifier, content,
-      ...(deps.fallback ? { fallback: deps.fallback } : {}), ...(deps.permission ? { permission: deps.permission } : {}) }, {
-      context: { articleId, taskId: started.taskId, action: 'prepare', generation: started.generation, executionToken: token, expectedContentRevision: started.revision },
-      originalUrl: started.url, ...(signal ? { signal } : {}),
-    });
-    if (prepared.status !== 'succeeded') {
-      results.push({ articleId, kind: prepared.status, prepareTaskId: started.taskId });
-      signal?.throwIfAborted();
-      continue;
-    }
-    signal?.throwIfAborted();
-    // Admission owns its task/queue transaction. Never retry an ambiguous failure here.
-    const admission = await jobs.admitFirstPreparedArticle(articleId, started.taskId, new Date());
-    results.push({ articleId, kind: 'admission', prepareTaskId: started.taskId, admission });
+      return { articleId, kind: 'queued' as const, prepareTaskId: task.id };
+    }, { isolationLevel: 'read committed' }));
   }
   return results;
+}
+
+type Worker = { db: Database; boss: PgBoss; web: PublicWeb; classifier: ArticleQualityClassifier };
+
+/**
+ * Worker side: claims one queued explicit preparation, re-checks eligibility at claim time,
+ * runs it under its execution token and admits the category/tags/scores tasks on success.
+ * Returns false when nothing was queued. A claim whose article changed meanwhile fails the task.
+ */
+export async function runNextExplicitPreparation(deps: Worker, signal?: AbortSignal): Promise<boolean> {
+  signal?.throwIfAborted();
+  const token = randomUUID();
+  const claimed = await deps.db.transaction(async tx => {
+    const found = await tx.execute<{ id: string; article_id: string; generation: number; url: string | null; kind: string; content_revision: number; has_content: boolean; conflict: boolean }>(sql`
+      select t.id, t.article_id, t.generation, a.url, a.kind, a.content_revision,
+        exists(select 1 from article_contents c where c.article_id = a.id) as has_content,
+        exists(select 1 from processing_tasks x where x.article_id = a.id and x.id <> t.id
+          and (x.action <> 'prepare' or x.state in ('waiting_dependency','queued','running','retry_wait','paused_budget','paused_auth','needs_input'))) as conflict
+      from processing_tasks t join articles a on a.id = t.article_id
+      where t.action = 'prepare' and t.state = 'queued'
+        and (t.result->'explicitPreparation'->>'version' = '1' or t.result->'explicitPreparationRetry'->>'version' = '1')
+      order by t.created_at, t.id limit 1 for update of t skip locked`);
+    const row = found.rows[0];
+    if (!row) return null;
+    const at = new Date();
+    if (!['article', 'video'].includes(row.kind) || !row.url) {
+      await tx.update(processingTasks).set({ state: 'failed', errorCode: 'processing_ineligible', updatedAt: at, endedAt: at }).where(eq(processingTasks.id, row.id));
+      return { settled: true as const };
+    }
+    if (row.content_revision !== 0 || row.has_content || row.conflict) {
+      await tx.update(processingTasks).set({ state: 'failed', errorCode: 'processing_conflict', updatedAt: at, endedAt: at }).where(eq(processingTasks.id, row.id));
+      return { settled: true as const };
+    }
+    await tx.update(processingTasks).set({ state: 'running', executionToken: token, attemptCount: sql`${processingTasks.attemptCount} + 1`, startedAt: at, updatedAt: at })
+      .where(sql`${processingTasks.id} = ${row.id} and ${processingTasks.state} = 'queued'`);
+    return { settled: false as const, taskId: row.id, articleId: row.article_id, url: row.url, revision: row.content_revision, generation: row.generation };
+  });
+  if (!claimed || claimed.settled) return !!claimed;
+  const { taskId, articleId, url, revision, generation } = claimed;
+  let prepared: Awaited<ReturnType<typeof prepareArticle>>;
+  try {
+    prepared = await prepareArticle({ web: deps.web, classifier: deps.classifier, content: new ContentStore(deps.db) }, {
+      context: { articleId, taskId, action: 'prepare', generation, executionToken: token, expectedContentRevision: revision },
+      originalUrl: url!, ...(signal ? { signal } : {}),
+    });
+  } catch (error) {
+    // Publication may have committed. Fence by token and never re-run the provider call here.
+    await deps.db.update(processingTasks).set({
+      state: sql`case when ${processingTasks.state} = 'running' then 'failed' else ${processingTasks.state} end`,
+      errorCode: 'publication_unknown', updatedAt: new Date(), endedAt: new Date(),
+    }).where(sql`${processingTasks.id} = ${taskId} and ${processingTasks.executionToken} = ${token} and ${processingTasks.state} in ('running', 'succeeded')`);
+    throw error;
+  }
+  if (prepared.status === 'stale') {
+    const at = new Date();
+    await deps.db.update(processingTasks).set({ state: 'superseded', errorCode: 'stale_basis', updatedAt: at, endedAt: at })
+      .where(sql`${processingTasks.id} = ${taskId} and ${processingTasks.state} = 'running' and ${processingTasks.executionToken} = ${token}`);
+  }
+  if (prepared.status === 'succeeded') {
+    try { await new ArticleJobs(deps.db, deps.boss).admitFirstPreparedArticle(articleId, taskId, new Date()); }
+    catch (error) {
+      // The admission transaction may have committed despite an ambiguous error; do not retry it.
+      await deps.db.update(processingTasks).set({ errorCode: 'admission_unknown', updatedAt: new Date() })
+        .where(sql`${processingTasks.id} = ${taskId} and ${processingTasks.state} = 'succeeded' and ${processingTasks.executionToken} = ${token}`);
+      throw error;
+    }
+  }
+  return true;
+}
+
+/** Serial worker loop for queued explicit preparations. */
+export function startExplicitPreparationWorker(deps: Worker): { close(): Promise<void> } {
+  return startPollLoop(signal => runNextExplicitPreparation(deps, signal), { intervalMs: 2000, failure: 'Explicit preparation failed unexpectedly; inspect persisted tasks' });
 }

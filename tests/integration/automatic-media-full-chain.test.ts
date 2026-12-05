@@ -9,7 +9,7 @@ import { provisionImportQueues } from '../../src/server/adapters/postgres/import
 import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';
 import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
-import { buildApplication } from '../../src/server/composition-root.js';
+import { startRuntime } from '../helpers/runtime.js';
 import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
 import type { AiPort } from '../../src/server/ports/ai.js';
 
@@ -20,7 +20,7 @@ it.each([{ includeContent: true, automaticDaily: 50 }, { includeContent: false, 
   const container = docker('run', '--detach', '--rm', '--pull=never', '--name', `feedrafter-media-chain-${randomUUID()}`, '--tmpfs', '/var/lib/postgresql:rw', '-e', 'POSTGRES_PASSWORD=disposable-test-only', '-e', 'POSTGRES_DB=feedrafter_test', '-p', '127.0.0.1::5432', 'postgres:18');
   let db: ReturnType<typeof createDatabase> | undefined;
   let boss: PgBoss | undefined;
-  let app: Awaited<ReturnType<typeof buildApplication>> | undefined;
+  let app: Awaited<ReturnType<typeof startRuntime>> | undefined;
   try {
     const port = /^127\.0\.0\.1:(\d+)$/.exec(docker('port', container, '5432/tcp'));
     if (!port) throw new Error('Unexpected disposable port');
@@ -48,7 +48,7 @@ it.each([{ includeContent: true, automaticDaily: 50 }, { includeContent: false, 
     const player = { videoDetails: { videoId: 'abcdefghijk', lengthSeconds: '1601' }, captions: { playerCaptionsTracklistRenderer: { captionTracks: [{ baseUrl: 'https://www.youtube.com/api/timedtext?v=abcdefghijk&lang=en', languageCode: 'en' }] } } };
     const calls: { role: string; serialized: string }[] = [];
     const terminal = { status: 'succeeded' as const, inputTokens: null, outputTokens: null, costUsd: null, tokensSource: 'unknown' as const, costSource: 'unknown' as const, outcomeCode: null };
-    app = await buildApplication({ databaseUrl: url, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], fresh, localProcessing: { classifierConcurrency: 1, automaticDaily, automaticConcurrency: 1, typesafeKey: 'not-used' } }, {
+    app = await startRuntime({ databaseUrl: url, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], fresh, localProcessing: { classifierConcurrency: 1, automaticDaily, automaticConcurrency: 1, typesafeKey: 'not-used' } }, {
       web: { async get(input) {
         const path = new URL(input).pathname;
         if (path !== '/watch' && path !== '/api/timedtext') throw new Error(`Unexpected web request ${path}`);

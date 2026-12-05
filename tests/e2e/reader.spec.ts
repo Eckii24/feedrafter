@@ -100,8 +100,10 @@ test('deleted external score recovers once after SSE invalidation and reconnect'
   await expect.poll(() => queries.some(q => q.get('cursor') === 'next-page')).toBe(true);
   const scoreBeforeMessage = queries.filter(q => q.get('sort') === 'score').length;
   await page.evaluate(() => window.dispatchEvent(new Event('test-sse-message')));
-  await expect(page.getByText('Seite 1', { exact: true })).toBeVisible();
+  // Events reload in place: the current page is kept, never reset to page 1.
   await expect.poll(() => queries.filter(q => q.get('sort') === 'score').length).toBe(scoreBeforeMessage + 1);
+  expect(queries.at(-1)?.get('cursor')).toBe('next-page');
+  await expect(page.getByText('Seite 2', { exact: true })).toBeVisible();
   expect(catalogLoads).toBe(1);
   const dateBeforeDeletion = queries.filter(q => q.get('sort') === 'date').length;
   deleted = true;
@@ -226,7 +228,7 @@ test('article catalog preserves drafts through unrelated SSE and resets after a 
     class TestEventSource {
       onopen: (() => void) | null = null;
       onmessage: ((event: MessageEvent) => void) | null = null;
-      constructor() { window.addEventListener('test-pipeline-changed', () => this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'pipeline.changed', entityId: 'runs' }) }))); }
+      constructor() { window.addEventListener('test-pipeline-changed', () => this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'catalog.changed', entityId: 'catalog' }) }))); }
       close() {}
     }
     window.EventSource = TestEventSource as unknown as typeof EventSource;

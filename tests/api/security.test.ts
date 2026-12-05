@@ -115,7 +115,7 @@ describe('HTTP security and contracts', () => {
       const changed = new Promise<string>(resolve => healthy!.once('data', chunk => resolve(String(chunk))));
       const start = () => app.inject({ method: 'POST', url: '/api/v1/pipeline/runs', headers: { host: 'localhost:3000' }, payload: {} });
       expect((await start()).statusCode).toBe(202);
-      expect(await changed).toContain('pipeline.changed');
+      expect(await changed).toContain('activity.changed');
       await closed;
       expect(slowResponse?.destroyed).toBe(true);
       const expectedWrites = mode === 'write returns false' ? 2 : 1;

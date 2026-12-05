@@ -36,6 +36,8 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  // Bumped by activity.changed: refreshes list scores in place (no page or cursor reset).
+  const [activity, setActivity] = useState(0);
   const [catalogChanges, setCatalogChanges] = useState(0);
   const [runId, setRunId] = useState<string | null>(null);
   const [run, setRun] = useState<Run | null>(null);
@@ -63,10 +65,20 @@ export default function App() {
   }, [invalidate]);
   useEffect(() => {
     const events = new EventSource('/api/v1/events');
-    events.onopen = invalidate;
-    events.onmessage = invalidate;
+    const bump = () => setActivity(n => n + 1);
+    // A (re)connect may have missed messages: reload everything, but keep the current page.
+    events.onopen = () => setRefresh(n => n + 1);
+    events.onmessage = (event?: MessageEvent) => {
+      type Message = { type?: string; articleIds?: unknown };
+      let data: Message | null;
+      try { data = typeof event?.data === 'string' ? JSON.parse(event.data) as Message : null; } catch { data = null; }
+      if (data?.type !== 'activity.changed') { setRefresh(n => n + 1); return; }
+      bump();
+      // The open article reloads only when its own tasks changed.
+      if (Array.isArray(data.articleIds) && selectedRef.current && data.articleIds.includes(selectedRef.current)) setRefresh(n => n + 1);
+    };
     return () => events.close();
-  }, [invalidate]);
+  }, []);
   useEffect(() => {
     if (!online || settings || preferences || !needsSources) return;
     let current = true;
@@ -135,7 +147,7 @@ export default function App() {
       .then(result => { if (current) setListScores({ page, items: new Map(result.items.map(item => [item.articleId, item.scores])), failed: false }); })
       .catch(() => { if (current) setListScores({ page, items: new Map(), failed: true }); });
     return () => { current = false; };
-  }, [page, online]);
+  }, [page, online, activity]);
   useEffect(() => {
     if (!selected || !online) return;
     const seq = ++detailSequence.current;

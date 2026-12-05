@@ -123,7 +123,8 @@ test('explicit processing reports admission and authoritative task failure', asy
     ] } : { eligibility: 'eligible', tasks: [] } });
     writes++;
     expect(route.request().postDataJSON()).toEqual({});
-    return route.fulfill({ json: { kind: 'admitted', prepareTaskId: 'prepare', categoryTaskId: 'category', tagsTaskId: 'tags', scoreTaskIds: [] } });
+    // The web only accepts the request; the worker runs the preparation and admits the handoff later.
+    return route.fulfill({ status: 202, json: { kind: 'queued', prepareTaskId: 'prepare' } });
   });
   await page.route('**/api/v1/processing-tasks/*', route => {
     const taskId = new URL(route.request().url()).pathname.split('/').at(-1);

@@ -1,4 +1,5 @@
 # Private VPN/network only: this app has no user authentication. Do not expose publicly.
+# One image, two services: `app` serves HTTP and records requests; `worker` executes all background work.
 services:
   app:
     image: feedrafter:local
@@ -8,12 +9,30 @@ services:
       APP_ORIGIN: ${APP_ORIGIN:?Set the exact external browser origin}
       HOST: 0.0.0.0
       PORT: "3000"
+      # Web needs only the enablement flag; the worker holds the Karakeep URL and token.
       # Disabled until the deployed Karakeep response contract is independently verified.
+      KARAKEEP_ENABLED: ${KARAKEEP_ENABLED:-false}
+    ports:
+      - "127.0.0.1:3000:3000"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=1770
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    init: true
+    stop_grace_period: 40s
+  worker:
+    image: feedrafter:local
+    build: .
+    command: ["worker"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to an external PostgreSQL database}
+      APP_ORIGIN: ${APP_ORIGIN:?Set the exact external browser origin}
       KARAKEEP_ENABLED: ${KARAKEEP_ENABLED:-false}
       KARAKEEP_BASE_URL: ${KARAKEEP_BASE_URL:-}
       KARAKEEP_TOKEN_FILE: ${KARAKEEP_TOKEN_FILE:-/data/karakeep-token}
-    ports:
-      - "127.0.0.1:3000:3000"
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=1770
@@ -23,6 +42,13 @@ services:
         target: /data
         bind:
           create_host_path: false
+    # No HTTP port: the worker is healthy while it has written a heartbeat in the last 60 seconds.
+    healthcheck:
+      test: ["CMD", "node", "-e", "const {Client}=require('pg');const c=new Client({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:4000});c.connect().then(()=>c.query(`select 1 from worker_heartbeats where seen_at > now() - interval '60 seconds'`)).then(r=>{process.exitCode=r.rowCount?0:1}).catch(()=>{process.exitCode=1}).finally(()=>c.end().catch(()=>{}))"]
+      interval: 30s
+      timeout: 6s
+      start_period: 20s
+      retries: 3
     security_opt:
       - no-new-privileges:true
     cap_drop:

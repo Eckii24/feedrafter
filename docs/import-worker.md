@@ -1,15 +1,16 @@
 # Import worker
 
-Node 24.21.0 and PostgreSQL are required. Provision explicitly with administrative database credentials, then run with runtime credentials:
+Imports run in the `worker` process: `npm run worker`, or the `worker` Compose service. Node 24.21.0 and PostgreSQL are required. Migrate first (`npm run db:migrate` also provisions the pg-boss queues), then start the worker with runtime credentials:
 
 ```sh
-mise exec node@24.21.0 -- npm run build:foundation
-DATABASE_URL=... mise exec node@24.21.0 -- npm run import:provision
-DATABASE_URL=... FRESHRSS_BASE_URL=... FRESHRSS_EMAIL=... FRESHRSS_API_PASSWORD=... mise exec node@24.21.0 -- npm run import:worker
+mise exec node@24.21.0 -- npm run build
+DATABASE_URL=... APP_ORIGIN=... FRESHRSS_ENABLED=true FRESHRSS_BASE_URL=... FRESHRSS_EMAIL=... FRESHRSS_API_PASSWORD_FILE=/absolute/path/to/password mise exec node@24.21.0 -- npm run worker
 ```
 
-`FRESHRSS_BASE_URL` ends in `/api/greader.php`; the password is the FreshRSS API password. Use environment injection or a secret manager, not literal credentials in shell history. Runtime does not run migrations or create queues. Provisioning installs the app schema and pg-boss queues. The worker schedules a wake each minute; the persisted settings control the elapsed interval (default four hours) and enablement. Startup coalesces overdue work into one import for the configured context. The worker accepts SIGTERM/SIGINT for shutdown.
+`FRESHRSS_BASE_URL` ends in `/api/greader.php`; the password is the FreshRSS API password, read from a file or the environment, never from a literal in shell history. `serve` needs only `FRESHRSS_BASE_URL` and `FRESHRSS_EMAIL` to record import starts; the password is read by the worker only.
 
-Production FreshRSS mutations remain hard-disabled in `FreshRssClient`, regardless of configuration. Failed/disabled acknowledgements stay pending with run counts; no production acknowledgement may be enabled until V5 and digest compatibility are independently established. No live FreshRSS access is required by tests.
+Runtime does not run migrations or create queues. The worker schedules a wake each minute; persisted settings control the elapsed interval (default four hours) and enablement. Startup coalesces overdue work into one import for the configured context. The worker refuses to start while another worker holds its lock, and it accepts SIGTERM/SIGINT for shutdown.
 
-This standalone worker is scoped to its single configured context. `startImportWorkers` accepts a context-to-client factory for hosts supporting multiple contexts. Existing historical contexts are not scheduled by the standalone worker. Article preparation/processing is not implemented in this delivery; the worker stores metadata and acknowledgement intents but does not fabricate preparation tasks or results.
+Production FreshRSS mutations remain hard-disabled in `FreshRssClient`, regardless of configuration. Failed or disabled acknowledgements stay pending with run counts; no production acknowledgement may be enabled until V5 and digest compatibility are independently established. No live FreshRSS access is required by tests.
+
+The worker is scoped to its configured context. `startImportWorkers` accepts a context-to-client factory for hosts supporting multiple contexts; historical contexts are not scheduled by the worker.

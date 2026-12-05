@@ -8,17 +8,19 @@ import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-ad
 import type { UsageService } from '../../src/server/application/usage.js';
 import { buildApplication } from '../../src/server/composition-root.js';
 import type { AppConfig } from '../../src/server/config.js';
+import { startRuntime } from '../helpers/runtime.js';
 import type { AiPort } from '../../src/server/ports/ai.js';
 import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
 import { linkedScoreFixture } from '../helpers/linked-score-fixture.js';
 import { eventually } from '../helpers/article-processing-fixture.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 
-it('wires only explicit local processing, enforces remaining admission caps, and recovers pending queues', async () => {
+it('keeps the web process enqueue-only, runs explicit processing in the worker, enforces admission caps and recovers pending queues', async () => {
   const db = await createUsageDatabase();
   const url = db.pool.options.connectionString!;
   const boss = new PgBoss({ connectionString: url }); boss.on('error', () => {});
-  let app: Awaited<ReturnType<typeof buildApplication>> | undefined;
+  let app: Awaited<ReturnType<typeof startRuntime>> | undefined;
+  let web: Awaited<ReturnType<typeof buildApplication>> | undefined;
   try {
     await migrateDatabase(db.pool);
     await boss.start(); await provisionArticleQueues(boss); await provisionScoreQueue(boss); await boss.stop();
@@ -33,6 +35,8 @@ it('wires only explicit local processing, enforces remaining admission caps, and
     const rows = await imports.importPageWithIdentities(context.id, [0, 1, 2].map(() => ({ id: randomUUID(), title: 'Synthetic report', url: `https://example.com/${randomUUID()}`, author: null, publishedAt: null, feedId: null, feedTitle: null })), new Date());
     const selected = rows[0]!.id; const capped = rows[1]!.id; const unselected = rows[2]!.id;
     const base: AppConfig = { databaseUrl: url, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [] };
+    const serve = (localProcessingEnabled: boolean) => buildApplication({ databaseUrl: url, origin: base.origin, host: base.host, port: base.port, trustedProxies: [], karakeepEnabled: false, localProcessingEnabled });
+    const localProcessing = { classifierConcurrency: 1, automaticDaily: 1, automaticConcurrency: 1, typesafeKey: 'not-used' };
     let usage: UsageService | undefined;
     const calls: string[] = [];
     const overrides = {
@@ -60,18 +64,19 @@ it('wires only explicit local processing, enforces remaining admission caps, and
         };
       },
     };
-    app = await buildApplication(base, overrides);
+    web = await serve(false);
     const request = { method: 'POST' as const, url: `/api/v1/articles/${selected}/processing`, headers: { host: 'localhost:3000', 'content-type': 'application/json' }, payload: '{}' };
-    expect((await app.app.inject(request)).statusCode).toBe(503);
-    expect((await app.app.inject({ method: 'POST', url: `/api/v1/articles/${linked.article}/scores/retry`, headers: { host: 'localhost:3000', origin: 'http://localhost:3000' }, payload: { failedTaskId: linked.score.id } })).statusCode).toBe(503);
+    expect((await web.app.inject(request)).statusCode).toBe(503);
+    expect((await web.app.inject({ method: 'POST', url: `/api/v1/articles/${linked.article}/scores/retry`, headers: { host: 'localhost:3000', origin: 'http://localhost:3000' }, payload: { failedTaskId: linked.score.id } })).statusCode).toBe(503);
     expect(usage).toBeUndefined();
-    await app.close(); app = undefined;
-    app = await buildApplication({ ...base, localProcessing: { classifierConcurrency: 1, automaticDaily: 1, automaticConcurrency: 1, typesafeKey: 'not-used' } }, overrides);
+    await web.close(); web = undefined;
+    // Web and worker: the web request only records the preparation; the worker runs it and admits the handoff.
+    app = await startRuntime({ ...base, localProcessing }, overrides);
     expect(calls).toEqual([]);
     // Re-evaluation is wired with local processing (previously always 503).
     expect((await app.app.inject({ ...request, url: `/api/v1/articles/${randomUUID()}/reevaluations` })).statusCode).toBe(404);
     const response = await app.app.inject(request);
-    expect(response.statusCode).toBe(200); expect(response.json().kind).toBe('admitted');
+    expect(response.statusCode).toBe(202); expect(response.json().kind).toBe('queued');
     await eventually(async () => (await db.pool.query("select count(*)::int as n from processing_tasks where article_id=$1 and action='scores' and state='succeeded'", [selected])).rows[0].n === 1);
     expect(calls).toEqual(['quality', 'category', 'tags', 'scores']);
     expect((await db.pool.query('select count(*)::int as n from processing_tasks where article_id=$1', [unselected])).rows[0].n).toBe(0);
@@ -103,12 +108,13 @@ it('wires only explicit local processing, enforces remaining admission caps, and
     await app.close(); app = undefined;
     const queue = new PgBoss({ connectionString: url }); queue.on('error', () => {}); await queue.start();
     try { await queue.send('category', { taskId: randomUUID() }, { startAfter: 3600 }); } finally { await queue.stop(); }
-    app = await buildApplication(base, overrides);
+    // The web process starts without any worker and leaves queued jobs untouched.
+    web = await serve(true);
+    expect((await web.app.inject({ method: 'GET', url: '/api/v1/health/ready', headers: { host: 'localhost:3000' } })).statusCode).toBe(200);
     expect((await db.pool.query("select count(*)::int as n from pgboss.job where name='category' and state='created'")).rows[0].n).toBe(1);
-    await app.close(); app = undefined;
-    // A pending job no longer blocks startup: it is kept and its claim is fenced by task state.
-    app = await buildApplication({ ...base, localProcessing: { classifierConcurrency: 1, automaticDaily: 1, automaticConcurrency: 1, typesafeKey: 'not-used' } }, overrides);
-    expect((await app.app.inject({ method: 'GET', url: '/api/v1/health/ready', headers: { host: 'localhost:3000' } })).statusCode).toBe(200);
+    await web.close(); web = undefined;
+    // A pending job no longer blocks startup: the worker keeps it and its claim is fenced by task state.
+    app = await startRuntime({ ...base, localProcessing }, overrides);
     await eventually(async () => (await db.pool.query("select count(*)::int as n from pgboss.job where name='category' and state in ('created','active','completed')")).rows[0].n >= 1);
-  } finally { await app?.close(); await boss.stop().catch(() => {}); await db.dispose(); }
+  } finally { await web?.close(); await app?.close(); await boss.stop().catch(() => {}); await db.dispose(); }
 }, 90000);

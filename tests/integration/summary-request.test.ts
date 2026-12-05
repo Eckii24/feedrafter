@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { eventually } from '../helpers/article-processing-fixture.js';
 import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
-import { recoverInterruptedSummaries, SummaryJobs } from '../../src/server/adapters/postgres/summary-jobs.js';
+import { recoverInterruptedSummaries, startSummaryWorker, SummaryRequests } from '../../src/server/adapters/postgres/summary-jobs.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import { UsageAttemptError } from '../../src/server/application/usage.js';
 import type { AiPort } from '../../src/server/ports/ai.js';
@@ -26,9 +26,10 @@ async function article(quality = 'usable', text = 'Stored article text with conc
   await db.pool.query("insert into article_contents(article_id,revision,text,quality,captured_at) values ($1,1,$2,$3,now())", [id, text, quality]);
   return id;
 }
+/** Web requests are recorded; the worker loop, the only executor, runs them. */
 async function app(generate: AiPort['generate']) {
-  const jobs = new SummaryJobs(db.db, { generate }, () => policy);
-  const http = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [], summaries: jobs });
+  const jobs = startSummaryWorker(db.db, { generate }, () => policy);
+  const http = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [], summaries: new SummaryRequests(db.db) });
   return { http, jobs, request: (id: string, body: object = {}) => http.inject({ method: 'POST', url: `/api/v1/articles/${id}/summary`, headers, payload: JSON.stringify(body) }),
     read: async (id: string) => (await http.inject({ url: `/api/v1/articles/${id}/summary`, headers: { host: 'localhost:3000' } })).json() };
 }
@@ -130,6 +131,22 @@ describe('explicit summary requests', () => {
       await jobs.close();
     } finally { await http.close(); }
   }, 60000);
+
+  it('keeps a queued request for the worker across restarts and fails only an interrupted running one', async () => {
+    const generate = vi.fn<AiPort['generate']>().mockResolvedValue({ kind: 'completed', value: { text: 'Aus der Warteschlange.', usage: null } });
+    const id = await article();
+    const http = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [], summaries: new SummaryRequests(db.db) });
+    try { expect((await http.inject({ method: 'POST', url: `/api/v1/articles/${id}/summary`, headers, payload: '{}' })).statusCode).toBe(202); }
+    finally { await http.close(); }
+    expect(await recoverInterruptedSummaries(db.db)).toBe(0);
+    expect((await db.pool.query("select state from processing_tasks where article_id=$1 and action='summary'", [id])).rows).toEqual([{ state: 'queued' }]);
+    expect(generate).not.toHaveBeenCalled();
+    const worker = startSummaryWorker(db.db, { generate }, () => policy);
+    try {
+      await eventually(async () => (await db.pool.query("select state from processing_tasks where article_id=$1 and action='summary'", [id])).rows[0]?.state === 'succeeded');
+      expect(generate).toHaveBeenCalledOnce();
+    } finally { await worker.close(); }
+  }, 30000);
 
   it('is unavailable without local processing and marks interrupted requests at startup', async () => {
     const http = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [] });

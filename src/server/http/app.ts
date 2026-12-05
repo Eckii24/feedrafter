@@ -3,7 +3,8 @@ import swagger from '@fastify/swagger';
 import fastifyStatic from '@fastify/static';
 import { resolve } from 'node:path';
 import { registerArticleContentRoute } from './article-content.js';
-import { SummarySettings, type SummaryJobs } from '../adapters/postgres/summary-jobs.js';
+import { SummarySettings, type SummaryRequests } from '../adapters/postgres/summary-jobs.js';
+import { readActivity } from '../adapters/postgres/activity-store.js';
 import { MAX_SUMMARY_PROMPT } from '../../shared/summaries.js';
 import { listReaderArticles, InvalidCursor, type ReaderQuery } from '../adapters/postgres/reader-query.js';
 import { ReaderStore } from '../adapters/postgres/reader-store.js';
@@ -26,10 +27,10 @@ import type { ImportJobs } from '../adapters/postgres/import-jobs.js';
 import type { KarakeepJobs } from '../adapters/postgres/karakeep-jobs.js';
 import type { ScoreAdmission } from '../adapters/postgres/score-admission.js';
 import type { ArticleJobs } from '../adapters/postgres/article-jobs.js';
-import type { processExplicitArticles, retryFailedPreparation } from '../adapters/postgres/explicit-article-processing.js';
+import type { ExplicitEnqueueResult } from '../adapters/postgres/explicit-article-processing.js';
 import type pg from 'pg';
 
-export interface HttpDependencies { db: Database; pool: pg.Pool; origin: string; trustedProxies: string[]; imports?: { jobs: ImportJobs; contextId: string }; karakeep?: KarakeepJobs; scoreAdmission?: ScoreAdmission; retryScore?: ScoreAdmission['retryFailed']; retryPipeline?: (articleId: string, failedTaskId: string) => ReturnType<ArticleJobs['retryFailedPipeline']>; processArticles?: (ids: readonly string[]) => ReturnType<typeof processExplicitArticles>; retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => ReturnType<typeof retryFailedPreparation>; summaries?: Pick<SummaryJobs, 'request'> }
+export interface HttpDependencies { db: Database; pool: pg.Pool; origin: string; trustedProxies: string[]; imports?: { jobs: ImportJobs; contextId: string }; karakeep?: KarakeepJobs; scoreAdmission?: ScoreAdmission; retryScore?: ScoreAdmission['retryFailed']; retryPipeline?: (articleId: string, failedTaskId: string) => ReturnType<ArticleJobs['retryFailedPipeline']>; processArticles?: (ids: readonly string[]) => Promise<ExplicitEnqueueResult[]>; retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => Promise<ExplicitEnqueueResult[]>; summaries?: Pick<SummaryRequests, 'request'> }
 const uuid = { type: 'string', format: 'uuid' } as const;
 const idParams = { type: 'object', additionalProperties: false, required: ['id'], properties: { id: uuid } } as const;
 const errorSchema = { type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'requestId'], properties: { code: { type: 'string' }, message: { type: 'string' }, requestId: { type: 'string' } } } } } as const;
@@ -65,7 +66,7 @@ const summarySchema = { oneOf: [
 const mailContentSchema = { type: 'object', required: ['status', 'text', 'quality', 'limitation', 'failureCode', 'sourceUrl', 'capturedAt'], properties: { status: { enum: ['missing', 'limited', 'available'] }, text: nullableString, quality: nullableString, limitation: nullableString, failureCode: nullableString, sourceUrl: nullableString, capturedAt: nullableString } } as const;
 const missingContentSchema = { type: 'object', required: ['status', 'text'], properties: { status: { const: 'missing' }, text: { type: 'null' } } } as const;
 // Bump with every new migration (drizzle/meta/_journal.json "when").
-const LATEST_MIGRATION_VERSION = '1794510991280';
+const LATEST_MIGRATION_VERSION = '1796499876168';
 const mailItemSchema = { type: 'object', required: ['id', 'url', 'title', 'sourceId', 'sourceTitle', 'author', 'publishedAt', 'importedAt', 'kind', 'selectedAt', 'content', 'transcript', 'summary'], properties: { id: uuid, url: nullableString, title: nullableString, sourceId: nullableString, sourceTitle: nullableString, author: nullableString, publishedAt: nullableString, importedAt: { type: 'string' }, kind: { enum: ['article', 'video'] }, selectedAt: { type: 'string' }, content: mailContentSchema, transcript: missingContentSchema, summary: { oneOf: [missingContentSchema, { type: 'object', required: ['status', 'text'], properties: { status: { enum: ['available', 'limited'] }, text: { type: 'string' } } }] } } } as const;
 const runSchema = { type: 'object', required: ['id', 'contextId', 'status', 'phase', 'fetchedCount', 'confirmedCount', 'pendingCount', 'startedAt', 'endedAt', 'errorCode'], properties: {
   id: uuid, contextId: uuid, status: { type: 'string' }, phase: { type: 'string' }, fetchedCount: { type: 'integer' }, confirmedCount: { type: 'integer' }, pendingCount: { type: 'integer' }, startedAt: { type: 'string' }, endedAt: nullableString, errorCode: nullableString,
@@ -82,24 +83,35 @@ export async function buildHttpApp(deps: HttpDependencies) {
   await app.register(swagger, { openapi: { info: { title: 'Feedrafter API', version: '1.0.0' } } });
   const reader = new ReaderStore(deps.db); const summaries = new SummaryStore(deps.db); const summarySettings = new SummarySettings(deps.db); const preferences = new PreferenceStore(deps.pool); const mail = new MailStore(deps.pool); const imports = new ImportStore(deps.db); const tasks = new TaskStore(deps.db);
   const clients = new Set<import('node:http').ServerResponse>();
-  const broadcast = (type: string, entityId: string) => {
-    const message = `data: ${JSON.stringify({ type, entityId })}\n\n`;
+  const send = (payload: object) => {
+    const message = `data: ${JSON.stringify(payload)}\n\n`;
     for (const client of clients) { if (client.writableLength > 16384 || !client.write(message)) { clients.delete(client); client.destroy(); } }
   };
+  const broadcast = (type: string, entityId: string) => send({ type, entityId });
   const heartbeat = setInterval(() => { for (const client of clients) { if (client.writableLength > 16384 || !client.write(': heartbeat\n\n')) { clients.delete(client); client.destroy(); } } }, 15000); heartbeat.unref();
-  // Snapshot changes from workers are advisory; clients reload authoritative state.
-  let lastRun = '';
-  const progress = setInterval(() => { void deps.pool.query('select id, status, phase, fetched_count, confirmed_count, pending_count, error_code from processing_runs order by started_at desc limit 100').then(result => {
-    const snapshot = JSON.stringify(result.rows); if (lastRun && snapshot !== lastRun) broadcast('pipeline.changed', 'runs'); lastRun = snapshot;
-  }).catch(() => {}); }, 2000); progress.unref();
-  let lastTasks = new Map<string, string>();
-  const taskProgress = setInterval(() => { void deps.pool.query<{ id: string; state: string; updated_at: Date }>("select id, state, updated_at from processing_tasks where action in ('category', 'tags', 'scores') order by updated_at desc, id desc limit 100").then(result => {
-    const next = new Map(result.rows.map(row => [row.id, `${row.state}:${row.updated_at.toISOString()}`]));
-    for (const [id, value] of next) if (lastTasks.get(id) !== value) broadcast('task.changed', id);
-    lastTasks = next;
-  }).catch(() => {}); }, 2000); taskProgress.unref();
+  // Worker progress is visible only in the database. Each tick sends at most one activity.changed;
+  // articleIds lists changed task articles (import-only changes send none). Clients reload authoritative state.
+  let lastTasks: Map<string, { articleId: string; value: string }> | undefined;
+  let lastRuns: string | undefined;
+  const pollActivity = async () => {
+    const [tasks, runs] = await Promise.all([
+      deps.pool.query<{ id: string; article_id: string; state: string; updated_at: Date }>(`select id, article_id, state, updated_at from processing_tasks
+        where action in ('prepare', 'category', 'tags', 'scores', 'summary') and (state in ('waiting_dependency', 'queued', 'running', 'retry_wait', 'paused_budget', 'paused_auth', 'needs_input') or updated_at > now() - interval '1 hour')
+        order by updated_at desc, id desc limit 500`),
+      deps.pool.query('select id, status, phase, fetched_count, confirmed_count, pending_count, error_code from processing_runs order by started_at desc limit 100'),
+    ]);
+    const next = new Map(tasks.rows.map(row => [row.id, { articleId: row.article_id, value: `${row.state}:${row.updated_at.toISOString()}` }]));
+    const runSnapshot = JSON.stringify(runs.rows);
+    const previous = lastTasks; const previousRuns = lastRuns;
+    lastTasks = next; lastRuns = runSnapshot;
+    if (!previous || previousRuns === undefined) return;
+    const articleIds = new Set<string>();
+    for (const [id, task] of next) if (previous.get(id)?.value !== task.value) articleIds.add(task.articleId);
+    if (articleIds.size || runSnapshot !== previousRuns) send({ type: 'activity.changed', articleIds: [...articleIds].slice(0, 100) });
+  };
+  const activityPoll = setInterval(() => { void pollActivity().catch(() => {}); }, 2000); activityPoll.unref();
   app.addHook('preClose', async () => { for (const client of clients) client.destroy(); clients.clear(); });
-  app.addHook('onClose', async () => { clearInterval(heartbeat); clearInterval(progress); clearInterval(taskProgress); });
+  app.addHook('onClose', async () => { clearInterval(heartbeat); clearInterval(activityPoll); });
   app.addHook('onRequest', async (request, reply) => {
     reply.header('content-security-policy', "default-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'").header('referrer-policy', 'no-referrer').header('x-content-type-options', 'nosniff');
     const expected = new URL(deps.origin);
@@ -249,7 +261,6 @@ export async function buildHttpApp(deps: HttpDependencies) {
     if (result.kind === 'not_found') return reply.code(404).send(notFound(request.id));
     if (result.kind === 'content_missing') return reply.code(409).send({ kind: 'content_missing' });
     if (result.kind === 'confirmation_required') return reply.code(409).send({ kind: 'confirmation_required', taskId: result.taskId });
-    broadcast('task.changed', result.taskId);
     return reply.code(202).send(result);
   });
   const summarySettingsSchema = { type: 'object', additionalProperties: false, required: ['prompt', 'defaultPrompt'], properties: { prompt: { type: 'string' }, defaultPrompt: { type: 'string' } } } as const;
@@ -278,23 +289,19 @@ export async function buildHttpApp(deps: HttpDependencies) {
     return { eligibility, retryFailedTaskId, tasks: history };
   });
   // Explicit single-article opt-in.
-  app.post<{ Params: { id: string } }>('/api/v1/articles/:id/processing', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, maxProperties: 0 }, response: { 200: { type: 'object', required: ['kind'], properties: { kind: { type: 'string' }, prepareTaskId: uuid, categoryTaskId: uuid, tagsTaskId: uuid, scoreTaskIds: { type: 'array', items: uuid } } }, ...commonResponses } } }, async (request, reply) => {
+  app.post<{ Params: { id: string } }>('/api/v1/articles/:id/processing', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, maxProperties: 0 }, response: { 200: { type: 'object', required: ['kind'], properties: { kind: { type: 'string' } } }, 202: { type: 'object', required: ['kind', 'prepareTaskId'], properties: { kind: { const: 'queued' }, prepareTaskId: uuid } }, ...commonResponses } } }, async (request, reply) => {
     if (!deps.processArticles) return reply.code(503).send({ error: { code: 'PROCESSING_UNAVAILABLE', message: 'Article processing unavailable', requestId: request.id } });
     const [result] = await deps.processArticles([request.params.id]);
     if (!result) throw new Error('Missing processing result');
-    if (result.kind === 'admission') return result.admission.kind === 'admitted'
-      ? { kind: 'admitted', prepareTaskId: result.prepareTaskId, categoryTaskId: result.admission.categoryTaskId, tagsTaskId: result.admission.tagsTaskId, scoreTaskIds: result.admission.scoreTaskIds }
-      : { kind: result.admission.kind, prepareTaskId: result.prepareTaskId };
-    return 'prepareTaskId' in result ? { kind: result.kind, prepareTaskId: result.prepareTaskId } : { kind: result.kind };
+    if (result.kind === 'queued') return reply.code(202).send({ kind: 'queued', prepareTaskId: result.prepareTaskId });
+    return { kind: result.kind };
   });
-  app.post<{ Params: { id: string }; Body: { failedTaskId: string } }>('/api/v1/articles/:id/processing/retry', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['failedTaskId'], properties: { failedTaskId: uuid } }, response: { 200: { type: 'object', required: ['kind'], properties: { kind: { type: 'string' }, prepareTaskId: uuid, categoryTaskId: uuid, tagsTaskId: uuid, scoreTaskIds: { type: 'array', items: uuid } } }, ...commonResponses } } }, async (request, reply) => {
+  app.post<{ Params: { id: string }; Body: { failedTaskId: string } }>('/api/v1/articles/:id/processing/retry', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['failedTaskId'], properties: { failedTaskId: uuid } }, response: { 200: { type: 'object', required: ['kind'], properties: { kind: { type: 'string' } } }, 202: { type: 'object', required: ['kind', 'prepareTaskId'], properties: { kind: { const: 'queued' }, prepareTaskId: uuid } }, ...commonResponses } } }, async (request, reply) => {
     if (!deps.retryPreparation) return reply.code(503).send({ error: { code: 'PROCESSING_UNAVAILABLE', message: 'Article processing unavailable', requestId: request.id } });
     const [result] = await deps.retryPreparation([{ articleId: request.params.id, failedTaskId: request.body.failedTaskId }]);
     if (!result) throw new Error('Missing processing result');
-    if (result.kind === 'admission') return result.admission.kind === 'admitted'
-      ? { kind: 'admitted', prepareTaskId: result.prepareTaskId, categoryTaskId: result.admission.categoryTaskId, tagsTaskId: result.admission.tagsTaskId, scoreTaskIds: result.admission.scoreTaskIds }
-      : { kind: result.admission.kind, prepareTaskId: result.prepareTaskId };
-    return 'prepareTaskId' in result ? { kind: result.kind, prepareTaskId: result.prepareTaskId } : { kind: result.kind };
+    if (result.kind === 'queued') return reply.code(202).send({ kind: 'queued', prepareTaskId: result.prepareTaskId });
+    return { kind: result.kind };
   });
   app.post<{ Params: { id: string }; Body: { failedTaskId: string } }>('/api/v1/articles/:id/pipeline/retry', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['failedTaskId'], properties: { failedTaskId: uuid } }, response: { 202: { type: 'object', required: ['kind'], properties: { kind: { enum: ['admitted', 'not_eligible', 'not_found', 'needs_input', 'already_started'] }, categoryTaskId: uuid, tagsTaskId: uuid, scoreTaskIds: { type: 'array', items: uuid } } }, ...commonResponses } } }, async (request, reply) => {
     if (!deps.retryPipeline) return reply.code(503).send({ error: { code: 'PROCESSING_UNAVAILABLE', message: 'Article processing unavailable', requestId: request.id } });
@@ -305,15 +312,27 @@ export async function buildHttpApp(deps: HttpDependencies) {
     if (!deps.retryScore) return reply.code(503).send({ error: { code: 'SCORE_UNAVAILABLE', message: 'Score retry unavailable', requestId: request.id } });
     const result = await deps.retryScore(request.params.id, request.body.failedTaskId);
     if (result.result === 'not_eligible') return reply.code(202).send(result);
-    broadcast('task.changed', result.task.id);
     return reply.code(202).send({ result: 'ok', task: { taskId: result.task.id, scoreTargetId: result.task.scoreTargetId, generation: result.task.generation, state: result.task.state } });
   });
   app.post<{ Params: { id: string } }>('/api/v1/articles/:id/reevaluations', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, maxProperties: 0 }, response: { 202: { type: 'object', required: ['tasks'], properties: { tasks: { type: 'array', items: { type: 'object', required: ['taskId', 'scoreTargetId', 'generation', 'state'], properties: { taskId: uuid, scoreTargetId: uuid, generation: { type: 'integer' }, state: { type: 'string' } } } } } }, ...commonResponses } } }, async (request, reply) => {
     if (!deps.scoreAdmission) return reply.code(503).send({ error: { code: 'SCORE_UNAVAILABLE', message: 'Score admission unavailable', requestId: request.id } });
     const result = await deps.scoreAdmission.admit(request.params.id);
     if (result.result === 'not_found') return reply.code(404).send(notFound(request.id));
-    for (const task of result.tasks) broadcast('task.changed', task.id);
     return reply.code(202).send({ tasks: result.tasks.map(task => ({ taskId: task.id, scoreTargetId: task.scoreTargetId, generation: task.generation, state: task.state })) });
+  });
+  // Worker liveness, latest import run, task counts and the active/recently failed task list (max 50).
+  const activityItem = { type: 'object', required: ['taskId', 'articleId', 'articleTitle', 'action', 'scoreName', 'state', 'errorCode', 'startedAt', 'updatedAt'], properties: {
+    taskId: uuid, articleId: uuid, articleTitle: nullableString, action: { enum: ['prepare', 'category', 'tags', 'scores', 'summary'] }, scoreName: nullableString, state: { type: 'string' }, errorCode: nullableString, startedAt: nullableString, updatedAt: { type: 'string' },
+  } } as const;
+  const activitySchema = { type: 'object', required: ['worker', 'import', 'counts', 'items'], properties: {
+    worker: { type: 'object', required: ['state', 'lastSeenAt', 'processing'], properties: { state: { enum: ['online', 'offline', 'unknown'] }, lastSeenAt: nullableString, processing: { type: ['string', 'null'], enum: ['enabled', 'disabled', 'refused', null] } } },
+    import: { anyOf: [{ type: 'null' }, runSchema] },
+    counts: { type: 'object', required: ['running', 'queued', 'waiting', 'paused', 'failedRecent'], properties: { running: { type: 'integer' }, queued: { type: 'integer' }, waiting: { type: 'integer' }, paused: { type: 'integer' }, failedRecent: { type: 'integer' } } },
+    items: { type: 'array', maxItems: 50, items: activityItem },
+  } } as const;
+  app.get('/api/v1/activity', { schema: { response: { 200: activitySchema, ...commonResponses } } }, async () => {
+    const snapshot = await readActivity(deps.db);
+    return { worker: snapshot.worker, import: snapshot.run ? runDto(snapshot.run) : null, counts: snapshot.counts, items: snapshot.items };
   });
   app.get('/api/v1/karakeep', { schema: { response: { 200: { type: 'object', required: ['available'], properties: { available: { type: 'boolean' } } }, ...commonResponses } } }, async () => ({ available: Boolean(deps.karakeep) }));
   app.post<{ Params: { id: string } }>('/api/v1/articles/:id/karakeep', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, maxProperties: 0 }, response: { 202: { type: 'object', required: ['taskId', 'state', 'reused'], properties: { taskId: uuid, state: { type: 'string' }, reused: { type: 'boolean' } } }, 422: errorSchema, ...commonResponses } } }, async (request, reply) => {
@@ -415,7 +434,10 @@ export async function buildHttpApp(deps: HttpDependencies) {
   });
   app.post('/api/v1/pipeline/runs', { schema: { body: { type: 'object', additionalProperties: false }, response: { 202: { type: 'object', required: ['runId', 'state', 'reused'], properties: { runId: uuid, state: { type: 'string' }, reused: { type: 'boolean' } } }, ...commonResponses } } }, async (request, reply) => {
     if (!deps.imports) return reply.code(503).send({ error: { code: 'IMPORT_UNAVAILABLE', message: 'Import unavailable', requestId: request.id } });
-    const result = await deps.imports.jobs.startImport(deps.imports.contextId); broadcast('pipeline.changed', result.run.id); return reply.code(202).send({ runId: result.run.id, state: result.run.status, reused: result.reused });
+    const result = await deps.imports.jobs.startImport(deps.imports.contextId);
+    // The only immediate activity message: the user's own import start, not a per-task event.
+    send({ type: 'activity.changed', articleIds: [] });
+    return reply.code(202).send({ runId: result.run.id, state: result.run.status, reused: result.reused });
   });
   app.get<{ Params: { id: string } }>('/api/v1/pipeline/runs/:id', { schema: { params: idParams, response: { 200: runSchema, ...commonResponses } } }, async (request, reply) => { const row = await tasks.getRun(request.params.id); return row ? runDto(row) : reply.code(404).send(notFound(request.id)); });
   app.get('/api/v1/settings/import', { schema: { response: { 200: settingsSchema, ...commonResponses } } }, async () => { const row = await imports.getSettings(); return { importEnabled: row.importEnabled, importIntervalSeconds: row.importIntervalSeconds, nextImportAt: row.nextImportAt?.toISOString() ?? null }; });

@@ -2,7 +2,7 @@
 
 ## Boundary and contents
 
-The image contains one Node app serving UI and API on the same origin. Production Compose has only the app; PostgreSQL and HTTPS termination are external. **No built-in login:** allow access only via a private VPN/network and external access controls; never publish directly to the Internet. The example binds to host loopback; an existing trusted HTTPS proxy may connect there. Preserve the original Host header and WebSocket/SSE-compatible streaming behavior. Set `APP_ORIGIN` to the exact external HTTPS browser origin (including port); requests with another Host or Origin are rejected. Do not set `TRUSTED_PROXIES` unless needed; if used, pass only the actual trusted IPs/CIDRs in an operator-maintained Compose override. No proxy, database, Docker socket or full personal Pi directory is included.
+The image contains one Node app with two entry points: `serve` (UI and API on the same origin, request recording only) and `worker` (all background work, no HTTP port). Production Compose runs both services; PostgreSQL and HTTPS termination are external. **No built-in login:** allow access only via a private VPN/network and external access controls; never publish directly to the Internet. The example binds to host loopback; an existing trusted HTTPS proxy may connect there. Preserve the original Host header and WebSocket/SSE-compatible streaming behavior. Set `APP_ORIGIN` to the exact external HTTPS browser origin (including port); requests with another Host or Origin are rejected. Do not set `TRUSTED_PROXIES` unless needed; if used, pass only the actual trusted IPs/CIDRs in an operator-maintained Compose override. No proxy, database, Docker socket or full personal Pi directory is included.
 
 App code and dependencies are root-owned; process UID/GID is 1000. Compose enforces a read-only root filesystem, drops capabilities and mounts a 64 MiB `/tmp` tmpfs. An existing private host directory is mounted at `/data`; assign UID/GID 1000 and restrict host permissions. Set an operator-enforced filesystem quota on it; the bind mount itself is not size-limited. `/tmp` is ephemeral. The current D1 app does not yet use `/data` for Pi credentials/sessions; `setup-ai` and Pi authentication are future work, not commands available now.
 
@@ -14,7 +14,7 @@ Do not run these commands against production during testing. For an intended pri
 docker compose build
 # Explicit, one-off administrative action; never automatic on serve.
 docker compose run --rm --no-deps app migrate
-docker compose up -d app
+docker compose up -d app worker
 ```
 
 The migrate command requires both `DATABASE_URL` and `APP_ORIGIN`; it applies Drizzle migrations and provisions pg-boss objects/queues. Use database privileges sufficient for those operations; arrange runtime privileges separately as appropriate. Back up first before upgrading an existing database. `serve` never migrates or provisions schema/queues. Do not start competing migration/restore operations. `docker compose stop app` gives the app 40 seconds for graceful shutdown. Check image version and DB compatibility before upgrades; no automatic schema downgrade exists.
@@ -27,6 +27,8 @@ The test-only fixture described in [README](../README.md#repeatable-synthetic-pr
 
 ## Health and troubleshooting
 
+The `worker` service has no HTTP port. Its Compose healthcheck queries `worker_heartbeats` and passes while the heartbeat is at most 60 seconds old. Run exactly one worker: a second `worker` process refuses to start (`Worker already running`). The reader reads worker state from `GET /api/v1/activity`.
+
 `/api/v1/health/live` checks the process; `/api/v1/health/ready` checks DB connectivity and required schema/version, not provider availability or writable data mounts. The image healthcheck checks write access to `/data` and `/tmp`, then probes readiness locally with the configured Host. A 503 means DB/schema is unavailable or mismatched: verify configuration and migrate explicitly; no provider calls are made by the probe. When testing from the host or monitoring agent, send Host matching `APP_ORIGIN` (and route through the private boundary). Inspect health with `docker compose ps` and logs with `docker compose logs app`; restrict access to operational output. The application suppresses detailed startup and queue errors to avoid leaking credentials; inspect database-side diagnostics securely.
 
 ## Backup and restore
@@ -36,12 +38,12 @@ Operator defines frequency, retention, encryption, RPO and access policy. An ima
 Example: run PostgreSQL client tools from an authorized operator environment, configured through protected `PGSERVICEFILE`/`PGPASSFILE` or another secure mechanism, with `PGSERVICE` selecting the **intended** database. Verify host/database before every destructive operation. Paths below are placeholders on protected storage, not shell variables from `.env`.
 
 ```sh
-docker compose stop app
+docker compose stop app worker
 umask 077
 pg_dump -Fc --file=/secure/backup/feedrafter.dump
 tar -C /absolute/path/to/private/feedrafter-data -czf /secure/backup/feedrafter-data.tar.gz .
 # Resume only after both captures succeeded and are secured.
-docker compose up -d app
+docker compose up -d app worker
 ```
 
 Test restore into an isolated empty database and empty private data directory, with no production URLs, no external provider configuration, and no inbound traffic. Use the matching image and database version first. Restore the DB and matching data archive together; preserve ownership and permissions. The DB target must already exist and have suitable roles/permissions; `--no-owner --no-privileges` assigns ownership to the restore user. Example with client environment deliberately pointed to the isolated empty target:
@@ -61,6 +63,10 @@ Back up the database and data volume before applying them (`npm run db:migrate`)
 - **0012 reader core**: adds descriptive score levels (filled only for the four seeded scores and only where none are set; prompts are unchanged), score provenance (`article_scores.model`, `tags_unavailable`), the summary base prompt (`app_settings.summary_prompt`) and summary provenance (`article_summaries.prompt`, `model`). It clears the classifier (JEV) daily request limit only if it still has the seeded value 2000. Revert the budget change with `update budget_settings set daily_requests = 2000 where bucket = 'classifier';`.
 
 Both migrations are idempotent. Readiness (`/api/v1/health/ready`) reports 503 until 0012 is applied.
+
+## Migration 0013 (worker heartbeat)
+
+- **0013 worker heartbeats**: adds the additive table `worker_heartbeats` (one row, `worker = 'worker'`). Nothing is changed or deleted. The worker writes it every 10 seconds; `GET /api/v1/activity` reports `online` while `seen_at` is at most 30 seconds old. Readiness reports 503 until 0013 is applied. Rollback: drop the empty table only after stopping every worker.
 
 ## Recovery after a stop or crash
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Database } from './client.js';
 import { appSettings, articleContents, articles, processingTasks } from './schema/index.js';
 import { SummaryStore } from './summary-store.js';
@@ -9,6 +9,7 @@ import type { RequestModel } from '../../application/score-context-request.js';
 import type { AiPort } from '../../ports/ai.js';
 import { isProcessableContentQuality } from '../../domain/content-quality.js';
 import { defaultSummaryPrompt, validateSummaryPrompt } from '../../../shared/summaries.js';
+import { startPollLoop } from './poll-loop.js';
 
 const unfinished = ['queued', 'running'];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -40,15 +41,14 @@ export class SummarySettings {
  * Explicit, user-initiated summaries (AC8). One request per article at a time.
  * A request whose previous attempt may have reached the provider needs `confirmRetry`,
  * because repeating it can cost again. Nothing here runs on import.
+ * Web side: records the request as `queued`; the worker executes it.
  */
-export class SummaryJobs {
-  private readonly running = new Set<Promise<unknown>>();
-  private readonly controller = new AbortController();
-  constructor(private readonly db: Database, private readonly ai: Pick<AiPort, 'generate'>, private readonly generator: () => RequestModel) {}
+export class SummaryRequests {
+  constructor(private readonly db: Database) {}
 
   async request(articleId: string, options: { confirmRetry?: boolean } = {}, now = new Date()): Promise<SummaryRequestResult> {
     if (!uuid.test(articleId)) return { kind: 'not_found' };
-    const admitted = await this.db.transaction(async tx => {
+    return this.db.transaction(async tx => {
       const [article] = await tx.select({ id: articles.id, revision: articles.contentRevision }).from(articles).where(eq(articles.id, articleId)).for('update');
       if (!article) return { kind: 'not_found' as const };
       const [content] = await tx.select({ revision: articleContents.revision, quality: articleContents.quality }).from(articleContents).where(eq(articleContents.articleId, article.id));
@@ -63,17 +63,15 @@ export class SummaryJobs {
         ...(last && options.confirmRetry && uncertainSummaryCodes.includes(last.errorCode ?? '') ? { result: { confirmedRetryOf: last.id } } : {}) }).returning({ id: processingTasks.id });
       return { kind: 'started' as const, taskId: task!.id };
     });
-    if (admitted.kind === 'started') this.track(this.execute(admitted.taskId));
-    return admitted;
   }
+}
 
-  private track(promise: Promise<unknown>) {
-    const guarded = promise.catch(() => { console.error('Summary task failed unexpectedly; inspect persisted task state'); });
-    this.running.add(guarded);
-    void guarded.finally(() => this.running.delete(guarded));
-  }
+/** Worker side: executes queued summary requests. Only the worker holds a provider. */
+export class SummaryJobs {
+  private readonly controller = new AbortController();
+  constructor(private readonly db: Database, private readonly ai: Pick<AiPort, 'generate'>, private readonly generator: () => RequestModel) {}
 
-  /** Claim, generate once, publish with the task outcome. Exposed for tests. */
+  /** Claim, generate once, publish with the task outcome. */
   async execute(taskId: string): Promise<string> {
     const token = randomUUID();
     const at = () => new Date();
@@ -123,15 +121,28 @@ export class SummaryJobs {
     }
   }
 
-  async close() { this.controller.abort(); await Promise.all([...this.running]); }
+  /** Cancels in-flight generation; persisted state settles through the normal fenced paths. */
+  cancel() { this.controller.abort(); }
 }
 
-/** Startup: a summary left running by a stopped process may have been sent; never repeat it silently. */
+/** Serial worker loop: claims the oldest queued summary request and executes it. */
+export function startSummaryWorker(db: Database, ai: Pick<AiPort, 'generate'>, generator: () => RequestModel): { close(): Promise<void> } {
+  const jobs = new SummaryJobs(db, ai, generator);
+  const loop = startPollLoop(async () => {
+    const [next] = await db.select({ id: processingTasks.id }).from(processingTasks)
+      .where(and(eq(processingTasks.action, 'summary'), eq(processingTasks.state, 'queued'))).orderBy(processingTasks.createdAt, processingTasks.id).limit(1);
+    return next ? (await jobs.execute(next.id)) !== 'not_claimed' : false;
+  }, { intervalMs: 2000, failure: 'Summary execution failed unexpectedly; inspect persisted task state' });
+  return { async close() { jobs.cancel(); await loop.close(); } };
+}
+
+/**
+ * Worker startup, under worker ownership: a summary left running by a stopped process may have
+ * been sent; never repeat it silently. Queued requests were never dispatched and stay queued.
+ */
 export async function recoverInterruptedSummaries(db: Database): Promise<number> {
   const at = new Date();
-  const queued = await db.update(processingTasks).set({ state: 'failed', errorCode: 'interrupted_before_dispatch', updatedAt: at, endedAt: at })
-    .where(and(eq(processingTasks.action, 'summary'), eq(processingTasks.state, 'queued'))).returning({ id: processingTasks.id });
   const running = await db.update(processingTasks).set({ state: 'failed', errorCode: 'interrupted', updatedAt: at, endedAt: at })
-    .where(and(eq(processingTasks.action, 'summary'), inArray(processingTasks.state, ['running']))).returning({ id: processingTasks.id });
-  return queued.length + running.length;
+    .where(and(eq(processingTasks.action, 'summary'), eq(processingTasks.state, 'running'))).returning({ id: processingTasks.id });
+  return running.length;
 }

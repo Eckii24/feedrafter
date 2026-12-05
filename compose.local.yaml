@@ -21,7 +21,29 @@ services:
       APP_ORIGIN: http://127.0.0.1:${LOCAL_APP_PORT:-3000}
       HOST: 0.0.0.0
       PORT: "3000"
-      # Optional local inference; all acknowledgements and caps must be explicitly set.
+      # Web only accepts processing requests when this is true; the worker executes them.
+      LOCAL_PROCESSING_ENABLED: ${LOCAL_PROCESSING_ENABLED:-false}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${LOCAL_APP_PORT:-3000}:3000"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=1770
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    init: true
+    stop_grace_period: 40s
+  worker:
+    build: .
+    command: ["worker"]
+    environment:
+      DATABASE_URL: postgresql://feedrafter:${LOCAL_DB_PASSWORD:?Set LOCAL_DB_PASSWORD in .env.local}@postgres:5432/feedrafter
+      APP_ORIGIN: http://127.0.0.1:${LOCAL_APP_PORT:-3000}
+      # Optional local inference; all acknowledgements and caps must be explicitly set. Only the worker holds these.
       LOCAL_PROCESSING_ENABLED: ${LOCAL_PROCESSING_ENABLED:-false}
       LOCAL_EXCLUSIVE_DB_ACK: ${LOCAL_EXCLUSIVE_DB_ACK:-false}
       LOCAL_UNVERIFIED_SIZING_ACK: ${LOCAL_UNVERIFIED_SIZING_ACK:-false}
@@ -33,13 +55,18 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    ports:
-      - "127.0.0.1:${LOCAL_APP_PORT:-3000}:3000"
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=1770
     volumes:
       - data:/data
+    # No HTTP port: the worker is healthy while it has written a heartbeat in the last 60 seconds.
+    healthcheck:
+      test: ["CMD", "node", "-e", "const {Client}=require('pg');const c=new Client({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:4000});c.connect().then(()=>c.query(`select 1 from worker_heartbeats where seen_at > now() - interval '60 seconds'`)).then(r=>{process.exitCode=r.rowCount?0:1}).catch(()=>{process.exitCode=1}).finally(()=>c.end().catch(()=>{}))"]
+      interval: 30s
+      timeout: 6s
+      start_period: 20s
+      retries: 3
     security_opt:
       - no-new-privileges:true
     cap_drop:

@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { PgBoss } from 'pg-boss';
 import { provisionArticleQueues, startArticleWorkers } from '../../src/server/adapters/postgres/article-worker.js';
 import { createDatabase } from '../../src/server/adapters/postgres/client.js';
-import { processExplicitArticles } from '../../src/server/adapters/postgres/explicit-article-processing.js';
+import { enqueueExplicitArticles, runNextExplicitPreparation } from '../../src/server/adapters/postgres/explicit-article-processing.js';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
 import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
 import { provisionScoreQueue, ScoreAdmission } from '../../src/server/adapters/postgres/score-admission.js';
@@ -98,15 +98,20 @@ export async function articleProcessingFixture(importArticle?: (database: Return
     await new Promise<void>((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
     const queue = boss;
     app = await buildHttpApp({ ...db, origin, trustedProxies: [], scoreAdmission: new ScoreAdmission(db.db, queue),
-      processArticles: ids => processExplicitArticles({ db: db.db, boss: queue, web: { async get() { preparationFetches++; return { status: 200, finalUrl: 'https://example.com/article', headers: { 'content-type': 'text/html' }, body }; } }, classifier: { async classify() { return { usable: true, probability: 1 }; } } }, ids),
+      processArticles: ids => enqueueExplicitArticles({ db: db.db }, ids),
     });
     await app.listen({ host: '127.0.0.1', port: address.port });
+    // The web request only enqueues; the worker claims and runs the queued preparation.
     const response = await fetch(`${origin}/api/v1/articles/${article}/processing`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    if (!response.ok) throw new Error(`Processing HTTP ${response.status}`);
-    const processed = await response.json() as { kind: string; prepareTaskId: string; categoryTaskId: string; tagsTaskId: string; scoreTaskIds: string[] };
-    if (processed.kind !== 'admitted') throw new Error(`Processing ${processed.kind}`);
+    if (response.status !== 202) throw new Error(`Processing HTTP ${response.status}`);
+    const processed = await response.json() as { kind: string; prepareTaskId: string };
+    if (processed.kind !== 'queued') throw new Error(`Processing ${processed.kind}`);
+    const worker = { db: db.db, boss: queue, web: { async get() { preparationFetches++; return { status: 200, finalUrl: 'https://example.com/article', headers: { 'content-type': 'text/html' }, body }; } }, classifier: { async classify() { return { usable: true, probability: 1 }; } } };
+    while (await runNextExplicitPreparation(worker)) { /* serial: one claim at a time, as the worker loop does */ }
     const preparation = { id: processed.prepareTaskId };
-    const admitted = { categoryTaskId: processed.categoryTaskId, tagsTaskId: processed.tagsTaskId, scoreTaskIds: processed.scoreTaskIds };
+    const tasks = (await db.pool.query("select id, action from processing_tasks where article_id=$1 and action in ('category','tags','scores') and state<>'superseded' order by action, id", [article])).rows as { id: string; action: string }[];
+    const admitted = { categoryTaskId: tasks.find(task => task.action === 'category')?.id ?? '', tagsTaskId: tasks.find(task => task.action === 'tags')?.id ?? '', scoreTaskIds: tasks.filter(task => task.action === 'scores').map(task => task.id) };
+    if (!admitted.categoryTaskId || !admitted.tagsTaskId) throw new Error('Preparation was not admitted');
     return { database: db, boss: queue, origin, article, preparation, admitted, target, calls, close,
       get preparationFetches() { return preparationFetches; },
       setScoreMode(mode: typeof scoreMode) { scoreMode = mode; },

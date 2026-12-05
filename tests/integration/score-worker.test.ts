@@ -128,7 +128,8 @@ it('admits through HTTP and completes only active targets; normal composition st
       expect(status.statusCode).toBe(200);
       expect(status.json()).toEqual({ id: task.taskId, articleId: f.article, action: 'scores', scoreTargetId: score, generation: 2, state: 'succeeded', errorCode: null, createdAt: expect.any(String), updatedAt: expect.any(String), endedAt: expect.any(String) });
       expect(ai.classify).toHaveBeenCalledOnce();
-      await eventually(async () => events.split('\n').filter(line => line.includes(`"entityId":"${task.taskId}"`)).length >= 2);
+      // Worker progress reaches the web stream as activity.changed with the article ID (no per-task events).
+      await eventually(async () => events.split('\n').some(line => line.startsWith('data: ') && (JSON.parse(line.slice(6)) as { type?: string; articleIds?: string[] }).type === 'activity.changed' && (JSON.parse(line.slice(6)) as { articleIds?: string[] }).articleIds?.includes(f.article)));
     } finally { await worker.close(); }
     const unknown = (await database.pool.query("insert into processing_tasks(article_id,action,state,created_at,updated_at) values ($1,'unknown','queued',now(),now()) returning id", [f.article])).rows[0].id;
     expect((await app.inject({ url: `/api/v1/processing-tasks/${unknown}`, headers })).statusCode).toBe(404);
@@ -147,7 +148,7 @@ it('admits through HTTP and completes only active targets; normal composition st
   const work = vi.spyOn(PgBoss.prototype, 'work');
   let application: Awaited<ReturnType<typeof buildApplication>> | undefined;
   try {
-    application = await buildApplication({ databaseUrl, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [] });
+    application = await buildApplication({ databaseUrl, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], karakeepEnabled: false, localProcessingEnabled: false });
     expect(await queues()).toEqual([]);
     for (const name of articleQueues) {
       expect(createQueue.mock.calls.map(([queue]) => queue)).not.toContain(name);

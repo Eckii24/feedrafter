@@ -3,13 +3,22 @@ import { lstatSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { KarakeepClient } from './adapters/karakeep/client.js';
 
-export interface AppConfig { databaseUrl: string; origin: string; host: string; port: number; trustedProxies: string[]; fresh?: { baseUrl: string; email: string; password: string }; karakeep?: { baseUrl: string; token: string }; localProcessing?: { classifierConcurrency: number; automaticDaily: number; automaticConcurrency: number; typesafeKey: string } }
+type Base = { databaseUrl: string; origin: string; host: string; port: number; trustedProxies: string[] };
+/** Worker configuration including secrets. Only the worker process loads this. */
+export interface AppConfig extends Base { fresh?: { baseUrl: string; email: string; password: string }; karakeep?: { baseUrl: string; token: string }; localProcessing?: { classifierConcurrency: number; automaticDaily: number; automaticConcurrency: number; typesafeKey: string } }
+/** Web configuration: no provider, FreshRSS or Karakeep secrets; enablement flags only. */
+export interface ServeConfig extends Base { fresh?: { baseUrl: string; email: string }; karakeepEnabled: boolean; localProcessingEnabled: boolean }
+
 function value(env: NodeJS.ProcessEnv, name: string, fallback?: string): string {
   const v = env[name] ?? fallback;
   if (v === undefined || !v.trim() || v !== v.trim()) throw new Error(`Invalid ${name}`);
   return v;
 }
-export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
+function flag(env: NodeJS.ProcessEnv, name: string): boolean {
+  if (env[name] !== undefined && !['true', 'false'].includes(env[name])) throw new Error(`Invalid ${name}`);
+  return env[name] === 'true';
+}
+function parseBase(env: NodeJS.ProcessEnv): Base {
   const databaseUrl = value(env, 'DATABASE_URL');
   const db = new URL(databaseUrl);
   if (!['postgres:', 'postgresql:'].includes(db.protocol) || !db.hostname || !db.pathname.slice(1)) throw new Error('Invalid DATABASE_URL');
@@ -24,25 +33,44 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     const version = isIP(ip ?? '');
     if (!version || rest.length || (prefix !== undefined && (!/^\d+$/.test(prefix) || Number(prefix) > (version === 4 ? 32 : 128)))) throw new Error('Invalid TRUSTED_PROXIES');
   }
-  let fresh: AppConfig['fresh'];
-  if (env.FRESHRSS_ENABLED !== undefined && !['true', 'false'].includes(env.FRESHRSS_ENABLED)) throw new Error('Invalid FRESHRSS_ENABLED');
-  if (env.FRESHRSS_ENABLED === 'true') {
-    const baseUrl = value(env, 'FRESHRSS_BASE_URL');
-    const url = new URL(baseUrl);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || !url.pathname.replace(/\/$/, '').endsWith('/api/greader.php')) throw new Error('Invalid FRESHRSS_BASE_URL');
-    if (env.FRESHRSS_API_PASSWORD !== undefined && env.FRESHRSS_API_PASSWORD_FILE !== undefined) throw new Error('Invalid FreshRSS secret configuration');
-    let password: string;
-    if (env.FRESHRSS_API_PASSWORD_FILE !== undefined) {
-      const path = value(env, 'FRESHRSS_API_PASSWORD_FILE');
-      if (!isAbsolute(path) || !statSync(path).isFile() || statSync(path).size > 16384) throw new Error('Invalid FreshRSS secret file');
-      password = readFileSync(path, 'utf8').replace(/\r?\n$/, '');
-      if (!password || password !== password.trim()) throw new Error('Invalid FreshRSS secret file');
-    } else password = value(env, 'FRESHRSS_API_PASSWORD');
-    fresh = { baseUrl, email: value(env, 'FRESHRSS_EMAIL'), password };
-  } else if (['FRESHRSS_BASE_URL', 'FRESHRSS_EMAIL', 'FRESHRSS_API_PASSWORD', 'FRESHRSS_API_PASSWORD_FILE'].some(k => env[k] !== undefined && !env[k]?.trim())) throw new Error('Invalid FreshRSS configuration');
+  return { databaseUrl, origin: originUrl.origin, host, port: Number(portText), trustedProxies };
+}
+/** Endpoint and account only; the password is a worker secret. */
+function parseFreshEndpoint(env: NodeJS.ProcessEnv): { baseUrl: string; email: string } | undefined {
+  if (!flag(env, 'FRESHRSS_ENABLED')) {
+    if (['FRESHRSS_BASE_URL', 'FRESHRSS_EMAIL', 'FRESHRSS_API_PASSWORD', 'FRESHRSS_API_PASSWORD_FILE'].some(k => env[k] !== undefined && !env[k]?.trim())) throw new Error('Invalid FreshRSS configuration');
+    return undefined;
+  }
+  const baseUrl = value(env, 'FRESHRSS_BASE_URL');
+  const url = new URL(baseUrl);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || !url.pathname.replace(/\/$/, '').endsWith('/api/greader.php')) throw new Error('Invalid FRESHRSS_BASE_URL');
+  return { baseUrl, email: value(env, 'FRESHRSS_EMAIL') };
+}
+function readFreshPassword(env: NodeJS.ProcessEnv): string {
+  if (env.FRESHRSS_API_PASSWORD !== undefined && env.FRESHRSS_API_PASSWORD_FILE !== undefined) throw new Error('Invalid FreshRSS secret configuration');
+  if (env.FRESHRSS_API_PASSWORD_FILE === undefined) return value(env, 'FRESHRSS_API_PASSWORD');
+  const path = value(env, 'FRESHRSS_API_PASSWORD_FILE');
+  if (!isAbsolute(path) || !statSync(path).isFile() || statSync(path).size > 16384) throw new Error('Invalid FreshRSS secret file');
+  const password = readFileSync(path, 'utf8').replace(/\r?\n$/, '');
+  if (!password || password !== password.trim()) throw new Error('Invalid FreshRSS secret file');
+  return password;
+}
+
+/** Web process: validates everything it uses and never reads a provider or service secret. */
+export function loadServeConfig(env: NodeJS.ProcessEnv): ServeConfig {
+  const fresh = parseFreshEndpoint(env);
+  const karakeepEnabled = flag(env, 'KARAKEEP_ENABLED');
+  const localProcessingEnabled = flag(env, 'LOCAL_PROCESSING_ENABLED');
+  return { ...parseBase(env), ...(fresh ? { fresh } : {}), karakeepEnabled, localProcessingEnabled };
+}
+
+/** Worker process: full validation, including every secret it executes with. */
+export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
+  const base = parseBase(env);
+  const endpoint = parseFreshEndpoint(env);
+  const fresh = endpoint ? { ...endpoint, password: readFreshPassword(env) } : undefined;
   let karakeep: AppConfig['karakeep'];
-  if (env.KARAKEEP_ENABLED !== undefined && !['true', 'false'].includes(env.KARAKEEP_ENABLED)) throw new Error('Invalid KARAKEEP_ENABLED');
-  if (env.KARAKEEP_ENABLED === 'true') {
+  if (flag(env, 'KARAKEEP_ENABLED')) {
     if (env.KARAKEEP_TOKEN !== undefined && env.KARAKEEP_TOKEN_FILE !== undefined) throw new Error('Invalid Karakeep secret configuration');
     let token: string;
     if (env.KARAKEEP_TOKEN_FILE !== undefined) {
@@ -54,8 +82,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     new KarakeepClient(karakeep); // Validate exactly the authority and bearer syntax used by the client.
   }
   let localProcessing: AppConfig['localProcessing'];
-  if (env.LOCAL_PROCESSING_ENABLED !== undefined && !['true', 'false'].includes(env.LOCAL_PROCESSING_ENABLED)) throw new Error('Invalid LOCAL_PROCESSING_ENABLED');
-  if (env.LOCAL_PROCESSING_ENABLED === 'true') {
+  if (flag(env, 'LOCAL_PROCESSING_ENABLED')) {
     for (const name of ['LOCAL_EXCLUSIVE_DB_ACK', 'LOCAL_UNVERIFIED_SIZING_ACK', 'LOCAL_CODEX_COST_ACK']) if (env[name] !== 'true') throw new Error(`Required acknowledgement: ${name}`);
     const cap = (name: string) => { const v = value(env, name); if (!/^\d+$/.test(v) || !Number.isSafeInteger(Number(v)) || Number(v) > 2147483647) throw new Error(`Invalid ${name}`); return Number(v); };
     const path = value(env, 'TYPESAFE_API_KEY_FILE');
@@ -68,5 +95,5 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     if (env.LOCAL_CLASSIFIER_DAILY?.trim()) console.error('LOCAL_CLASSIFIER_DAILY is no longer applied: TypeSafe/JEV has no daily request cap. Remove it from the environment.');
     localProcessing = { classifierConcurrency: cap('LOCAL_CLASSIFIER_CONCURRENCY'), automaticDaily: cap('LOCAL_AUTOMATIC_DAILY'), automaticConcurrency: cap('LOCAL_AUTOMATIC_CONCURRENCY'), typesafeKey };
   }
-  return { databaseUrl, origin: originUrl.origin, host, port: Number(portText), trustedProxies, ...(fresh ? { fresh } : {}), ...(karakeep ? { karakeep } : {}), ...(localProcessing ? { localProcessing } : {}) };
+  return { ...base, ...(fresh ? { fresh } : {}), ...(karakeep ? { karakeep } : {}), ...(localProcessing ? { localProcessing } : {}) };
 }

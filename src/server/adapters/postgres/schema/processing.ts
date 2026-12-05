@@ -49,3 +49,13 @@ export const processingTasks = pgTable("processing_tasks", {
   index("tasks_article_idx").on(t.articleId),
   index("tasks_state_idx").on(t.state),
 ]);
+
+/** One row per worker process (name `worker`); written only by the process holding the worker lock. */
+export const workerHeartbeats = pgTable("worker_heartbeats", {
+  worker: text().primaryKey(),
+  startedAt: time("started_at").notNull(),
+  seenAt: time("seen_at").notNull(),
+  processing: text().notNull(),
+}, (t) => [
+  check("worker_heartbeat_processing", sql`${t.processing} in ('enabled', 'disabled', 'refused')`),
+]);

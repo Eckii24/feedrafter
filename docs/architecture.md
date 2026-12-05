@@ -9,7 +9,7 @@ Datenmodell, API, Jobzustände, Pilotlimits und Prüfplan sind in der [technisch
 ## 1 · Systemzuschnitt und Betrieb
 
 - Modularer Monolith nach Clean Architecture. Geschäftslogik bleibt unabhängig von UI, Persistenz und externen Adaptern.
-- Ein App-Container; Web/API und Hintergrund-Runner laufen zunächst im selben Anwendungsprozess. PostgreSQL läuft separat.
+- Entscheidung: zwei Prozesse aus einem Image. `serve` liefert HTTP/SSE und nimmt Aufträge nur an (Zeile in PostgreSQL, Enqueue); `worker` führt alles aus: Import, Karakeep, lokale Inferenz, explizite und automatische Aufbereitung, Zusammenfassungen, Sweeper und Heartbeat. PostgreSQL läuft separat und ist die Queue.
 - Zunächst nur den App-Container samt Einrichtungsweg liefern; kein eigener Reverse Proxy im Image oder als zusätzliche Infrastruktur. Vorhandener Nginx Proxy Manager übernimmt den HTTPS-Zugang.
 - Fachliche Module für Import, Inhaltsaufbereitung, Bewertungen/Feedback, Reader, Integrationen und Chat.
 - Offene Arbeit und Ergebnisse werden in PostgreSQL gespeichert. Kein zusätzlicher Queue-Dienst, kein Redis und keine Microservices.
@@ -54,10 +54,12 @@ Datenmodell, API, Jobzustände, Pilotlimits und Prüfplan sind in der [technisch
 
 ## 6 · Hintergrundjobs und Wiederanlauf
 
-- pg-boss als PostgreSQL-basierte Jobbibliothek. Runner im gemeinsamen Node-Prozess, Queue in PostgreSQL; kein zusätzlicher Dienst.
+- pg-boss als PostgreSQL-basierte Jobbibliothek; Queue in PostgreSQL, kein zusätzlicher Dienst. Der Web-Prozess sendet nur (ohne `supervise` und `schedule`); Handler, Zeitplanung und Wartung laufen ausschließlich im `worker`-Prozess.
+- Genau ein Worker: Advisory-Lock `(18420, 3)` beim Start; ein zweiter Worker bricht ab. Er ist alleiniger Eigentümer der Inferenz und Claims. Heartbeat alle 10 s in `worker_heartbeats`; der Status `online` gilt bei Heartbeat der letzten 30 s.
 - Import und Artikelverarbeitung in wiederholbare Schritte aufteilen. pg-boss übernimmt Ausführung, Zeitplanung und begrenzte Wiederholungen mit Backoff.
 - Die Anwendung speichert fachlichen Fortschritt und fertige Ergebnisse unabhängig von der Ausführungsmechanik.
 - Höchstens ein aktiver FreshRSS-Importlauf einschließlich Bestätigungskoordination. Ältere Artikeljobs dürfen begrenzt weiterlaufen, während ein späterer Import neue Einträge übernimmt; Budgetpausen und lange Transkriptionen blockieren nicht den nächsten Import.
+- Wiederanlauf des Workers: `running`-Tasks ohne nachgewiesene Nutzung werden erneut eingereiht, andere als `interrupted` markiert (Inferenz) bzw. als `failed` (Zusammenfassung). `queued`-Aufträge (explizite Aufbereitung, Zusammenfassung) sind noch nicht versendet und werden vom Worker ausgeführt. Ein Neustart von `serve` unterbricht keine Ausführung.
 - Dauerhafte Fehler bleiben sichtbar; keine endlosen automatischen Wiederholungen.
 - Externe Modellaufrufe können nach einem Absturz doppelt erfolgen; kein Exactly-once-Versprechen.
 - Eigene pg-boss-Tabellen und deren Migrationen berücksichtigen; Bibliotheksupgrades kontrolliert durchführen.

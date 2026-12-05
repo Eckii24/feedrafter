@@ -8,7 +8,7 @@ import { KarakeepClient } from '../../src/server/adapters/karakeep/client.js';
 import { createDatabase } from '../../src/server/adapters/postgres/client.js';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
 import { KARAKEEP_QUEUE, KarakeepJobs, recoverKarakeep, runKarakeep } from '../../src/server/adapters/postgres/karakeep-jobs.js';
-import { buildApplication } from '../../src/server/composition-root.js';
+import { startRuntime } from '../helpers/runtime.js';
 import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
 import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
@@ -155,7 +155,7 @@ describe('durable Karakeep action', () => {
   it.each([401, 403])('pauses on %s and resumes only on restart with repaired credentials', async status => {
     received = []; responseStatus = status; responseBody = { error: 'unauthorized' };
     const config = { databaseUrl, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], karakeep: { baseUrl, token: 'bad-token' } };
-    let application = await buildApplication(config);
+    let application = await startRuntime(config);
     const state = async (id: string) => (await db.pool.query('select state, attempt_count, error_code from processing_tasks where id=$1', [id])).rows[0];
     const submit = async () => {
       const id = await article(originalUrl);
@@ -185,7 +185,7 @@ describe('durable Karakeep action', () => {
       await db.pool.query("update processing_tasks set state='running' where id=$1", [orphan.task.id]);
       await db.pool.query('delete from pgboss.job where id=$1', [orphan.task.jobId]);
       responseStatus = 201; responseBody = { id: 'repaired', content: { type: 'link', url: originalUrl } };
-      application = await buildApplication({ ...config, karakeep: { baseUrl, token: 'repaired-token' } });
+      application = await startRuntime({ ...config, karakeep: { baseUrl, token: 'repaired-token' } });
       await eventually(async () => (await state(first)).state === 'succeeded' && (await state(second)).state === 'succeeded');
       expect(received).toHaveLength(3);
       expect(received.slice(1).every(request => request.authorization === 'Bearer repaired-token')).toBe(true);
@@ -197,7 +197,7 @@ describe('durable Karakeep action', () => {
     const existing = { url: originalUrl, favorite: true, tags: ['keep'], note: 'unchanged' };
     fixtureBookmarks = [structuredClone(existing)];
     received = []; responseStatus = 200; responseBody = { id: 'already-there', content: { type: 'link', url: originalUrl } };
-    const application = await buildApplication({ databaseUrl, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], karakeep: { baseUrl, token: 'fixture-token' } });
+    const application = await startRuntime({ databaseUrl, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], karakeep: { baseUrl, token: 'fixture-token' } });
     try {
       const id = await article(originalUrl);
       const response = await application.app.inject({ method: 'POST', url: `/api/v1/articles/${id}/karakeep`, headers: { host: 'localhost:3000' }, payload: {} });

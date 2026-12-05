@@ -2,12 +2,20 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from '../../src/server/config.js';
+import { loadConfig, loadServeConfig } from '../../src/server/config.js';
 const base = { DATABASE_URL: 'postgresql://localhost/test', APP_ORIGIN: 'http://localhost:3000' };
 describe('configuration', () => {
   it('keeps optional FreshRSS disabled and rejects empty or malformed inputs', () => {
     expect(loadConfig(base).fresh).toBeUndefined();
     for (const env of [{ PORT: '' }, { PORT: '0' }, { APP_ORIGIN: 'http://user:secret@localhost/' }, { TRUSTED_PROXIES: '1.2.3.4/33' }, { FRESHRSS_ENABLED: 'true' }, { FRESHRSS_ENABLED: 'yes' }]) expect(() => loadConfig({ ...base, ...env })).toThrow();
+  });
+  it('gives the web process endpoints and enablement flags only; the worker still requires every secret', () => {
+    const env = { ...base, FRESHRSS_ENABLED: 'true', FRESHRSS_BASE_URL: 'https://rss.example/api/greader.php', FRESHRSS_EMAIL: 'test', KARAKEEP_ENABLED: 'true', LOCAL_PROCESSING_ENABLED: 'true' };
+    expect(loadServeConfig(env)).toEqual({ databaseUrl: base.DATABASE_URL, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], fresh: { baseUrl: env.FRESHRSS_BASE_URL, email: 'test' }, karakeepEnabled: true, localProcessingEnabled: true });
+    expect(loadServeConfig(base)).toEqual({ databaseUrl: base.DATABASE_URL, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], karakeepEnabled: false, localProcessingEnabled: false });
+    expect(() => loadConfig(env)).toThrow();
+    expect(() => loadServeConfig({ ...base, FRESHRSS_ENABLED: 'true' })).toThrow();
+    expect(() => loadServeConfig({ ...base, LOCAL_PROCESSING_ENABLED: 'yes' })).toThrow();
   });
   it('requires every local processing acknowledgement and explicit nonnegative caps', () => {
     const dir = mkdtempSync(join(tmpdir(), 'feedrafter-local-'));

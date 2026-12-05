@@ -8,8 +8,11 @@ Build and provision explicitly (runtime never runs migrations):
 mise exec node@24.21.0 -- npm run build
 # Set DATABASE_URL and APP_ORIGIN in the environment, not the command history.
 mise exec node@24.21.0 -- npm run db:migrate
-mise exec node@24.21.0 -- npm start
+mise exec node@24.21.0 -- npm start           # serve: HTTP, SSE, request recording
+mise exec node@24.21.0 -- npm run worker      # worker: imports, Karakeep, inference, summaries (exactly one)
 ```
+
+`serve` and `worker` share the build and database and run as separate processes. `serve` registers no queue handler, schedules nothing and calls no provider: it records requests (a row and a queue send) and reads state. `worker` is the only process that executes imports, Karakeep dispatch, local inference, explicit preparation and summaries. It takes a PostgreSQL advisory lock and refuses to start while another worker holds it. Only `worker` reads the FreshRSS password, the Karakeep token and the local-inference key; `serve` reads endpoints and enablement flags.
 
 `HOST` defaults to `127.0.0.1`, `PORT` to `3000`. `TRUSTED_PROXIES`, if set, is a comma-separated list of IP addresses or CIDRs. Supply only trusted reverse proxies. No forwarded header is trusted by default. HTTPS and network access control belong to the deployment. Readiness checks database connectivity and required schema objects; it does not test an external provider. OpenAPI is at `/api/v1/openapi.json`; `/api/v1/events` emits advisory invalidations, not a replayable log. Reconnect clients must reload snapshots.
 
@@ -67,13 +70,13 @@ These routes use the existing origin/Host/JSON policy and require a private acce
 
 ## Explicit article processing
 
-`POST /api/v1/articles/:id/processing` accepts exactly `{}` and a single UUID. Normal serving returns `503 PROCESSING_UNAVAILABLE`. The explicitly enabled local runtime returns `200` with `kind` and, when applicable, preparation and admitted task IDs. See [local processing prerequisites](../README.md#local-processing-opt-in) before enabling it. A failed or interrupted request can leave prior work persisted; do not assume it is safe to retry. This route is not an automatic backlog trigger.
+`POST /api/v1/articles/:id/processing` accepts exactly `{}` and a single UUID. Normal serving returns `503 PROCESSING_UNAVAILABLE`. With local processing enabled it returns `202` with `{ "kind": "queued", "prepareTaskId": "UUID" }`; `200` with `kind` `already_started`, `ineligible` or `not_found` is returned without queuing. The worker performs the fetch, classification and admission later; follow the task states in `GET /api/v1/articles/:id/processing`. See [local processing prerequisites](../README.md#local-processing-opt-in) before enabling it. A failed or interrupted request can leave prior work persisted; do not assume it is safe to retry. This route is not an automatic backlog trigger.
 
 ## Direct score reevaluation (dormant)
 
 `POST /api/v1/articles/:id/reevaluations` accepts exactly `{}` and returns `202 { "tasks": [{ "taskId", "scoreTargetId", "generation", "state" }] }` for each active, nondeleted score definition; no active definitions yields an empty list. Unknown articles return 404. Each explicit request creates fresh generations, supersedes older unfinished score tasks, and transactionally admits retry-disabled pg-boss jobs. `GET /api/v1/processing-tasks/:id` returns the score task's article/target/generation, state, error code, and timestamps; Karakeep tasks retain their existing status shape; category and tags tasks use the diagnostics shape above. Unsupported actions return 404.
 
-The normal and opt-in local compositions do not expose score-only admission: this endpoint returns 503. The behavior described above applies only when an admission adapter is explicitly injected in tests. Queue provisioning occurs only through explicit `npm run db:migrate`, not server startup. Article detail exposes an online-only explicit reevaluation action. It displays admission identities but uses GET for authoritative task state and error code, refreshes on SSE invalidation and reconnect, and polls nonterminal or unconfirmed tasks at three-second intervals for at most 20 attempts per refresh. A failed status read displays the last confirmed state as such. A lost or ambiguous POST response may have created tasks whose IDs are unknown; a new action creates fresh generations rather than retrying the old request. Task display is cleared on leaving or changing article and is not persisted. This direct-only workflow has no import admission/backfill, category/tag chain or startup score-task recovery; it is not D2/C14 acceptance.
+Without local processing this endpoint returns 503. With it, the web process records the tasks and the worker runs them. The behavior described above applies only when an admission adapter is explicitly injected in tests. Queue provisioning occurs only through explicit `npm run db:migrate`, not server startup. Article detail exposes an online-only explicit reevaluation action. It displays admission identities but uses GET for authoritative task state and error code, refreshes on SSE invalidation and reconnect, and polls nonterminal or unconfirmed tasks at three-second intervals for at most 20 attempts per refresh. A failed status read displays the last confirmed state as such. A lost or ambiguous POST response may have created tasks whose IDs are unknown; a new action creates fresh generations rather than retrying the old request. Task display is cleared on leaving or changing article and is not persisted. This direct-only workflow has no import admission/backfill, category/tag chain or startup score-task recovery; it is not D2/C14 acceptance.
 
 ## Manual article catalog assignment
 

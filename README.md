@@ -1,6 +1,6 @@
 # Feedrafter
 
-D1 is a private, same-origin reader for durably imported FreshRSS metadata. Node serves the reader and API together; production Compose uses external PostgreSQL. No application login exists. **Never expose this service publicly:** a private VPN/network, HTTPS termination and access controls are operator prerequisites.
+D1 is a private, same-origin reader for durably imported FreshRSS metadata. Node serves the reader and API (`serve`); a separate `worker` process runs all background work; production Compose uses external PostgreSQL. No application login exists. **Never expose this service publicly:** a private VPN/network, HTTPS termination and access controls are operator prerequisites.
 
 See [operations](docs/operations.md) for setup, migrations, security, health, backup and restore; [API reference](docs/api.md) and [server configuration](docs/server-api.md) for D1 behavior; and [verification](docs/verification.md) for actual evidence and outstanding gates. FreshRSS acknowledgement is hard-disabled; no live provider is required for normal tests.
 
@@ -18,10 +18,10 @@ fi
 docker compose --env-file .env.local -f compose.local.yaml build
 docker compose --env-file .env.local -f compose.local.yaml up -d --wait postgres
 docker compose --env-file .env.local -f compose.local.yaml run --rm --no-deps app migrate
-docker compose --env-file .env.local -f compose.local.yaml up -d --wait app
+docker compose --env-file .env.local -f compose.local.yaml up -d --wait app worker
 ```
 
-Open <http://127.0.0.1:3000/>; readiness is at <http://127.0.0.1:3000/api/v1/health/ready>. Set `LOCAL_APP_PORT` in `.env.local` before startup if port 3000 is occupied, and use that port in the browser. Only loopback is published; PostgreSQL has no host port. Do not proxy or expose the app publicly: it has no login. Docker administrators can read container environment variables, volumes and credentials; keep `.env.local` private and do not publish `docker compose config` output.
+Two services run from one image: `app` serves the reader and API and only records requests; `worker` runs imports, Karakeep, local inference, explicit preparation and summaries. Start both. `worker` has no HTTP port; its healthcheck reads its heartbeat in PostgreSQL. Open <http://127.0.0.1:3000/>; readiness is at <http://127.0.0.1:3000/api/v1/health/ready>. Set `LOCAL_APP_PORT` in `.env.local` before startup if port 3000 is occupied, and use that port in the browser. Only loopback is published; PostgreSQL has no host port. Do not proxy or expose the app publicly: it has no login. Docker administrators can read container environment variables, volumes and credentials; keep `.env.local` private and do not publish `docker compose config` output.
 
 Stop and remove containers and the network, **without deleting data**, with:
 
@@ -53,10 +53,10 @@ services:
 Add `FRESHRSS_BASE_URL`, `FRESHRSS_EMAIL` and absolute `FRESHRSS_PASSWORD_PATH` values to `.env.local`; the existing password file must be readable by container UID 1000 and protected from other users. Use HTTPS for remote FreshRSS. Container `localhost` is not the host. Start with the extra override after migration:
 
 ```sh
-docker compose --env-file .env.local -f compose.local.yaml -f compose.local.freshrss.yaml up -d --wait app
+docker compose --env-file .env.local -f compose.local.yaml -f compose.local.freshrss.yaml up -d --wait app worker
 ```
 
-Enabling FreshRSS can immediately scan the entire unread backlog. Read acknowledgements remain disabled. To disable scheduled imports before enabling FreshRSS, run the PATCH command in [the manual-scan instructions](#optional-connect-freshrss-for-metadata-import) against the already-running local Compose app, then stop it with `docker compose --env-file .env.local -f compose.local.yaml stop app` before starting with the override. Do not use a real account for tests.
+Enabling FreshRSS can immediately scan the entire unread backlog. Read acknowledgements remain disabled. To disable scheduled imports before enabling FreshRSS, run the PATCH command in [the manual-scan instructions](#optional-connect-freshrss-for-metadata-import) against the already-running local Compose app, then stop it with `docker compose --env-file .env.local -f compose.local.yaml stop app worker` before starting with the override. Do not use a real account for tests.
 
 Normal serving does not enable inference. For the optional local-only activation and its safety prerequisites, see [local processing](#local-processing-opt-in). Never bake credentials into the image or commit them.
 
@@ -75,7 +75,8 @@ export DATABASE_URL=postgresql://postgres:disposable-test-only@127.0.0.1:55432/f
 export APP_ORIGIN=http://127.0.0.1:3000
 mise exec node@24.21.0 -- npm run build
 mise exec node@24.21.0 -- npm run db:migrate
-mise exec node@24.21.0 -- npm start
+mise exec node@24.21.0 -- npm start    # web: HTTP and request recording
+mise exec node@24.21.0 -- npm run worker # second terminal: imports, processing, summaries
 ```
 
 Open <http://127.0.0.1:3000/>. Health endpoints: <http://127.0.0.1:3000/api/v1/health/live> and <http://127.0.0.1:3000/api/v1/health/ready>. The server defaults to loopback port 3000. Stop it with Ctrl+C, then stop and remove the disposable database:
@@ -104,7 +105,8 @@ export FRESHRSS_ENABLED=true
 export FRESHRSS_BASE_URL='https://YOUR-FRESHRSS/api/greader.php'
 export FRESHRSS_EMAIL='YOUR-ACCOUNT'
 export FRESHRSS_API_PASSWORD_FILE='/absolute/path/to/freshrss-api-password'
-mise exec node@24.21.0 -- npm start
+mise exec node@24.21.0 -- npm start     # web: HTTP and request recording only
+mise exec node@24.21.0 -- npm run worker # second terminal, same variables: imports and processing
 ```
 
 With the server running, request one scan and poll the returned `runId`:
@@ -130,7 +132,7 @@ The HTTP 202 response is `{ "kind": "admitted", "categoryTaskId": "...", "tagsTa
 
 ### Local processing opt-in
 
-**Local experiment only, not a production safety boundary.** Use a dedicated processing database; run exactly one app instance and no external database writers for its entire lifetime. The operator must enforce this exclusive ownership. Workers consume shared queues, not just requested IDs. Startup requires the category, tags and score queues to be provisioned. Pending jobs no longer block startup: every claim is fenced by the persisted task state, so a stale or duplicate job does nothing. A task left `running` by a stopped process is requeued only if it never reserved provider usage; otherwise it fails as `interrupted` and needs an explicit retry (which may cost again). Nothing is deleted. If local processing cannot start (missing auth, roles or queues), the app logs why and **the reader stays available** with processing switched off.
+**Local experiment only, not a production safety boundary.** Use a dedicated processing database; run exactly one worker (the `worker` service, or one `npm run worker`) and no external database writers for its entire lifetime. The operator must enforce this exclusive ownership. Workers consume shared queues, not just requested IDs. Startup requires the category, tags and score queues to be provisioned. Pending jobs no longer block startup: every claim is fenced by the persisted task state, so a stale or duplicate job does nothing. A task left `running` by a stopped process is requeued only if it never reserved provider usage; otherwise it fails as `interrupted` and needs an explicit retry (which may cost again). Nothing is deleted. If local processing cannot start (missing auth, roles or queues), the app logs why and **the reader stays available** with processing switched off.
 
 The opt-in uses TypeSafe `typesafe/jev-latest` for quality, category and scores, and Codex `openai-codex/gpt-6-luna` for tags, the long-text score path and (on request) summaries. Request sizing is an estimate on UTF-8 JSON bytes assuming at least ~3 bytes per token, not a tokenizer: quality/category requests up to 64,000 bytes (longer text is sampled from beginning, middle and end), score requests up to 90,000 bytes, tags 20,000 bytes (sampled), long-text scores and summaries up to 600,000 bytes. Context sizes come from Pi's model registry (jev-latest 64k, gpt-6-luna 272k tokens) and are **not verified against your account**. The provider's own refusal is the routing signal when the estimate is wrong.
 
@@ -145,8 +147,8 @@ The opt-in uses TypeSafe `typesafe/jev-latest` for quality, category and scores,
 For Compose, start with the empty dedicated `feedrafter-local` database, migrate and run the app disabled using the commands above. Keep it private and do not start a second app or writer. Copy your own Pi Codex OAuth `auth.json` and TypeSafe API key from private local files into the app-owned volume (never commit them or include them in shell arguments):
 
 ```sh
-docker compose --env-file .env.local -f compose.local.yaml exec -T app sh -c 'umask 077; mkdir -p /data/pi-auth; chmod 700 /data/pi-auth; cat > /data/pi-auth/auth.json' < /absolute/path/to/your/pi-auth.json
-docker compose --env-file .env.local -f compose.local.yaml exec -T app sh -c 'umask 077; cat > /data/pi-auth/typesafe-key' < /absolute/path/to/your/typesafe-key
+docker compose --env-file .env.local -f compose.local.yaml exec -T worker sh -c 'umask 077; mkdir -p /data/pi-auth; chmod 700 /data/pi-auth; cat > /data/pi-auth/auth.json' < /absolute/path/to/your/pi-auth.json
+docker compose --env-file .env.local -f compose.local.yaml exec -T worker sh -c 'umask 077; cat > /data/pi-auth/typesafe-key' < /absolute/path/to/your/typesafe-key
 ```
 
 The directory and `auth.json` must be owned by the app user, private and writable, including the parent for OAuth rotation; the key file must be owner-only. `/data` persists secrets: protect and back up the volume accordingly. Custom `models.json` and Pi credential commands are not loaded. The OAuth file must already contain valid Codex credentials; refresh may write rotated credentials. No credentials or providers are supplied by this project.
@@ -154,9 +156,9 @@ The directory and `auth.json` must be owned by the app user, private and writabl
 Stop the app, then set the model roles in the dedicated database and explicitly acknowledge the risks and choose caps in `.env.local` (see `.env.local.example`; remove the `#` and select your own limits):
 
 ```sh
-docker compose --env-file .env.local -f compose.local.yaml stop app
+docker compose --env-file .env.local -f compose.local.yaml stop app worker
 docker compose --env-file .env.local -f compose.local.yaml exec -T postgres psql -v ON_ERROR_STOP=1 -U feedrafter -d feedrafter -c "update model_roles set provider='typesafe', model='jev-latest', fallback_provider=null, fallback_model=null where role in ('quality','category','scores'); update model_roles set provider='openai-codex', model='gpt-6-luna', fallback_provider=null, fallback_model=null where role in ('tags','context_reduction');"
-docker compose --env-file .env.local -f compose.local.yaml up -d --force-recreate --wait app
+docker compose --env-file .env.local -f compose.local.yaml up -d --force-recreate --wait app worker
 ```
 
 No inference starts merely by enabling the app. With local processing opted in, newly inserted FreshRSS articles with URLs get durable preparation tasks and are processed automatically; existing imported backlog is not automatically selected. The processing fetches public web content and sends it to the configured providers, subject to the classifier and automatic daily/concurrency caps above. Repeated imports do not retry existing tasks. Explicitly select an eligible, first-time backlog article by replacing `ARTICLE-UUID` with its imported ID:
@@ -166,7 +168,7 @@ curl -fsS -X POST http://127.0.0.1:3000/api/v1/articles/ARTICLE-UUID/processing 
   -H 'Content-Type: application/json' -d '{}'
 ```
 
-Normal disabled mode returns 503. The endpoint fetches public web content, sends it to the providers and admits category → tags → active scores. Review privacy and provider terms before use. Existing content or any prior prepare/category/tag/score task makes the article ineligible. Score-only reevaluation (`POST /api/v1/articles/ARTICLE-UUID/reevaluations`) is available while local processing runs. Supported content: public HTML pages, YouTube captions and the existing Spotify-for-Creators podcast transcript path; a missing transcript is reported with a next step. YouTube links are stored as kind `video` (migration 0011 corrected existing ones; see operations). The public web adapter rejects private addresses but cannot establish publisher permission or content correctness.
+Disabled mode returns 503. Enabled mode returns `202 {"kind":"queued","prepareTaskId":"UUID"}`: the request is only recorded, and the worker fetches the public web content and runs the provider calls; poll `GET /api/v1/articles/ARTICLE-UUID/processing`. The processing that follows fetches public web content, sends it to the providers and admits category → tags → active scores. Review privacy and provider terms before use. Existing content or any prior prepare/category/tag/score task makes the article ineligible. Score-only reevaluation (`POST /api/v1/articles/ARTICLE-UUID/reevaluations`) is available while local processing runs. Supported content: public HTML pages, YouTube captions and the existing Spotify-for-Creators podcast transcript path; a missing transcript is reported with a next step. YouTube links are stored as kind `video` (migration 0011 corrected existing ones; see operations). The public web adapter rejects private addresses but cannot establish publisher permission or content correctness.
 
 ### Summaries
 

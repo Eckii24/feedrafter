@@ -5,12 +5,10 @@ import type { ModelRoleSettings } from '../shared/settings.js';
 import { createPiClassifier, createPiCodexGenerator } from './adapters/pi/runtime.js';
 import { startArticleWorkers } from './adapters/postgres/article-worker.js';
 import type { Database } from './adapters/postgres/client.js';
-import { processExplicitArticles, retryFailedPreparation } from './adapters/postgres/explicit-article-processing.js';
-import { recoverInterruptedSummaries, SummaryJobs } from './adapters/postgres/summary-jobs.js';
+import { startExplicitPreparationWorker } from './adapters/postgres/explicit-article-processing.js';
+import { recoverInterruptedSummaries, startSummaryWorker } from './adapters/postgres/summary-jobs.js';
 import { assertInferenceQueuesProvisioned, recoverInterruptedInference, startInferenceSweeper } from './adapters/postgres/inference-recovery.js';
 import { startAutomaticImportProcessing } from './adapters/postgres/import-jobs.js';
-import { ArticleJobs } from './adapters/postgres/article-jobs.js';
-import { ScoreAdmission } from './adapters/postgres/score-admission.js';
 import { startScoreWorker } from './adapters/postgres/score-worker.js';
 import { PostgresUsageAdmissionStore } from './adapters/postgres/usage-admission-store.js';
 import { createPublicWeb } from './adapters/web/request.js';
@@ -54,9 +52,19 @@ function assertPrivateAuth(): void {
   }
 }
 
-type Overrides = { createAi: (usage: UsageService, mappings: readonly ModelRoleSettings[]) => Promise<AiPort>; web: PublicWeb };
-/** Explicit local-only composition. Overrides exist for disposable-database tests. */
-export async function startLocalProcessing(deps: { db: Database; pool: pg.Pool; boss: PgBoss; config: NonNullable<AppConfig['localProcessing']>; overrides?: Overrides }) {
+export type LocalOverrides = { createAi: (usage: UsageService, mappings: readonly ModelRoleSettings[]) => Promise<AiPort>; web: PublicWeb };
+
+/** Summaries are explicit and optional: available unless the database maps the summary role elsewhere. */
+export async function summaryModelEnabled(pool: pg.Pool): Promise<boolean> {
+  const summaryRow = (await pool.query<{ provider: string | null; model: string | null }>("select provider, model from model_roles where role='summary'")).rows[0];
+  return !summaryRow?.provider || (summaryRow.provider === generator.provider && summaryRow.model === generator.model);
+}
+
+/**
+ * Worker-only composition: every provider call, explicit or automatic, runs here. The web
+ * process only records requests. Overrides exist for disposable-database tests.
+ */
+export async function startLocalProcessing(deps: { db: Database; pool: pg.Pool; boss: PgBoss; config: NonNullable<AppConfig['localProcessing']>; overrides?: LocalOverrides }): Promise<{ close(): Promise<void> }> {
   const { db, pool, boss, config, overrides } = deps;
   try { await assertInferenceQueuesProvisioned(pool); }
   catch (error) { console.error('Local processing refused: inference queues are not provisioned. See README prerequisites.'); throw error; }
@@ -70,10 +78,7 @@ export async function startLocalProcessing(deps: { db: Database; pool: pg.Pool; 
     automatic: { daily: config.automaticDaily, concurrency: config.automaticConcurrency },
   }));
   let ai: AiPort;
-  // Summaries are explicit and optional: they use the configured generator unless the
-  // database maps the summary role elsewhere (then summaries stay unavailable).
-  const summaryRow = (await pool.query<{ provider: string | null; model: string | null }>("select provider, model from model_roles where role='summary'")).rows[0];
-  const summaryEnabled = !summaryRow?.provider || (summaryRow.provider === generator.provider && summaryRow.model === generator.model);
+  const summaryEnabled = await summaryModelEnabled(pool);
   const runtimeRoles: ModelRoleSettings[] = summaryEnabled ? [...roles, { role: 'summary', primary: generator, fallback: null }] : roles;
   if (overrides) ai = await overrides.createAi(usage, runtimeRoles);
   else {
@@ -96,15 +101,14 @@ export async function startLocalProcessing(deps: { db: Database; pool: pg.Pool; 
       const sweeper = startInferenceSweeper(db, boss);
       const interruptedSummaries = await recoverInterruptedSummaries(db);
       if (interruptedSummaries) console.error(`Local processing: ${interruptedSummaries} interrupted summary request(s) need an explicit new request`);
-      const summaries = summaryEnabled ? new SummaryJobs(db, ai, () => summaryPolicy) : undefined;
+      // Recovery above runs before any loop claims work; queued explicit requests are kept.
+      const explicit = startExplicitPreparationWorker({ db, boss, web, classifier: quality });
+      const summaries = summaryEnabled ? startSummaryWorker(db, ai, () => summaryPolicy) : undefined;
       return {
-        ...(summaries ? { summaries } : {}),
-        scoreAdmission: new ScoreAdmission(db, boss),
-        retryPipeline: (articleId: string, failedTaskId: string) => new ArticleJobs(db, boss).retryFailedPipeline(articleId, failedTaskId, new Date()),
-        retryScore: (articleId: string, failedTaskId: string) => new ScoreAdmission(db, boss).retryFailed(articleId, failedTaskId),
-        processArticles: (ids: readonly string[]) => processExplicitArticles({ db, boss, web, classifier: quality }, ids),
-        retryPreparation: (attempts: readonly { articleId: string; failedTaskId: string }[]) => retryFailedPreparation({ db, boss, web, classifier: quality }, attempts),
-        async close() { try { await summaries?.close(); await sweeper.close(); await automatic.close(); } finally { try { await articles.close(); } finally { await scores.close(); } } },
+        async close() {
+          try { await summaries?.close(); await explicit.close(); await sweeper.close(); await automatic.close(); }
+          finally { try { await articles.close(); } finally { await scores.close(); } }
+        },
       };
     } catch (error) { await scores.close(); throw error; }
   } catch (error) { await articles.close(); throw error; }

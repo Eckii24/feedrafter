@@ -55,7 +55,7 @@ export function ArticleProcessing({ articleId, online, refresh, scores }: { arti
     pending.current = true; setBusy(true); setStatus(''); setHistory(null);
     try {
       const result = await request<Admission>(`/api/v1/articles/${encodeURIComponent(articleId)}/processing`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-      if (alive.current) setStatus(result.kind === 'admitted' ? 'Verarbeitung angenommen. Das Ergebnis erscheint, sobald sie fertig ist.' : `Verarbeitung nicht gestartet (${result.kind}).`);
+      if (alive.current) setStatus(result.kind === 'queued' ? 'Verarbeitung angenommen und wird ausgeführt. Das Ergebnis erscheint, sobald sie fertig ist.' : `Verarbeitung nicht gestartet (${result.kind}).`);
     } catch (error) {
       if (alive.current) setStatus(error instanceof HttpError && error.status >= 400 && error.status < 500 && error.status !== 408
         ? `Verarbeitung abgelehnt: ${error.message}`
@@ -70,7 +70,7 @@ export function ArticleProcessing({ articleId, online, refresh, scores }: { arti
     try {
       const result = await request<Admission>(`/api/v1/articles/${encodeURIComponent(articleId)}/processing/retry`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ failedTaskId }) });
       if (result.kind === 'not_eligible') localStorage.removeItem(retryFenceKey(failedTaskId));
-      if (alive.current) setStatus(result.kind === 'admitted' ? 'Neuer Abruf angenommen. Das Ergebnis erscheint, sobald er fertig ist.' : `Neuer Abruf nicht möglich (${result.kind}).`);
+      if (alive.current) setStatus(result.kind === 'queued' ? 'Neuer Abruf angenommen und wird ausgeführt. Das Ergebnis erscheint, sobald er fertig ist.' : `Neuer Abruf nicht möglich (${result.kind}).`);
     } catch (error) {
       if (alive.current) setStatus(error instanceof HttpError && error.status >= 400 && error.status < 500 && error.status !== 408
         ? `Neuer Abruf abgelehnt: ${error.message}`

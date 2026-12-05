@@ -80,7 +80,7 @@ export class ImportJobs {
 export async function recoverInterruptedAutomaticImports(db: Database): Promise<number> {
   const rows = await db.execute(sql`update processing_tasks set state='failed', error_code='interrupted', updated_at=now(), ended_at=now()
     where action='prepare' and state='running' and (result = '{"automaticImport":{"version":1}}'::jsonb
-      or result is null or result = '{}'::jsonb or result->'explicitPreparationRetry'->>'version' = '1') returning id`);
+      or result is null or result = '{}'::jsonb or result->'explicitPreparation'->>'version' = '1' or result->'explicitPreparationRetry'->>'version' = '1') returning id`);
   const missing = await db.execute(sql`update processing_tasks t set error_code='admission_interrupted', updated_at=now()
     where t.action='prepare' and t.state='succeeded' and t.error_code is null
     and (t.result->'automaticImport' = '{"version":1}'::jsonb or t.result ? 'preparationReceipt')

@@ -246,7 +246,8 @@ describe('real import coordinator', () => {
       const start = await jsonRequest('/api/v1/pipeline/runs', 'POST');
       expect(start.status).toBe(202);
       const { runId } = start.body as { runId: string };
-      expect(await changed).toContain('pipeline.changed');
+      // The import start is announced at once as activity.changed (no article IDs).
+      expect(await changed).toContain('"type":"activity.changed"');
       await eventually(async () => entered);
       stream.destroy();
       release();

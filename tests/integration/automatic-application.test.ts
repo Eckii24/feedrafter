@@ -5,7 +5,7 @@ import { provisionArticleQueues } from '../../src/server/adapters/postgres/artic
 import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
 import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
-import { buildApplication } from '../../src/server/composition-root.js';
+import { startRuntime } from '../helpers/runtime.js';
 import type { UsageService } from '../../src/server/application/usage.js';
 import { eventually } from '../helpers/article-processing-fixture.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
@@ -14,7 +14,7 @@ it('wires automatic import into the opted-in application without processing pre-
   const f = await createUsageDatabase();
   const url = f.pool.options.connectionString!;
   const boss = new PgBoss({ connectionString: url }); boss.on('error', () => {});
-  let app: Awaited<ReturnType<typeof buildApplication>> | undefined;
+  let app: Awaited<ReturnType<typeof startRuntime>> | undefined;
   try {
     await migrateDatabase(f.pool); await boss.start(); await provisionImportQueues(boss); await provisionArticleQueues(boss); await provisionScoreQueue(boss); await boss.stop();
     await f.pool.query("update model_roles set provider='openai-codex',model='gpt-6-luna' where role in ('tags','context_reduction')");
@@ -31,7 +31,7 @@ it('wires automatic import into the opted-in application without processing pre-
     };
     const calls: string[] = [];
     const fresh = { baseUrl: 'http://127.0.0.1:1/api/greader.php', email: 'fixture', password: 'fixture', transport };
-    app = await buildApplication({ databaseUrl: url, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], fresh, localProcessing: { classifierConcurrency: 1, automaticDaily: 50, automaticConcurrency: 1, typesafeKey: 'not-used' } }, {
+    app = await startRuntime({ databaseUrl: url, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], fresh, localProcessing: { classifierConcurrency: 1, automaticDaily: 50, automaticConcurrency: 1, typesafeKey: 'not-used' } }, {
       web: { async get() { return { status: 200, finalUrl: 'https://example.com/article', headers: { 'content-type': 'text/html' }, body: Buffer.from(`<html><body><article><h1>Report</h1><p>${'Synthetic article facts. '.repeat(100)}</p></article></body></html>`) }; } },
       async createAi(usage: UsageService) { return { async classify(request, scope) { return usage.executeAttempt({ ...request.model, role: request.role, bucket: scope.bucket, ...(scope.taskId ? { taskId: scope.taskId } : {}) }, scope, async (_signal, permit) => { permit.consume(); calls.push(request.role); const question = Object.values(request.questions)[0]!; if (question.type !== 'bool') throw new Error('stop after quality'); return { kind: 'success', value: { answers: { [Object.keys(request.questions)[0]!]: { type: 'bool', probability: 1 } }, usage: null }, terminal: { status: 'succeeded', inputTokens: null, outputTokens: null, costUsd: null, tokensSource: 'unknown', costSource: 'unknown', outcomeCode: null } }; }); }, async generate() { throw new Error('Unexpected generate'); }, async createRestrictedSession() { throw new Error('Unexpected session'); } }; },
     });
@@ -44,7 +44,7 @@ it('wires automatic import into the opted-in application without processing pre-
     const pendingBoss = new PgBoss({ connectionString: url }); pendingBoss.on('error', () => {}); await pendingBoss.start();
     try { await pendingBoss.send('category', { taskId: '00000000-0000-4000-8000-000000000001' }, { startAfter: 3600 }); } finally { await pendingBoss.stop(); }
     // C8: a pending job no longer blocks startup, and a processing failure (here: no AI) keeps the reader up.
-    app = await buildApplication({ databaseUrl: url, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], fresh, localProcessing: { classifierConcurrency: 1, automaticDaily: 50, automaticConcurrency: 1, typesafeKey: 'not-used' } }, {
+    app = await startRuntime({ databaseUrl: url, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], fresh, localProcessing: { classifierConcurrency: 1, automaticDaily: 50, automaticConcurrency: 1, typesafeKey: 'not-used' } }, {
       web: { async get() { throw new Error('No fetch while processing is disabled'); } }, async createAi() { throw new Error('AI unavailable'); },
     });
     expect((await app.app.inject({ method: 'GET', url: '/api/v1/health/ready', headers: { host: 'localhost:3000' } })).statusCode).toBe(200);

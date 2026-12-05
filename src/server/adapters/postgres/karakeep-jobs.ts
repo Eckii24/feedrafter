@@ -95,7 +95,8 @@ async function resumePausedAuth(db: Database, boss: PgBoss): Promise<void> {
   });
 }
 
-export async function startKarakeepWorker(db: Database, boss: PgBoss, client: KarakeepPort): Promise<KarakeepJobs> {
+/** Worker only: registers the dispatcher and resumes auth pauses. The web process only enqueues via KarakeepJobs. */
+export async function startKarakeepWorker(db: Database, boss: PgBoss, client: KarakeepPort): Promise<void> {
   await recoverKarakeep(db, boss);
   await resumePausedAuth(db, boss);
   const auth: AuthPause = { paused: false };
@@ -109,5 +110,4 @@ export async function startKarakeepWorker(db: Database, boss: PgBoss, client: Ka
     await before;
     try { await runKarakeep(db, client, job.data.taskId, job.signal, auth); } finally { release(); }
   });
-  return new KarakeepJobs(db, boss);
 }
