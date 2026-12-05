@@ -122,7 +122,8 @@ export async function processAutomaticImportsOnce(deps: AutomaticDependencies, s
     if (running.rows.length) return null;
     // Failed requests may already have reached the provider. Never retry them;
     // limit subsequent fresh probes to one per cooldown while the outage persists.
-    const recentFailure = await tx.execute(sql`select id from processing_tasks where action='prepare' and state='failed'
+    // Content is kept when the quality provider fails (state succeeded), but the outage still counts.
+    const recentFailure = await tx.execute(sql`select id from processing_tasks where action='prepare' and state in ('failed','succeeded')
       and error_code='quality_provider_failed' and result->'automaticImport' = '{"version":1}'::jsonb
       and updated_at > now() - interval '5 minutes' limit 1`);
     if (recentFailure.rows.length) return null;
@@ -186,7 +187,8 @@ export async function processAutomaticImportsOnce(deps: AutomaticDependencies, s
   if (prepared.status === 'succeeded') {
     try {
       const admission = await new ArticleJobs(deps.db, deps.boss).admitFirstPreparedArticle(claimed.article_id, claimed.id, new Date());
-      if (admission.kind !== 'admitted') await deps.db.update(processingTasks).set({ errorCode: 'admission_' + admission.kind, updatedAt: new Date() })
+      const errorCode = admission.kind !== 'admitted' ? 'admission_' + admission.kind : prepared.qualityProviderFailed ? 'quality_provider_failed' : null;
+      if (errorCode) await deps.db.update(processingTasks).set({ errorCode, updatedAt: new Date() })
         .where(and(eq(processingTasks.id, claimed.id), eq(processingTasks.state, 'succeeded'), eq(processingTasks.executionToken, token)));
     } catch (error) {
       // The task/queue transaction may have committed despite an ambiguous error; do not retry it.

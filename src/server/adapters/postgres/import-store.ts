@@ -1,4 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
+import { articleKindForUrl } from "../../domain/article-kind.js";
 import type { FreshRssEntry } from "../../ports/freshrss.js";
 import type { Database } from "./client.js";
 import { acknowledgements, appSettings, articles, importContexts, sources } from "./schema/index.js";
@@ -44,10 +45,10 @@ export class ImportStore {
       // PostgreSQL 18 exposes the old row for a conflict update, and NULL for an insert.
       const [article] = await tx.insert(articles).values({
         contextId, freshrssId: entry.id, sourceId, title: entry.title, url: entry.url,
-        author: entry.author, publishedAt: entry.publishedAt, importedAt,
+        author: entry.author, publishedAt: entry.publishedAt, importedAt, kind: articleKindForUrl(entry.url),
       }).onConflictDoUpdate({
         target: [articles.contextId, articles.freshrssId],
-        set: { sourceId, title: entry.title, url: entry.url, author: entry.author, publishedAt: entry.publishedAt },
+        set: { sourceId, title: entry.title, url: entry.url, author: entry.author, publishedAt: entry.publishedAt, kind: articleKindForUrl(entry.url) },
       }).returning({ id: articles.id, inserted: sql<boolean>`old.id is null` });
       identities.push(article!);
       // An entry observed unread again needs a new confirmation; existing pending

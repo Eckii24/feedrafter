@@ -65,7 +65,7 @@ it('refuses stale authorizations, active work, content revisions and downstream 
   } finally { await f.close(); }
 }, 60000);
 
-it('keeps previous usage and enforces the same daily classifier cap on retry', async () => {
+it('keeps previous usage, enforces the classifier cap on retry and keeps found text unassessed', async () => {
   const f = await articleProcessingFixture();
   try {
     const store = new ImportStore(f.database.db);
@@ -86,8 +86,10 @@ it('keeps previous usage and enforces the same daily classifier cap on retry', a
     if (!initial || initial.kind !== 'failed') throw new Error('Expected failure');
     const ledger = (await f.database.pool.query('select * from usage_ledger where task_id=$1', [initial.prepareTaskId])).rows;
     expect(ledger).toHaveLength(1);
-    expect((await processing.retryFailedPreparation(deps, [{ articleId: article.id, failedTaskId: initial.prepareTaskId }]))[0]?.kind).toBe('failed');
+    // The cap blocks a second provider call; the found text is still kept, marked as not assessed.
+    expect((await processing.retryFailedPreparation(deps, [{ articleId: article.id, failedTaskId: initial.prepareTaskId }]))[0]?.kind).toBe('admission');
     expect(sent).toBe(1);
+    expect((await f.database.pool.query('select quality from article_contents where article_id=$1', [article.id])).rows).toEqual([{ quality: 'unassessed' }]);
     expect((await f.database.pool.query('select * from usage_ledger where task_id=$1', [initial.prepareTaskId])).rows).toEqual(ledger);
     expect((await f.database.pool.query('select count(*)::int n from usage_ledger')).rows[0].n).toBe(1);
   } finally { await f.close(); }

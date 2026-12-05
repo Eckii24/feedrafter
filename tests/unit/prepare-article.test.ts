@@ -56,14 +56,36 @@ describe('article preparation', () => {
     expect(f.content()).toBe('previous');
     expect(f.fallback.extract).not.toHaveBeenCalled();
   });
-  it.each([0.299, 0.3, 0.699])('does not accept probability %s', async score => {
+  it.each([0.299, 0.3, 0.699])('publishes found text with probability %s as uncertain, not usable', async score => {
     const f = fixture(); vi.mocked(f.classifier.classify).mockResolvedValue({ probability: score, usable: true });
-    expect((await f.run()).status).toBe('failed'); expect(f.content()).toBe('previous');
+    expect((await f.run()).status).toBe('succeeded'); expect(f.content()).toContain('thoughtful report');
+    expect(f.publications[0]).toMatchObject({ kind: 'success', content: { quality: 'uncertain', limitation: expect.stringMatching(/quality uncertain.*fallback not permitted/) } });
+  });
+  it('keeps uncertain text when the permitted fallback does not improve it', async () => {
+    const f = fixture();
+    vi.mocked(f.classifier.classify).mockResolvedValue({ probability: 0.5, usable: false });
+    expect((await f.run({ permission: true })).status).toBe('succeeded');
+    expect(f.fallback.extract).toHaveBeenCalledTimes(1);
+    expect(f.publications[0]).toMatchObject({ kind: 'success', content: { quality: 'uncertain', limitation: expect.stringMatching(/did not improve/) } });
+  });
+  it('keeps uncertain text when the permitted fallback fails', async () => {
+    const f = fixture();
+    vi.mocked(f.classifier.classify).mockResolvedValue({ probability: 0.5, usable: false });
+    vi.mocked(f.fallback.extract).mockResolvedValue(null);
+    expect((await f.run({ permission: true })).status).toBe('succeeded');
+    expect(f.publications[0]).toMatchObject({ kind: 'success', content: { quality: 'uncertain', limitation: expect.stringMatching(/fallback unavailable \(invalid_fallback\)/) } });
+  });
+  it('publishes found transcript-free text as unassessed when the classifier fails, without fallback', async () => {
+    const f = fixture(); vi.mocked(f.classifier.classify).mockRejectedValue(new Error('provider down'));
+    expect((await f.run({ permission: true })).status).toBe('succeeded');
+    expect(f.publications[0]).toMatchObject({ kind: 'success', content: { quality: 'unassessed', limitation: expect.stringMatching(/not assessed/) } });
+    expect(f.fallback.extract).not.toHaveBeenCalled();
   });
   it('denies fallback by default; permits it with source permission and reclassifies independently', async () => {
     const f = fixture();
     vi.mocked(f.classifier.classify).mockResolvedValueOnce({ probability: 0.5, usable: false }).mockResolvedValueOnce({ probability: 0.5, usable: false }).mockResolvedValueOnce(usable);
-    expect((await f.run()).status).toBe('failed');
+    expect((await f.run()).status).toBe('succeeded');
+    expect(f.publications[0]).toMatchObject({ kind: 'success', content: { quality: 'uncertain' } });
     expect(f.fallback.extract).not.toHaveBeenCalled();
     expect((await f.run({ permission: true })).status).toBe('succeeded');
     expect(f.permission.resolveForArticle).toHaveBeenCalledWith(context.articleId, 'example.com');
@@ -109,9 +131,11 @@ describe('article preparation', () => {
     const f = fixture(); vi.mocked(f.classifier.classify).mockResolvedValue({ probability: 0.1, usable: false });
     expect((await f.run({ permission: true })).status).toBe('failed'); expect(f.content()).toBe('previous');
   });
-  it.each([null, {}, { probability: NaN, usable: true }, { probability: 1.1, usable: true }, { probability: 1, usable: true, extra: true }])('rejects invalid classifier output', async value => {
+  it.each([null, {}, { probability: NaN, usable: true }, { probability: 1.1, usable: true }, { probability: 1, usable: true, extra: true }])('treats invalid classifier output as unassessed, never usable', async value => {
     const f = fixture(); vi.mocked(f.classifier.classify).mockResolvedValue(value);
-    expect((await f.run({ permission: true })).status).toBe('failed'); expect(f.content()).toBe('previous'); expect(f.fallback.extract).not.toHaveBeenCalled();
+    expect((await f.run({ permission: true })).status).toBe('succeeded');
+    expect(f.publications[0]).toMatchObject({ kind: 'success', content: { quality: 'unassessed' } });
+    expect(f.fallback.extract).not.toHaveBeenCalled();
   });
   it.each([null, { text: '', sourceUrl: 'https://example.com' }, { text: 'text', sourceUrl: 'http://127.0.0.1/' }, { text: paragraph, sourceUrl: 'https://example.com', complete: true }])('rejects invalid fallback output', async value => {
     const f = fixture(); vi.mocked(f.classifier.classify).mockResolvedValue({ probability: 0.1, usable: false }); vi.mocked(f.fallback.extract).mockResolvedValue(value);

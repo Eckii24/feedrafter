@@ -76,7 +76,7 @@ it('bounds ambiguous provider failures without retrying dispatched tasks or drai
   const f = await createUsageDatabase();
   const boss = new PgBoss({ connectionString: f.pool.options.connectionString! }); boss.on('error', () => {});
   try {
-    await migrateDatabase(f.pool); await boss.start(); await provisionImportQueues(boss);
+    await migrateDatabase(f.pool); await boss.start(); await provisionImportQueues(boss); await provisionArticleQueues(boss); await provisionScoreQueue(boss);
     const context = await new ImportStore(f.db).ensureContext('circuit-test', 'fixture');
     const fresh = { async listUnreadPage() { return { items: ['a', 'b'].map(id => ({ id, title: id, url: 'https://example.com/' + id, author: null, publishedAt: null, feedId: null, feedTitle: null })), continuation: null }; }, async getReadState() { return new Map([['a', true], ['b', true]]); }, async markRead() {} };
     const run = await new ImportJobs(f.db, boss).startImport(context.id);
@@ -88,10 +88,13 @@ it('bounds ambiguous provider failures without retrying dispatched tasks or drai
     await processAutomaticImportsOnce(deps);
     expect(await processAutomaticImportsOnce(deps)).toBe(false);
     expect(calls).toBe(1);
-    expect((await f.pool.query("select state,error_code from processing_tasks order by state")).rows).toEqual([{ state: 'failed', error_code: 'quality_provider_failed' }, { state: 'queued', error_code: null }]);
-    await f.pool.query("update processing_tasks set updated_at=now()-interval '10 minutes' where state='failed'");
+    // The found text is kept (unassessed), but the provider outage still trips the breaker.
+    const prepares = "select state,error_code from processing_tasks where action='prepare' order by state";
+    expect((await f.pool.query(prepares)).rows).toEqual([{ state: 'queued', error_code: null }, { state: 'succeeded', error_code: 'quality_provider_failed' }]);
+    expect((await f.pool.query("select quality from article_contents")).rows).toEqual([{ quality: 'unassessed' }]);
+    await f.pool.query("update processing_tasks set updated_at=now()-interval '10 minutes' where action='prepare' and state='succeeded'");
     await processAutomaticImportsOnce(deps);
     expect(calls).toBe(2);
-    expect((await f.pool.query("select count(*)::int as n from processing_tasks where state='failed'")).rows[0].n).toBe(2);
+    expect((await f.pool.query("select count(*)::int as n from processing_tasks where action='prepare' and error_code='quality_provider_failed'")).rows[0].n).toBe(2);
   } finally { await boss.stop().catch(() => {}); await f.dispose(); }
 }, 60000);

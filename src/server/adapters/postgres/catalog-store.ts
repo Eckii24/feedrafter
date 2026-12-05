@@ -1,3 +1,4 @@
+import { isProcessableContentQuality } from "../../domain/content-quality.js";
 import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { validateModelRoleSettings, type ModelRoleSettings } from "../../../shared/settings.js";
 import { validateScoreDefinition, type ScoreDefinitionInput } from "../../../shared/scores.js";
@@ -192,7 +193,7 @@ export class CatalogStore {
         if (!prerequisite || prerequisite.articleId !== article.id || prerequisite.action !== 'prepare' || prerequisite.state !== 'succeeded') return null;
       }
       const [content] = await tx.select().from(articleContents).where(eq(articleContents.articleId, article.id)).for('share');
-      if (!content || content.revision !== candidate.contentRevision || content.text !== candidate.contentText || !content.text.trim() || content.quality !== 'usable') return null;
+      if (!content || content.revision !== candidate.contentRevision || content.text !== candidate.contentText || !content.text.trim() || !isProcessableContentQuality(content.quality)) return null;
       const [newer] = await tx.select({ id: processingTasks.id }).from(processingTasks).where(and(
         eq(processingTasks.articleId, article.id), eq(processingTasks.action, 'category'), gt(processingTasks.generation, candidate.generation),
       )).limit(1);
@@ -268,7 +269,7 @@ export class CatalogStore {
           if (!prepare || prepare.articleId !== article.id || prepare.action !== 'prepare' || prepare.state !== 'succeeded') return null;
         }
         const [content] = await tx.select().from(articleContents).where(eq(articleContents.articleId, article.id)).for('share');
-        if (!content || content.revision !== candidate.contentRevision || content.text !== candidate.contentText || !content.text.trim() || content.quality !== 'usable') return null;
+        if (!content || content.revision !== candidate.contentRevision || content.text !== candidate.contentText || !content.text.trim() || !isProcessableContentQuality(content.quality)) return null;
         const [newer] = await tx.select({ id: processingTasks.id }).from(processingTasks).where(and(
           eq(processingTasks.articleId, article.id), sql`((${processingTasks.action} = 'tags' and ${processingTasks.generation} > ${candidate.generation}) or (${processingTasks.action} = 'category' and ${processingTasks.generation} > ${candidate.prerequisiteGeneration}))`,
         )).limit(1);

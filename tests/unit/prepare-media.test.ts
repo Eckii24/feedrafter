@@ -23,3 +23,26 @@ it('prepares a YouTube transcript and publishes it using the existing execution 
   expect(classifier.classify).toHaveBeenCalledWith(expect.objectContaining({ text: 'Actual spoken words', contentKind: 'transcript' }), expect.any(AbortSignal), 't');
   expect(publishTask).toHaveBeenCalledWith(context, expect.objectContaining({ kind: 'success', content: expect.objectContaining({ text: 'Actual spoken words' }) }));
 });
+
+it.each([
+  [{ usable: true, probability: 0.5 }, 'uncertain'],
+  [null, 'unassessed'],
+])('keeps a found transcript when its quality verdict is %j', async (verdict, quality) => {
+  const player = { videoDetails: { videoId: 'abcdefghijk', lengthSeconds: '10' }, captions: { playerCaptionsTracklistRenderer: { captionTracks: [{ baseUrl: 'https://www.youtube.com/api/timedtext?v=abcdefghijk&lang=en', languageCode: 'en' }] } } };
+  const web = createPublicWeb({ resolver: async () => ['8.8.8.8'], transport: async url => ({ status: 200, headers: {}, body: Readable.from([url.pathname === '/watch' ? `var ytInitialPlayerResponse = ${JSON.stringify(player)};` : JSON.stringify({ events: [{ tStartMs: 0, dDurationMs: 1000, segs: [{ utf8: 'Actual spoken words' }] }] })]) }) });
+  const publishTask = vi.fn(async () => 1);
+  const classifier = { classify: vi.fn(async () => verdict) };
+  const context = { articleId: 'a', taskId: 't', action: 'prepare' as const, generation: 1, executionToken: 'fence', expectedContentRevision: 0 };
+  expect((await prepareArticle({ web, content: { publishTask }, classifier }, { context, originalUrl: 'https://www.youtube.com/watch?v=abcdefghijk' })).status).toBe('succeeded');
+  expect(publishTask).toHaveBeenCalledWith(context, expect.objectContaining({ kind: 'success', content: expect.objectContaining({ text: 'Actual spoken words', quality, limitation: expect.stringMatching(/^transcript/) }) }));
+});
+
+it('rejects a transcript the classifier calls unusable', async () => {
+  const player = { videoDetails: { videoId: 'abcdefghijk', lengthSeconds: '10' }, captions: { playerCaptionsTracklistRenderer: { captionTracks: [{ baseUrl: 'https://www.youtube.com/api/timedtext?v=abcdefghijk&lang=en', languageCode: 'en' }] } } };
+  const web = createPublicWeb({ resolver: async () => ['8.8.8.8'], transport: async url => ({ status: 200, headers: {}, body: Readable.from([url.pathname === '/watch' ? `var ytInitialPlayerResponse = ${JSON.stringify(player)};` : JSON.stringify({ events: [{ tStartMs: 0, dDurationMs: 1000, segs: [{ utf8: '[Music]' }] }] })]) }) });
+  const publishTask = vi.fn(async () => 0);
+  const classifier = { classify: vi.fn(async () => ({ usable: false, probability: 0.05 })) };
+  const context = { articleId: 'a', taskId: 't', action: 'prepare' as const, generation: 1, executionToken: 'fence', expectedContentRevision: 0 };
+  expect((await prepareArticle({ web, content: { publishTask }, classifier }, { context, originalUrl: 'https://youtu.be/abcdefghijk' })).status).toBe('failed');
+  expect(publishTask).toHaveBeenCalledWith(context, expect.objectContaining({ kind: 'failure', errorCode: 'content_unusable' }));
+});

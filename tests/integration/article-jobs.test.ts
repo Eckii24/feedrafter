@@ -246,7 +246,7 @@ it.each(['missing receipt', 'malformed receipt', 'wrong task', 'wrong article', 
     if (reason === 'wrong state') await database.pool.query("update processing_tasks set state='failed' where id=$1", [prepare]);
     if (reason === 'task action') await database.pool.query("update processing_tasks set action='category' where id=$1", [prepare]);
     if (reason === 'missing content') await database.pool.query('delete from article_contents where article_id=$1', [article]);
-    if (reason === 'unusable') await database.pool.query("update article_contents set quality='uncertain' where article_id=$1", [article]);
+    if (reason === 'unusable') await database.pool.query("update article_contents set quality='unusable' where article_id=$1", [article]);
     if (reason === 'blank') await database.pool.query("update article_contents set text='  ' where article_id=$1", [article]);
     if (reason === 'content revision') await database.pool.query('update articles set content_revision=2 where id=$1', [article]);
     if (reason === 'newer failed') await database.pool.query("insert into processing_tasks(article_id,action,generation,state,created_at,updated_at) values ($1,'prepare',2,'failed',$2,$2)", [article, at]);

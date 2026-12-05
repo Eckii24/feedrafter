@@ -1,3 +1,4 @@
+import { isProcessableContentQuality } from '../../domain/content-quality.js';
 import type pg from 'pg';
 import { copyRequestModel, validateRequestModel, type RequestModel } from '../../application/score-context-request.js';
 import type { TagCandidate } from './catalog-store.js';
@@ -61,7 +62,7 @@ export class TagTaskInputStore {
       const selected = content.rows[0];
       if (selected && selected.revision !== a.content_revision) return await fail('content_revision_mismatch');
       if (!selected || a.content_revision <= 0 || !selected.text.trim()) return await fail('missing_selected_content');
-      if (selected.quality !== 'usable') return await fail('content_not_usable');
+      if (!isProcessableContentQuality(selected.quality)) return await fail('content_not_usable');
       // A fresh statement after the article lock sees task insertions serialized by TaskStore.
       const details = await client.query<{ provider: string | null; model: string | null; label: string | null; newer: boolean }>(`select mr.provider,mr.model,c.label,
         exists(select 1 from processing_tasks n where n.article_id=$1 and ((n.action='tags' and n.generation>$2) or (n.action='category' and n.generation>$3))) as newer

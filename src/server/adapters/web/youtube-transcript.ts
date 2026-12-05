@@ -1,21 +1,17 @@
 import type { PublicWeb } from '../../ports/public-web.js';
 import { publicUrl } from './public-url.js';
+import { youtubeVideoId } from '../../domain/article-kind.js';
 import { normalizeTranscriptCues, type TranscriptCue } from '../../domain/transcript-cues.js';
 
 const MAX_PAGE = 10 * 1024 * 1024;
 const MAX_CAPTIONS = 2 * 1024 * 1024;
 const MAX_TEXT = 1_000_000;
-const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 
 function videoId(input: string): string {
   const url = publicUrl(input);
   if (url.protocol !== 'https:') throw new Error('unsupported_youtube_url');
-  const host = url.hostname.toLowerCase();
-  let id: string | null = null;
-  if (host === 'youtu.be' && /^\/[A-Za-z0-9_-]{11}\/?$/.test(url.pathname)) id = url.pathname.split('/')[1]!;
-  else if ((host === 'youtube.com' || host === 'www.youtube.com' || host === 'm.youtube.com') && url.pathname === '/watch') id = url.searchParams.get('v');
-  else if ((host === 'youtube.com' || host === 'www.youtube.com' || host === 'm.youtube.com') && /^\/(?:shorts|embed|live)\/[A-Za-z0-9_-]{11}\/?$/.test(url.pathname)) id = url.pathname.split('/')[2]!;
-  if (!id || !VIDEO_ID.test(id)) throw new Error('unsupported_youtube_url');
+  const id = youtubeVideoId(url.href);
+  if (!id) throw new Error('unsupported_youtube_url');
   return id;
 }
 

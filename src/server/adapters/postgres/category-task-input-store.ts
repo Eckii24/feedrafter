@@ -1,3 +1,4 @@
+import { isProcessableContentQuality } from '../../domain/content-quality.js';
 import type pg from 'pg';
 import { fallbackCategoryId } from '../../../shared/taxonomy.js';
 import { articleFingerprint, readChainMetadata, readPreparationReceipt, type ChainMetadataV1 } from '../../domain/article-handoff.js';
@@ -65,7 +66,7 @@ export class CategoryTaskInputStore {
       const selected = content.rows[0];
       if (selected && selected.revision !== a.content_revision) { await client.query('rollback'); return stale; }
       if (!selected || a.content_revision <= 0 || !selected.text.trim()) { await client.query('rollback'); return { kind: 'missing_selected_content' }; }
-      if (selected.quality !== 'usable') { await client.query('rollback'); return { kind: 'content_not_usable' }; }
+      if (!isProcessableContentQuality(selected.quality)) { await client.query('rollback'); return { kind: 'content_not_usable' }; }
       // Fresh statement snapshot after the article lock sees newer task inserts.
       const details = await client.query<{ provider: string | null; model: string | null; newer: boolean; categories: { id: string; label: string }[] }>(`select mr.provider, mr.model,
         exists(select 1 from processing_tasks n where n.article_id=$1 and n.action='category' and n.generation>$2) as newer,

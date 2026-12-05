@@ -41,6 +41,8 @@ function bounded<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
     promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
   });
 }
+type Quality = 'usable' | 'uncertain' | 'unusable' | 'unassessed';
+type Assessment = { quality: Quality; sampled: boolean };
 function assessment(value: unknown): { quality: 'usable' | 'uncertain' | 'unusable'; sampled: boolean } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid_classifier');
   const record = value as Record<string, unknown>;
@@ -59,18 +61,44 @@ function candidate(value: unknown): { text: string; sourceUrl: string } {
   try { return { text: record.text.trim(), sourceUrl: publicUrl(record.sourceUrl).href }; } catch { throw new Error('invalid_fallback'); }
 }
 
-/** Pilot threshold is a heuristic, not evidence of completeness. */
-export async function prepareArticle(deps: Dependencies, input: Input): Promise<{ status: 'succeeded' | 'failed' | 'stale'; revision: number | null }> {
+function limitationFor(base: string, assessed: Assessment, note?: string) {
+  const parts = [base];
+  if (assessed.quality === 'uncertain') parts.push('quality uncertain: text may be incomplete or contain page residue');
+  else if (assessed.quality === 'unassessed') parts.push('quality not assessed: classifier unavailable');
+  else parts.push('quality is heuristic');
+  if (assessed.sampled) parts.push('quality sampled beginning, middle and end; omitted text not assessed');
+  if (note) parts.push(note);
+  return parts.filter(Boolean).join('; ');
+}
+
+/**
+ * Pilot threshold is a heuristic, not evidence of completeness. Found text is
+ * published even when the quality verdict is uncertain or unavailable; only an
+ * explicit "unusable" verdict, access walls and retrieval errors fail.
+ */
+export async function prepareArticle(deps: Dependencies, input: Input): Promise<{ status: 'succeeded' | 'failed' | 'stale'; revision: number | null; qualityProviderFailed?: true }> {
   const signal = input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000);
   const now = deps.now ?? (() => new Date());
   const context = { ...input.context };
   let outcome: Parameters<ContentStore['publishTask']>[1];
   let classificationCompleted = false;
+  // Set when the quality provider itself failed (not merely an invalid answer), for outage circuit breakers.
+  let providerFailed = false;
   const classify = async (value: { text: string; sourceUrl: string; contentKind?: 'transcript' }) => {
     try { return await bounded(deps.classifier.classify(value, signal, context.taskId), signal); }
     catch (error) {
       if (error instanceof QualityClassifierPause || signal.aborted) throw error;
       throw new Error('quality_provider_failed', { cause: error });
+    }
+  };
+  // A failed or paused quality verdict must not hide text that was actually found.
+  const assess = async (value: { text: string; sourceUrl: string; contentKind?: 'transcript' }): Promise<Assessment> => {
+    try { return assessment(await classify(value)); }
+    catch (error) {
+      if (signal.aborted) throw error;
+      if (error instanceof QualityClassifierPause && input.allowPreDispatchPause && !classificationCompleted) throw error;
+      if (error instanceof Error && error.message === 'quality_provider_failed') providerFailed = true;
+      return { quality: 'unassessed', sampled: false };
     }
   };
   try {
@@ -81,12 +109,12 @@ export async function prepareArticle(deps: Dependencies, input: Input): Promise<
     const podcast = ['podcasters.spotify.com', 'creators.spotify.com'].includes(host) && validatedOriginal.pathname.includes('/episodes/');
     if (youtube || podcast) {
       const media = youtube ? await fetchYouTubeTranscript(deps.web, originalUrl, signal) : await fetchPodcastTranscript(deps.web, originalUrl, signal);
-      const assessed = assessment(await classify({ text: media.text, sourceUrl: media.sourceUrl, contentKind: 'transcript' }));
+      const assessed = await assess({ text: media.text, sourceUrl: media.sourceUrl, contentKind: 'transcript' });
       classificationCompleted = true;
-      if (assessed.quality !== 'usable') throw new Error('content_' + assessed.quality);
+      if (assessed.quality === 'unusable') throw new Error('content_unusable');
       signal.throwIfAborted();
       const at = now();
-      outcome = { kind: 'success', at, content: { text: media.text, sourceUrl: media.sourceUrl, quality: 'usable', limitation: `transcript (${media.method}); quality is heuristic${assessed.sampled ? '; quality sampled beginning, middle and end; omitted text not assessed' : ''}`, capturedAt: at } };
+      outcome = { kind: 'success', at, content: { text: media.text, sourceUrl: media.sourceUrl, quality: assessed.quality, limitation: limitationFor(`transcript (${media.method})`, assessed), capturedAt: at } };
     } else {
     const response = await bounded(deps.web.get(originalUrl, signal), signal);
     if (response.status === 401 || response.status === 403 || response.status === 402) throw new Error('access_denied');
@@ -96,11 +124,18 @@ export async function prepareArticle(deps: Dependencies, input: Input): Promise<
     if (typeof type !== 'string' || !/^\s*(?:text\/html|application\/xhtml\+xml)(?:\s*;|\s*$)/i.test(type)) throw new Error('not_html');
     const extracted = await extractHtml(response.body, signal, { contentType: type });
     if (ACCESS.test(extracted.pageText) || ACCESS.test(extracted.text)) throw new Error('access_denied');
-    let result = { text: extracted.text.trim(), sourceUrl: finalUrl };
-    let assessed = result.text ? assessment(await classify(result)) : { quality: 'unusable' as const, sampled: false };
-    classificationCompleted = !!result.text;
+    const original = { text: extracted.text.trim(), sourceUrl: finalUrl };
+    let result = original;
+    const originalAssessed: Assessment = original.text ? await assess(original) : { quality: 'unusable', sampled: false };
+    let assessed = originalAssessed;
+    classificationCompleted = !!original.text;
     let fromFallback = false;
-    if (assessed.quality !== 'usable' && deps.fallback) {
+    let fallbackNote: string | undefined;
+    // Uncertain text is kept; fallback may only improve it. Unassessed text skips fallback (no verdict to improve on).
+    const keepOriginal = originalAssessed.quality === 'uncertain';
+    if ((originalAssessed.quality === 'unusable' || keepOriginal) && deps.fallback) {
+      const fallback = deps.fallback;
+      const attempt = async () => {
       const permission = deps.permission;
       if (!permission || await bounded(permission.resolveForArticle(context.articleId, validatedOriginal.hostname), signal) !== true) throw new Error('fallback_permission_denied');
       const originalHost = normalizePermissionHost(validatedOriginal.hostname);
@@ -140,22 +175,31 @@ export async function prepareArticle(deps: Dependencies, input: Input): Promise<
         return inspection;
       };
       let fallbackResult: unknown;
-      try { fallbackResult = await bounded(deps.fallback.extract({ originalUrl, webFetch }, signal), signal); }
+      try { fallbackResult = await bounded(fallback.extract({ originalUrl, webFetch }, signal), signal); }
       finally { closed = true; }
       const inspected = await bounded(Promise.allSettled(inspections), signal);
       const rejected = inspected.filter((item): item is PromiseRejectedResult => item.status === 'rejected');
       if (rejected.length) throw rejected.find(item => item.reason instanceof Error && item.reason.message === 'access_denied')?.reason ?? rejected[0]!.reason;
-      result = candidate(fallbackResult);
-      if (!fetched.has(result.sourceUrl)) throw new Error('invalid_fallback');
-      await authorizeTarget(result.sourceUrl, signal);
-      if (ACCESS.test(result.text)) throw new Error('access_denied');
-      assessed = assessment(await classify(result));
-      fromFallback = true;
+      const found = candidate(fallbackResult);
+      if (!fetched.has(found.sourceUrl)) throw new Error('invalid_fallback');
+      await authorizeTarget(found.sourceUrl, signal);
+      if (ACCESS.test(found.text)) throw new Error('access_denied');
+      return { found, verdict: keepOriginal ? await assess(found) : assessment(await classify(found)) };
+      };
+      try {
+        const { found, verdict } = await attempt();
+        if (!keepOriginal || verdict.quality === 'usable') { result = found; assessed = verdict; fromFallback = true; }
+        else fallbackNote = 'fallback did not improve quality';
+      } catch (error) {
+        if (!keepOriginal || signal.aborted) throw error;
+        const code = error instanceof Error && /^[a-z_]+$/.test(error.message) ? error.message : 'fallback_failed';
+        fallbackNote = code === 'fallback_permission_denied' ? 'fallback not permitted for this source' : `fallback unavailable (${code})`;
+      }
     }
-    if (assessed.quality !== 'usable') throw new Error('content_' + assessed.quality);
+    if (assessed.quality === 'unusable') throw new Error('content_unusable');
     if (signal.aborted) throw signal.reason;
     const at = now();
-    outcome = { kind: 'success', at, content: { text: result.text, sourceUrl: result.sourceUrl, quality: 'usable', limitation: (fromFallback ? 'fallback; quality is heuristic' : 'quality is heuristic') + (assessed.sampled ? '; quality sampled beginning, middle and end; omitted text not assessed' : ''), capturedAt: at } };
+    outcome = { kind: 'success', at, content: { text: result.text, sourceUrl: result.sourceUrl, quality: assessed.quality, limitation: limitationFor(fromFallback ? 'fallback' : '', assessed, fallbackNote), capturedAt: at } };
     }
   } catch (error) {
     if (error instanceof QualityClassifierPause && input.allowPreDispatchPause && !classificationCompleted && !signal.aborted) throw error;
@@ -165,5 +209,5 @@ export async function prepareArticle(deps: Dependencies, input: Input): Promise<
   }
   // Do not catch publication errors or attempt an unfenced second write.
   const revision = await deps.content.publishTask(context, outcome);
-  return { status: revision === null ? 'stale' : outcome.kind === 'success' ? 'succeeded' : 'failed', revision };
+  return { status: revision === null ? 'stale' : outcome.kind === 'success' ? 'succeeded' : 'failed', revision, ...(providerFailed ? { qualityProviderFailed: true as const } : {}) };
 }
