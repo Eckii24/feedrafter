@@ -16,6 +16,7 @@ services:
       retries: 30
   app:
     build: .
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgresql://feedrafter:${LOCAL_DB_PASSWORD:?Set LOCAL_DB_PASSWORD in .env.local}@postgres:5432/feedrafter
       APP_ORIGIN: http://127.0.0.1:${LOCAL_APP_PORT:-3000}
@@ -40,6 +41,7 @@ services:
   worker:
     build: .
     command: ["worker"]
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgresql://feedrafter:${LOCAL_DB_PASSWORD:?Set LOCAL_DB_PASSWORD in .env.local}@postgres:5432/feedrafter
       APP_ORIGIN: http://127.0.0.1:${LOCAL_APP_PORT:-3000}

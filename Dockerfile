@@ -22,6 +22,7 @@ COPY drizzle ./drizzle
 RUN mkdir /data && chown node:node /data
 USER node
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD node -e "const fs=require('node:fs'); for(const p of ['/data','/tmp']) fs.accessSync(p,fs.constants.W_OK); const h=new URL(process.env.APP_ORIGIN).host; const r=require('node:http').get({host:'127.0.0.1',port:process.env.PORT,path:'/api/v1/health/ready',headers:{host:h},timeout:4000},res=>{res.resume();process.exitCode=res.statusCode===200?0:1});r.on('timeout',()=>r.destroy());r.on('error',()=>{process.exitCode=1})"
+# Web readiness only: /data is the worker's volume and is not mounted into the web container.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD node -e "const fs=require('node:fs'); fs.accessSync('/tmp',fs.constants.W_OK); const h=new URL(process.env.APP_ORIGIN).host; const r=require('node:http').get({host:'127.0.0.1',port:process.env.PORT,path:'/api/v1/health/ready',headers:{host:h},timeout:4000},res=>{res.resume();process.exitCode=res.statusCode===200?0:1});r.on('timeout',()=>r.destroy());r.on('error',()=>{process.exitCode=1})"
 ENTRYPOINT ["node", "dist/server/main.js"]
 CMD ["serve"]

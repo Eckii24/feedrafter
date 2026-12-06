@@ -11,7 +11,10 @@ import { startWorker } from './worker.js';
 
 const commands = ['serve', 'worker', 'migrate'] as const;
 
-/** Stops once on signal or on loss of the worker lock; a second signal is ignored while stopping. */
+/**
+ * Stops once on signal or on loss of the worker lock; a second signal is ignored while stopping.
+ * Loss of the lock is a failure (exit 1) so the container restart policy starts a fresh worker.
+ */
 function onStop(close: () => Promise<void>, lost?: Promise<void>) {
   let stopping = false;
   const stop = () => {
@@ -22,7 +25,7 @@ function onStop(close: () => Promise<void>, lost?: Promise<void>) {
     void close().then(() => clearTimeout(timer)).catch(() => { process.exitCode = 1; });
   };
   process.once('SIGINT', stop); process.once('SIGTERM', stop);
-  void lost?.then(stop);
+  void lost?.then(() => { process.exitCode = 1; stop(); });
 }
 
 async function main() {
