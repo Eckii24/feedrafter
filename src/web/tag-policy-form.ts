@@ -1,4 +1,4 @@
-import { TAG_POLICY_BOUNDS, type TagPolicy } from '../shared/tag-policy';
+import { TAG_POLICY_BOUNDS, type TagPolicy } from '../shared/tag-policy.js';
 
 export type PolicyField = keyof TagPolicy;
 /** What the user typed, by field; a missing entry means the field still shows the saved value. */
