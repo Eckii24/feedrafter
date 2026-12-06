@@ -29,7 +29,22 @@ The test-only fixture described in [README](../README.md#repeatable-synthetic-pr
 
 The `worker` service has no HTTP port. Its Compose healthcheck queries `worker_heartbeats` and passes while the heartbeat is at most 60 seconds old. Run exactly one worker: a second `worker` process refuses to start (`Worker already running`). The reader reads worker state from `GET /api/v1/activity`.
 
-`/api/v1/health/live` checks the process; `/api/v1/health/ready` checks DB connectivity and required schema/version, not provider availability or writable data mounts. The image healthcheck checks write access to `/data` and `/tmp`, then probes readiness locally with the configured Host. A 503 means DB/schema is unavailable or mismatched: verify configuration and migrate explicitly; no provider calls are made by the probe. When testing from the host or monitoring agent, send Host matching `APP_ORIGIN` (and route through the private boundary). Inspect health with `docker compose ps` and logs with `docker compose logs app`; restrict access to operational output. The application suppresses detailed startup and queue errors to avoid leaking credentials; inspect database-side diagnostics securely.
+Both `app` and `worker` use `restart: unless-stopped`. The worker writes its heartbeat over the advisory-lock connection; if that connection fails or does not answer within 10 seconds, the worker stops and exits with status 1, and the restart policy starts a fresh one.
+
+Connections: the web pool holds at most 10 and the worker pool at most 20 (`WORKER_POOL_MAX`). pg-boss keeps its own pool per process (default 10). Plan PostgreSQL `max_connections` for about 50 plus headroom. Provider-bound tasks hold one worker connection each while they run.
+
+`/api/v1/health/live` checks the process; `/api/v1/health/ready` checks DB connectivity and required schema/version, not provider availability or writable data mounts. The web image healthcheck checks write access to `/tmp` and probes readiness locally with the configured Host; `/data` is mounted into the worker only. A 503 means DB/schema is unavailable or mismatched: verify configuration and migrate explicitly; no provider calls are made by the probe. When testing from the host or monitoring agent, send Host matching `APP_ORIGIN` (and route through the private boundary). Inspect health with `docker compose ps` and logs with `docker compose logs app`; restrict access to operational output. The application suppresses detailed startup and queue errors to avoid leaking credentials; inspect database-side diagnostics securely.
+
+## Upgrade to web and worker (from the single-process image)
+
+Back up first (see below). Stop the old single-process `app` before the first start of the new image: it executes work itself and does not take the worker lock, so it must not overlap with the new worker.
+
+```sh
+docker compose stop app
+docker compose run --rm --no-deps app migrate   # applies 0014 and 0015; the web reports 503 until then
+docker compose up -d app worker
+docker compose ps                                # wait until both are healthy
+```
 
 ## Backup and restore
 
@@ -68,6 +83,19 @@ Both migrations are idempotent. Readiness (`/api/v1/health/ready`) reports 503 u
 
 - **0013 worker heartbeats**: adds the additive table `worker_heartbeats` (one row, `worker = 'worker'`). Nothing is changed or deleted. The worker writes it every 10 seconds; `GET /api/v1/activity` reports `online` while `seen_at` is at most 30 seconds old. Readiness reports 503 until 0013 is applied. Rollback: drop the empty table only after stopping every worker.
 
+## Migrations 0014 and 0015
+
+Back up the database before applying them; they run only through `migrate`. Readiness reports 503 until 0015, and therefore 0014, is applied.
+
+- **0014 source defaults**: adds the nullable column `sources.default_category_id` and the table `source_default_tags` (cascades with its source). No backfill: existing articles keep their categories. Nothing existing is changed or deleted. Rollback, after stopping `app` and `worker`: `alter table sources drop column default_category_id; drop table source_default_tags;` (discards the defaults only).
+- **0015 activity indexes**: adds `tasks_active_idx` (partial index over active task states) and `tasks_updated_at_idx` on `processing_tasks`. Data is unchanged. The plain `CREATE INDEX` takes a SHARE lock on `processing_tasks` while it builds, so writes wait; run it in a quiet window. Rollback: `drop index tasks_active_idx, tasks_updated_at_idx;` (performance only).
+
 ## Recovery after a stop or crash
 
-No queued job is deleted. At startup, inference tasks left `running` are requeued when they never reserved provider usage, otherwise marked `failed`/`interrupted`; summary requests left open are marked failed (`interrupted` if they may have been sent). A background sweep requeues tasks paused by concurrency, daily limits or provider 429 after backoff and re-enqueues queued tasks whose job is missing. If local processing cannot start, the reader still serves with processing off; the log line names the reason.
+Nothing queued is deleted. When a worker starts, before any claim loop, it recovers work that a stopped process left mid-flight:
+
+- Inference tasks (category, tags, scores) left `running` are requeued only if they provably reserved no provider usage; otherwise they become `failed`/`interrupted` and need an explicit retry, which may cost again.
+- Explicit and automatic preparations left `running` become `failed`/`interrupted`.
+- Summary requests left `running` become `failed`/`interrupted`. Summaries still `queued` stay queued and run once the worker starts; they are not re-requested.
+
+A background sweep (every 15 seconds) requeues tasks paused by concurrency, daily limits or provider 429 after backoff, and re-enqueues queued tasks whose job is missing. If local processing cannot start, the worker keeps imports and Karakeep running with processing `refused`; the log line names the reason, and the reader keeps serving.
