@@ -21,6 +21,9 @@ export type MockArticle = {
 };
 
 export type ReaderMock = ReturnType<typeof createState>;
+export type MockVoteTarget = 'tag' | 'source' | 'category';
+/** One article's vote on a tag, the source or a category; `votedAt` is an ISO timestamp. */
+export type MockVote = { articleId: string; type: MockVoteTarget; targetId: string; value: -1 | 0 | 1; votedAt: string };
 
 function createState(articles: MockArticle[]) {
   return {
@@ -32,6 +35,11 @@ function createState(articles: MockArticle[]) {
     tags: [{ id: uuid(201), label: 'Kubernetes', archivedAt: null }, { id: uuid(202), label: 'Sicherheit', archivedAt: null }, { id: uuid(203), label: 'Altlast', archivedAt: '2026-01-01T00:00:00Z' }],
     categories: [{ id: uuid(301), label: 'Technik', archivedAt: null }, { id: uuid(302), label: 'Politik', archivedAt: null }],
     attached: {} as Record<string, string[]>,
+    /** Per-article votes behind feedback targets, preference lists and vote lists. Seed with `state.votes.push(...)`. */
+    votes: [] as MockVote[],
+    /** manualOffset by target id (tags, sources and categories share one id space in the mock). */
+    offsets: {} as Record<string, number>,
+    halfLifeDays: 90,
     summaries: {} as Record<string, SavedSummary>,
     activity: {
       worker: { state: 'online', lastSeenAt: new Date().toISOString(), processing: 'enabled' },
@@ -118,6 +126,46 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       const requested = (url.searchParams.get('ids') ?? '').split(',');
       return json({ items: requested.map(articleId => ({ articleId, scores: scoreRows(state, articleId) })) });
     }
+    // Weights follow the server formula: manualOffset + sum(value * 2^(-age_days / halfLifeDays)).
+    const now = Date.now();
+    const decay = (votedAt: string) => 2 ** (-(now - Date.parse(votedAt)) / 86_400_000 / state.halfLifeDays);
+    const votesOf = (type: MockVoteTarget, targetId: string) => state.votes.filter(vote => vote.type === type && vote.targetId === targetId);
+    const weightOf = (type: MockVoteTarget, targetId: string) => (state.offsets[targetId] ?? 0) + votesOf(type, targetId).reduce((sum, vote) => sum + vote.value * decay(vote.votedAt), 0);
+    const notFound = () => json({ error: { code: 'NOT_FOUND', message: 'Not found', requestId: 'r' } }, 404);
+    const catalog = {
+      tags: { type: 'tag' as const, items: () => state.tags },
+      sources: { type: 'source' as const, items: () => state.sources.map(source => ({ id: source.id, label: source.title, archivedAt: null })) },
+      categories: { type: 'category' as const, items: () => state.categories },
+    };
+    const preferenceMatch = /^\/api\/v1\/preferences\/(tags|sources|categories)(?:\/([^/]+)\/votes)?$/.exec(path);
+    if (method === 'GET' && preferenceMatch) {
+      const [, kind, targetId] = preferenceMatch as unknown as [string, keyof typeof catalog, string | undefined];
+      const { type, items } = catalog[kind];
+      if (targetId) {
+        if (!items().some(entry => entry.id === targetId)) return notFound();
+        const rows = votesOf(type, targetId).sort((a, b) => b.votedAt.localeCompare(a.votedAt)).slice(0, 500)
+          .map(vote => ({ articleId: vote.articleId, title: find(vote.articleId)?.title ?? null, value: vote.value, votedAt: vote.votedAt, contribution: vote.value * decay(vote.votedAt) }));
+        return json({ asOf: new Date(now).toISOString(), halfLifeDays: state.halfLifeDays, truncated: false, items: rows });
+      }
+      const query = (url.searchParams.get('query') ?? '').toLowerCase();
+      const sort = url.searchParams.get('sort') ?? 'name';
+      const direction = url.searchParams.get('direction') === 'desc' ? -1 : 1;
+      const rows = items().filter(entry => entry.label.toLowerCase().includes(query) && (url.searchParams.get('includeArchived') !== 'false' || !entry.archivedAt))
+        .map(entry => ({ id: entry.id, label: entry.label, archivedAt: entry.archivedAt, manualOffset: state.offsets[entry.id] ?? 0, weight: weightOf(type, entry.id), positive: votesOf(type, entry.id).filter(v => v.value === 1).length, negative: votesOf(type, entry.id).filter(v => v.value === -1).length }));
+      rows.sort((a, b) => direction * (sort === 'name' ? a.label.localeCompare(b.label) : (a[sort as 'weight' | 'positive' | 'negative'] - b[sort as 'weight' | 'positive' | 'negative'])) || a.id.localeCompare(b.id));
+      return json({ asOf: new Date(now).toISOString(), halfLifeDays: state.halfLifeDays, items: rows.slice(0, Number(url.searchParams.get('limit') ?? 50)), nextCursor: null });
+    }
+    const offsetMatch = /^\/api\/v1\/(tags|sources|categories)\/([^/]+)\/preference$/.exec(path);
+    if (method === 'PATCH' && offsetMatch) {
+      const [, kind, targetId] = offsetMatch as unknown as [string, keyof typeof catalog, string];
+      if (!catalog[kind].items().some(entry => entry.id === targetId)) return notFound();
+      state.offsets[targetId] = Number(body.manualOffset);
+      return json({ id: targetId, manualOffset: state.offsets[targetId] });
+    }
+    if (path === '/api/v1/settings/preferences') {
+      if (method === 'PATCH') state.halfLifeDays = Number(body.halfLifeDays);
+      return json({ halfLifeDays: state.halfLifeDays });
+    }
     if (method === 'GET' && path === '/api/v1/scores') return json({ items: scoreDefinitions });
     if (method === 'GET' && path === '/api/v1/sources') return json({ items: state.sources });
     if (method === 'GET' && path === '/api/v1/settings/reader') return json(state.readerSettings);
@@ -169,8 +217,43 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       if (tagMatch && method === 'PUT') { state.attached[id] = [...new Set([...(state.attached[id] ?? []), tagMatch[1]])]; return json({ ok: true }); }
       if (tagMatch && method === 'DELETE') { state.attached[id] = (state.attached[id] ?? []).filter(tagId => tagId !== tagMatch[1]); return json({ ok: true }); }
       if (method === 'GET' && rest === 'content') return json(state.content);
-      if (method === 'GET' && rest === 'feedback') return json({ targets: [{ type: 'source', id: uuid(401), label: 'Quelle Eins', detached: false, value: null, votedAt: null }, ...(state.attached[id] ?? []).map(tagId => ({ type: 'tag', id: tagId, label: state.tags.find(t => t.id === tagId)?.label ?? '', detached: false, value: null, votedAt: null }))] });
-      if (method === 'POST' && rest === 'feedback') return json({ targets: [] });
+      // Feedback targets as the server lists them: current category (none for a null category), the source, attached tags,
+      // plus detached tags/categories that still carry this article's vote; sorted by type, then label.
+      const feedbackTargets = () => {
+        const own = state.votes.filter(vote => vote.articleId === id);
+        const target = (type: MockVoteTarget, targetId: string, label: string, detached: boolean) => {
+          const vote = own.find(v => v.type === type && v.targetId === targetId);
+          return { type, id: targetId, label, detached, value: vote?.value ?? null, votedAt: vote?.votedAt ?? null, weight: weightOf(type, targetId) };
+        };
+        const tagIds = [...new Set([...(state.attached[id] ?? []), ...own.filter(v => v.type === 'tag').map(v => v.targetId)])];
+        const categoryIds = [...new Set([...(item.category ? [item.category.id] : []), ...own.filter(v => v.type === 'category').map(v => v.targetId)])];
+        const source = state.sources.find(entry => entry.id === item.sourceId);
+        return [
+          ...categoryIds.map(categoryId => target('category', categoryId, state.categories.find(c => c.id === categoryId)?.label ?? '', categoryId !== item.category?.id)),
+          ...(source ? [target('source', source.id, source.title, false)] : []),
+          ...tagIds.map(tagId => target('tag', tagId, state.tags.find(t => t.id === tagId)?.label ?? '', !(state.attached[id] ?? []).includes(tagId))),
+        ].sort((a, b) => a.type.localeCompare(b.type) || a.label.localeCompare(b.label));
+      };
+      const syncFeedbackFlag = () => { item.hasFeedback = state.votes.some(vote => vote.articleId === id && vote.value !== 0); };
+      if (method === 'GET' && rest === 'feedback') return json({ targets: feedbackTargets() });
+      if (method === 'POST' && rest === 'feedback') {
+        const requested = (Array.isArray(body.targets) ? body.targets : []) as { type: MockVoteTarget; id: string }[];
+        const listed = feedbackTargets();
+        if (![-1, 0, 1].includes(body.value as number) || !requested.length || !requested.every(t => listed.some(l => l.type === t.type && l.id === t.id))) return json({ error: { code: 'INVALID_REQUEST', message: 'Invalid target', requestId: 'r' } }, 400);
+        for (const { type, id: targetId } of requested) {
+          state.votes = state.votes.filter(vote => !(vote.articleId === id && vote.type === type && vote.targetId === targetId));
+          state.votes.push({ articleId: id, type, targetId, value: body.value as -1 | 0 | 1, votedAt: new Date().toISOString() });
+        }
+        syncFeedbackFlag();
+        return json({ targets: feedbackTargets() });
+      }
+      const removal = /^feedback\/(tags|sources|categories)\/([^/]+)$/.exec(rest);
+      if (method === 'DELETE' && removal) {
+        const type = catalog[removal[1] as keyof typeof catalog].type;
+        state.votes = state.votes.filter(vote => !(vote.articleId === id && vote.type === type && vote.targetId === removal[2]));
+        syncFeedbackFlag();
+        return json({ ok: true });
+      }
       if (method === 'POST' && rest === 'reevaluations') return json({ tasks: [] }, 202);
     }
     return json({ error: { code: 'NOT_FOUND', message: `Unmocked ${method} ${path}`, requestId: 'r' } }, 404);

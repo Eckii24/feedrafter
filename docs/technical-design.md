@@ -92,7 +92,7 @@ Basis `/api/v1`, JSON mit Laufzeitvalidierung, OpenAPI aus Schemas. Asynchrone A
 | `GET /articles`, `GET /articles/:id` | Gefilterte globale Liste und Detail mit Inhalt, Ergebnissen und Schrittstatus. |
 | `PATCH /articles/:id` | Nur erlaubte persönliche Felder, etwa Lesestatus/Hauptkategorie; kein beliebiges Überschreiben des Artikels. |
 | `PUT/DELETE /articles/:id/tags/:tagId` | Tag zuordnen/entfernen, bestehende Votes erhalten. |
-| `POST /articles/:id/feedback` | Mehrere Tag-/Quellenziele atomar bewerten; kein Artikel-Daumen. Löschen einzelner Votes über zielbezogenen DELETE-Endpunkt. |
+| `POST /articles/:id/feedback` | Mehrere Tag-/Quellen-/Kategorieziele atomar bewerten; kein Artikel-Daumen. Löschen einzelner Votes über zielbezogenen DELETE-Endpunkt. |
 | `POST /articles/:id/reevaluations`, `POST /articles/:id/summaries`, `POST /articles/:id/content-retries` | Aktive Scores neu berechnen, Zusammenfassung erzeugen oder fehlgeschlagene Aufbereitung wiederholen. |
 | `POST /articles/:id/karakeep` | Bewusst Original-URL speichern; Ergebnis/Fehler über Auftrag abrufbar. |
 | `PUT /articles/:id/mail-selection` | Nur vorgemerkt/nicht vorgesehen setzen; gesendete Artikel nicht stillschweigend zurücksetzen. |

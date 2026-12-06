@@ -57,13 +57,19 @@ describe('usage migration', () => {
       // Only the seeded JEV daily cap (2000) is cleared by 0012; every other budget is preserved.
       expect((await database.pool.query('select * from budget_settings order by bucket')).rows).toEqual(budgets.map(row => row.bucket === 'classifier' && row.daily_requests === 2000 ? { ...row, daily_requests: null } : row));
       expect((await database.pool.query('select * from model_roles order by role')).rows).toEqual(roles);
-      expect((await database.pool.query('select * from categories order by id')).rows).toEqual(categories);
+      // 0019 adds a neutral category offset; the rest of every category row is untouched.
+      const migratedCategories = (await database.pool.query('select * from categories order by id')).rows;
+      expect(migratedCategories.every(row => row.manual_offset === 0)).toBe(true);
+      expect(migratedCategories.map(row => { const copy = { ...row }; delete copy.manual_offset; return copy; })).toEqual(categories);
+      expect((await database.pool.query('select count(*)::int as n from category_votes')).rows[0].n).toBe(0);
       // 0012 adds descriptive levels; existing prompts and fields stay unchanged.
       const migratedScores = (await database.pool.query('select * from score_definitions order by id')).rows;
-      expect(migratedScores.map(row => { const copy = { ...row }; delete copy.levels; delete copy.auto_summary_min_score; return copy; })).toEqual(scores);
+      expect(migratedScores.map(row => { const copy = { ...row }; delete copy.levels; delete copy.auto_summary_min_score; delete copy.include_category_weight; return copy; })).toEqual(scores);
       expect(migratedScores.every(row => Array.isArray(row.levels) && row.levels.length === 5)).toBe(true);
       // 0018 adds the automatic summary threshold; existing definitions keep it off.
       expect(migratedScores.every(row => row.auto_summary_min_score === null)).toBe(true);
+      // 0019 adds the optional category weight; existing definitions keep it off.
+      expect(migratedScores.every(row => row.include_category_weight === false)).toBe(true);
       expect((await database.pool.query('select * from processing_tasks order by id')).rows).toEqual(tasks);
       expect((await database.pool.query('select * from processing_runs order by id')).rows).toEqual(runs);
       expect((await database.pool.query('select * from request_counters order by day_utc, bucket')).rows).toEqual(counters);
@@ -107,10 +113,10 @@ describe('usage migration', () => {
     const other = await createUsageDatabase();
     try {
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(19);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(20);
       expect((await other.pool.query("select column_name from information_schema.columns where table_name='usage_ledger' and column_name='owner_token'")).rowCount).toBe(1);
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(19);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(20);
     } finally { await other.dispose(); }
   }, 30000);
 });

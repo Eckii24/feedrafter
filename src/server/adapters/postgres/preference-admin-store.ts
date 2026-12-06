@@ -1,6 +1,16 @@
 import type pg from 'pg';
 import { DEFAULT_PREFERENCE_HALF_LIFE_DAYS, validateHalfLifeDays, validateManualOffset, weight, type VoteValue } from '../../domain/preferences.js';
 import { InvalidCursor } from './reader-query.js';
+import { fallbackCategoryId } from '../../../shared/taxonomy.js';
+
+export type PreferenceKind = 'tags' | 'sources' | 'categories';
+export const VOTE_LIST_LIMIT = 500;
+const KINDS = {
+  tags: { votes: 'tag_votes', column: 'tag_id', label: 't.label', archivable: true, scope: '' },
+  sources: { votes: 'source_votes', column: 'source_id', label: 'coalesce(t.title, t.external_feed_id)', archivable: false, scope: '' },
+  // The fallback category is a placeholder, never a preference target.
+  categories: { votes: 'category_votes', column: 'category_id', label: 't.label', archivable: true, scope: ` and t.id <> '${fallbackCategoryId}'` },
+} as const;
 
 export interface PreferenceQuery { query?: string; sort: 'name' | 'weight' | 'positive' | 'negative'; direction: 'asc' | 'desc'; limit: number; cursor?: string; includeArchived?: boolean }
 type Cursor = { v: 1; kind: string; query: string; sort: string; direction: string; includeArchived: boolean; key: number | null; id: string; asOf: string; halfLifeDays: number };
@@ -35,13 +45,13 @@ export class PreferenceAdminStore {
     } catch (error) { await client.query('rollback'); throw error; } finally { client.release(); }
   }
 
-  async setOffset(kind: 'tags' | 'sources', id: string, manualOffset: number) {
+  async setOffset(kind: PreferenceKind, id: string, manualOffset: number) {
     validateManualOffset(manualOffset);
     const client = await this.pool.connect();
     try {
       await client.query('begin');
       if (!(await client.query('select revision from catalog_epoch where id = 1 for update')).rowCount) throw new Error('Missing catalog epoch');
-      const result = await client.query(`update ${kind} set manual_offset = $2 where id = $1 returning id`, [id, manualOffset]);
+      const result = await client.query(`update ${kind} t set manual_offset = $2 where t.id = $1${KINDS[kind].scope} returning t.id`, [id, manualOffset]);
       if (!result.rowCount) { await client.query('rollback'); return null; }
       await client.query('update catalog_epoch set revision = revision + 1 where id = 1');
       await client.query('commit');
@@ -49,9 +59,25 @@ export class PreferenceAdminStore {
     } catch (error) { await client.query('rollback'); throw error; } finally { client.release(); }
   }
 
-  async list(kind: 'tags' | 'sources', query: PreferenceQuery) {
-    // Archiving exists for tags only; the filter is part of the cursor so pages never mix both views.
-    const includeArchived = kind === 'sources' || query.includeArchived !== false;
+  /** This target's votes by recency with their current decayed contribution; null when the target is unknown. */
+  async listVotes(kind: PreferenceKind, id: string) {
+    const { votes, column, scope } = KINDS[kind];
+    const client = await this.pool.connect();
+    try {
+      await client.query('begin isolation level repeatable read read only');
+      if (!(await client.query(`select 1 from ${kind} t where t.id = $1${scope}`, [id])).rowCount) { await client.query('rollback'); return null; }
+      const meta = await client.query<{ as_of: Date; half_life: number }>(`select clock_timestamp() as as_of, coalesce((select preference_half_life_days from app_settings where id=1), ${DEFAULT_PREFERENCE_HALF_LIFE_DAYS}::float8) as half_life`);
+      const { as_of: asOf, half_life: halfLife } = meta.rows[0]!;
+      const result = await client.query<{ article_id: string; title: string | null; value: VoteValue; voted_at: Date }>(`select v.article_id, a.title, v.value, v.voted_at from ${votes} v join articles a on a.id = v.article_id where v.${column} = $1 order by v.voted_at desc, v.article_id limit $2`, [id, VOTE_LIST_LIMIT + 1]);
+      await client.query('commit');
+      const items = result.rows.slice(0, VOTE_LIST_LIMIT).map(row => ({ articleId: row.article_id, title: row.title, value: row.value, votedAt: row.voted_at.toISOString(), contribution: weight(0, [{ value: row.value, votedAt: row.voted_at }], asOf, halfLife) }));
+      return { asOf: asOf.toISOString(), halfLifeDays: halfLife, truncated: result.rows.length > VOTE_LIST_LIMIT, items };
+    } catch (error) { await client.query('rollback'); throw error; } finally { client.release(); }
+  }
+
+  async list(kind: PreferenceKind, query: PreferenceQuery) {
+    // Archiving exists for tags and categories; the filter is part of the cursor so pages never mix both views.
+    const includeArchived = !KINDS[kind].archivable || query.includeArchived !== false;
     const cursor = query.cursor ? parseCursor(query.cursor, kind, query, includeArchived) : null;
     const client = await this.pool.connect();
     try {
@@ -60,21 +86,20 @@ export class PreferenceAdminStore {
       const { as_of: now, half_life: halfLife } = meta.rows[0]!;
       if (cursor && (cursor.halfLifeDays !== halfLife || Date.parse(cursor.asOf) > now.getTime())) throw new InvalidCursor('Stale cursor');
       const asOf = cursor ? new Date(cursor.asOf) : now;
-      const label = kind === 'tags' ? 't.label' : 'coalesce(t.title, t.external_feed_id)';
+      const { label, scope } = KINDS[kind];
       let anchor: string | number | null = cursor?.key ?? null;
       if (cursor && query.sort === 'name') {
-        const found = await client.query<{ label: string }>(`select ${label} as label from ${kind} t where t.id = $1`, [cursor.id]);
+        const found = await client.query<{ label: string }>(`select ${label} as label from ${kind} t where t.id = $1${scope}`, [cursor.id]);
         if (!found.rowCount) throw new InvalidCursor('Stale cursor');
         anchor = found.rows[0]!.label;
       }
-      const voteTable = kind === 'tags' ? 'tag_votes' : 'source_votes';
-      const voteColumn = kind === 'tags' ? 'tag_id' : 'source_id';
+      const { votes: voteTable, column: voteColumn } = KINDS[kind];
       const sortColumn = { name: 'label', weight: 'raw_weight', positive: 'positive', negative: 'negative' }[query.sort];
       const direction = query.direction === 'asc' ? 'asc' : 'desc';
       const comparison = query.direction === 'asc' ? '>' : '<';
       const result = await client.query<{ id: string; label: string; archived_at: Date | null; manual_offset: number; positive: number; negative: number; raw_weight: number; votes: { value: VoteValue; votedAt: string }[] }>(`
         with calculated as (
-          select t.id, ${label} as label, ${kind === 'tags' ? 't.archived_at' : 'null::timestamptz'} as archived_at, t.manual_offset,
+          select t.id, ${label} as label, ${KINDS[kind].archivable ? 't.archived_at' : 'null::timestamptz'} as archived_at, t.manual_offset,
             count(v.value) filter (where v.value = 1)::int as positive,
             count(v.value) filter (where v.value = -1)::int as negative,
             t.manual_offset + coalesce(sum(v.value * case
@@ -84,7 +109,7 @@ export class PreferenceAdminStore {
             end order by v.article_id), 0) as raw_weight,
             coalesce(json_agg(json_build_object('value', v.value, 'votedAt', v.voted_at) order by v.article_id) filter (where v.article_id is not null), '[]'::json) as votes
           from ${kind} t left join ${voteTable} v on v.${voteColumn} = t.id
-          where strpos(lower(${label}), lower($3)) > 0${includeArchived ? '' : ' and t.archived_at is null'}
+          where strpos(lower(${label}), lower($3)) > 0${scope}${includeArchived ? '' : ' and t.archived_at is null'}
           group by t.id
         )
         select * from calculated

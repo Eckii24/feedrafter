@@ -16,7 +16,7 @@ import type { ScoreDefinitionInput } from '../../shared/scores.js';
 import { PreferenceStore, type FeedbackTarget } from '../adapters/postgres/preference-store.js';
 import { tagCleanupGroups } from '../adapters/postgres/tag-cleanup.js';
 import { TagMergeStore } from '../adapters/postgres/tag-merge-store.js';
-import { PreferenceAdminStore, type PreferenceQuery } from '../adapters/postgres/preference-admin-store.js';
+import { PreferenceAdminStore, type PreferenceKind, type PreferenceQuery } from '../adapters/postgres/preference-admin-store.js';
 import { ReaderSettingsStore, type ReaderSettings } from '../adapters/postgres/reader-settings-store.js';
 import { sourceIconUrl, type SourceIcons } from '../adapters/postgres/source-icon-store.js';
 import { SourcePermissionStore } from '../adapters/postgres/source-permission-store.js';
@@ -71,14 +71,14 @@ const summarySchema = { oneOf: [
 const mailContentSchema = { type: 'object', required: ['status', 'text', 'quality', 'limitation', 'failureCode', 'sourceUrl', 'capturedAt'], properties: { status: { enum: ['missing', 'limited', 'available'] }, text: nullableString, quality: nullableString, limitation: nullableString, failureCode: nullableString, sourceUrl: nullableString, capturedAt: nullableString } } as const;
 const missingContentSchema = { type: 'object', required: ['status', 'text'], properties: { status: { const: 'missing' }, text: { type: 'null' } } } as const;
 // Bump with every new migration (drizzle/meta/_journal.json "when").
-const LATEST_MIGRATION_VERSION = '1796564966393';
+const LATEST_MIGRATION_VERSION = '1796566809118';
 const mailItemSchema = { type: 'object', required: ['id', 'url', 'title', 'sourceId', 'sourceTitle', 'author', 'publishedAt', 'importedAt', 'kind', 'selectedAt', 'content', 'transcript', 'summary'], properties: { id: uuid, url: nullableString, title: nullableString, sourceId: nullableString, sourceTitle: nullableString, author: nullableString, publishedAt: nullableString, importedAt: { type: 'string' }, kind: { enum: ['article', 'video'] }, selectedAt: { type: 'string' }, content: mailContentSchema, transcript: missingContentSchema, summary: { oneOf: [missingContentSchema, { type: 'object', required: ['status', 'text'], properties: { status: { enum: ['available', 'limited'] }, text: { type: 'string' } } }] } } } as const;
 const runSchema = { type: 'object', required: ['id', 'contextId', 'status', 'phase', 'fetchedCount', 'confirmedCount', 'pendingCount', 'startedAt', 'endedAt', 'errorCode'], properties: {
   id: uuid, contextId: uuid, status: { type: 'string' }, phase: { type: 'string' }, fetchedCount: { type: 'integer' }, confirmedCount: { type: 'integer' }, pendingCount: { type: 'integer' }, startedAt: { type: 'string' }, endedAt: nullableString, errorCode: nullableString,
 } } as const;
 const settingsSchema = { type: 'object', required: ['importEnabled', 'importIntervalSeconds', 'nextImportAt'], properties: { importEnabled: { type: 'boolean' }, importIntervalSeconds: { type: 'integer' }, nextImportAt: nullableString } } as const;
 const categoryRef = { type: 'object', required: ['id', 'label'], properties: { id: uuid, label: { type: 'string' } } } as const;
-const articleReadSchema = { ...articleSchema, required: [...articleSchema.required, 'hasSummary', 'hasFeedback'], properties: { ...articleSchema.properties, hasFeedback: { type: 'boolean', description: 'At least one saved non-neutral vote on a tag or source' }, hasSummary: { type: 'boolean', description: 'A saved summary exists, even if it is limited or outdated' } } } as const;
+const articleReadSchema = { ...articleSchema, required: [...articleSchema.required, 'hasSummary', 'hasFeedback'], properties: { ...articleSchema.properties, hasFeedback: { type: 'boolean', description: 'At least one saved non-neutral vote on a tag, the source or a category (current or detached)' }, hasSummary: { type: 'boolean', description: 'A saved summary exists, even if it is limited or outdated' } } } as const;
 const articleListItemSchema = { ...articleReadSchema, required: [...articleReadSchema.required, 'category'], properties: { ...articleReadSchema.properties, category: { oneOf: [{ type: 'null' }, categoryRef] } } } as const;
 const catalogRefSchema = { type: 'object', required: ['id', 'label', 'archivedAt'], properties: { id: uuid, label: { type: 'string' }, archivedAt: nullableString } } as const;
 const sourceDefaultsItemSchema = { type: 'object', required: ['id', 'title', 'iconUrl', 'articleCount', 'unreadCount', 'defaultCategory', 'defaultTags', 'manualOffset'], properties: { id: uuid, title: nullableString, iconUrl: nullableString, articleCount: { type: 'integer' }, unreadCount: { type: 'integer' }, defaultCategory: { oneOf: [{ type: 'null' }, catalogRefSchema] }, defaultTags: { type: 'array', maxItems: MAX_SOURCE_DEFAULT_TAGS, items: catalogRefSchema }, manualOffset: { type: 'number' } } } as const;
@@ -149,7 +149,7 @@ export async function buildHttpApp(deps: HttpDependencies) {
   app.addHook('preValidation', async (request, reply) => {
     if (request.method === 'PATCH' && request.body && typeof request.body === 'object' && !Array.isArray(request.body)) {
       const body = request.body as Record<string, unknown>;
-      const key = request.routeOptions.url === '/api/v1/settings/preferences' ? 'halfLifeDays' : /^\/api\/v1\/(tags|sources)\/:id\/preference$/.test(request.routeOptions.url ?? '') ? 'manualOffset' : null;
+      const key = request.routeOptions.url === '/api/v1/settings/preferences' ? 'halfLifeDays' : /^\/api\/v1\/(tags|sources|categories)\/:id\/preference$/.test(request.routeOptions.url ?? '') ? 'manualOffset' : null;
       if (key && (typeof body[key] !== 'number' || !Number.isFinite(body[key]) || (key === 'halfLifeDays' && body[key] <= 0))) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
     }
     if (request.method === 'POST' && request.routeOptions.url === '/api/v1/tags/merge' && request.body && typeof request.body === 'object' && !Array.isArray(request.body)) {
@@ -448,12 +448,14 @@ export async function buildHttpApp(deps: HttpDependencies) {
   const offsetResponse = { type: 'object', required: ['id', 'manualOffset'], properties: { id: uuid, manualOffset: { type: 'number' } } } as const;
   const preferenceItem = { type: 'object', required: ['id', 'label', 'archivedAt', 'manualOffset', 'weight', 'positive', 'negative'], properties: { id: uuid, label: { type: 'string' }, archivedAt: nullableString, manualOffset: { type: 'number' }, weight: { type: 'number' }, positive: { type: 'integer' }, negative: { type: 'integer' } } } as const;
   const preferencePage = { type: 'object', required: ['asOf', 'halfLifeDays', 'items', 'nextCursor'], properties: { asOf: { type: 'string' }, halfLifeDays: { type: 'number' }, items: { type: 'array', items: preferenceItem }, nextCursor: nullableString } } as const;
-  for (const kind of ['tags', 'sources'] as const) {
+  const preferenceVotes = { type: 'object', required: ['asOf', 'halfLifeDays', 'truncated', 'items'], properties: { asOf: { type: 'string' }, halfLifeDays: { type: 'number' }, truncated: { type: 'boolean' }, items: { type: 'array', items: { type: 'object', required: ['articleId', 'title', 'value', 'votedAt', 'contribution'], properties: { articleId: uuid, title: nullableString, value: { enum: [-1, 0, 1] }, votedAt: { type: 'string' }, contribution: { type: 'number' } } } } } } as const;
+  for (const kind of ['tags', 'sources', 'categories'] as const satisfies readonly PreferenceKind[]) {
+    app.get<{ Params: { id: string } }>(`/api/v1/preferences/${kind}/:id/votes`, { schema: { params: idParams, response: { 200: preferenceVotes, ...commonResponses } } }, async (request, reply) => (await preferenceAdmin.listVotes(kind, request.params.id)) ?? reply.code(404).send(notFound(request.id)));
     app.patch<{ Params: { id: string }; Body: { manualOffset: number } }>(`/api/v1/${kind}/:id/preference`, { schema: { params: idParams, body: offsetBody, response: { 200: offsetResponse, ...commonResponses } } }, async (request, reply) => (await preferenceAdmin.setOffset(kind, request.params.id, request.body.manualOffset)) ?? reply.code(404).send(notFound(request.id)));
     app.get<{ Querystring: PreferenceQuery }>(`/api/v1/preferences/${kind}`, { schema: { querystring: { type: 'object', additionalProperties: false, properties: { query: { type: 'string', maxLength: 200, pattern: '^[^\\u0000]*$' }, sort: { enum: ['name', 'weight', 'positive', 'negative'], default: 'name' }, direction: { enum: ['asc', 'desc'], default: 'asc' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, cursor: { type: 'string', minLength: 1, maxLength: 2048 }, includeArchived: { type: 'boolean', default: true } } }, response: { 200: preferencePage, ...commonResponses } } }, async request => preferenceAdmin.list(kind, request.query));
   }
-  const feedbackTarget = { type: 'object', additionalProperties: false, required: ['type', 'id'], properties: { type: { enum: ['tag', 'source'] }, id: uuid } } as const;
-  const feedbackResponse = { type: 'object', required: ['targets'], properties: { targets: { type: 'array', items: { type: 'object', required: ['type', 'id', 'label', 'detached', 'value', 'votedAt'], properties: { type: { enum: ['tag', 'source'] }, id: uuid, label: { type: 'string' }, detached: { type: 'boolean' }, value: { enum: [-1, 0, 1, null] }, votedAt: nullableString } } } } } as const;
+  const feedbackTarget = { type: 'object', additionalProperties: false, required: ['type', 'id'], properties: { type: { enum: ['tag', 'source', 'category'] }, id: uuid } } as const;
+  const feedbackResponse = { type: 'object', required: ['targets'], properties: { targets: { type: 'array', items: { type: 'object', required: ['type', 'id', 'label', 'detached', 'value', 'votedAt', 'weight'], properties: { type: { enum: ['tag', 'source', 'category'] }, id: uuid, label: { type: 'string' }, detached: { type: 'boolean' }, value: { enum: [-1, 0, 1, null] }, votedAt: nullableString, weight: { type: 'number' } } } } } } as const;
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id/feedback', { schema: { params: idParams, response: { 200: feedbackResponse, ...commonResponses } } }, async (request, reply) => {
     const targets = await preferences.list(request.params.id); return targets ? { targets } : reply.code(404).send(notFound(request.id));
   });
@@ -464,8 +466,8 @@ export async function buildHttpApp(deps: HttpDependencies) {
     broadcast('article.changed', request.params.id);
     return { targets: (await preferences.list(request.params.id)) ?? [] };
   });
-  app.delete<{ Params: { id: string; kind: 'tags' | 'sources'; targetId: string } }>('/api/v1/articles/:id/feedback/:kind/:targetId', { schema: { params: { type: 'object', additionalProperties: false, required: ['id', 'kind', 'targetId'], properties: { id: uuid, kind: { enum: ['tags', 'sources'] }, targetId: uuid } }, response: { 200: { type: 'object', required: ['ok'], properties: { ok: { const: true } } }, ...commonResponses } } }, async (request, reply) => {
-    if (!await preferences.remove(request.params.id, request.params.kind === 'tags' ? 'tag' : 'source', request.params.targetId)) return reply.code(404).send(notFound(request.id));
+  app.delete<{ Params: { id: string; kind: 'tags' | 'sources' | 'categories'; targetId: string } }>('/api/v1/articles/:id/feedback/:kind/:targetId', { schema: { params: { type: 'object', additionalProperties: false, required: ['id', 'kind', 'targetId'], properties: { id: uuid, kind: { enum: ['tags', 'sources', 'categories'] }, targetId: uuid } }, response: { 200: { type: 'object', required: ['ok'], properties: { ok: { const: true } } }, ...commonResponses } } }, async (request, reply) => {
+    if (!await preferences.remove(request.params.id, { tags: 'tag', sources: 'source', categories: 'category' }[request.params.kind] as FeedbackTarget['type'], request.params.targetId)) return reply.code(404).send(notFound(request.id));
     broadcast('article.changed', request.params.id);
     return { ok: true };
   });

@@ -9,7 +9,8 @@ export const categories = pgTable("categories", {
   id: uuid().defaultRandom().primaryKey(),
   label: text().notNull(),
   archivedAt: time("archived_at"),
-}, (t) => [check("category_label_nonempty", sql`length(trim(${t.label})) > 0`)]);
+  manualOffset: doublePrecision("manual_offset").notNull().default(0),
+}, (t) => [check("category_label_nonempty", sql`length(trim(${t.label})) > 0`), check("category_offset_finite", sql`${t.manualOffset} > '-Infinity'::float8 and ${t.manualOffset} < 'Infinity'::float8`)]);
 
 export const tags = pgTable("tags", {
   id: uuid().defaultRandom().primaryKey(),
@@ -115,6 +116,7 @@ export const scoreDefinitions = pgTable("score_definitions", {
   includeCategory: boolean("include_category").notNull().default(true),
   includeTagWeights: boolean("include_tag_weights").notNull().default(false),
   includeSourceWeight: boolean("include_source_weight").notNull().default(false),
+  includeCategoryWeight: boolean("include_category_weight").notNull().default(false),
   /** Five descriptive levels for 0/25/50/75/100; null uses generic defaults. */
   levels: jsonb().$type<string[]>(),
   /** Request a summary automatically when a new result reaches this value; null disables it. */

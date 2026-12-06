@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
-import { check, integer, pgTable, primaryKey, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { check, index, integer, pgTable, primaryKey, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { articles, sources } from './import.js';
-import { tags } from './enrichment.js';
+import { categories, tags } from './enrichment.js';
 
 export const tagVotes = pgTable('tag_votes', {
   articleId: uuid('article_id').notNull().references(() => articles.id, { onDelete: 'cascade' }),
@@ -15,3 +15,9 @@ export const sourceVotes = pgTable('source_votes', {
   value: integer().notNull(),
   votedAt: timestamp('voted_at', { withTimezone: true }).notNull(),
 }, t => [primaryKey({ columns: [t.articleId, t.sourceId] }), check('source_vote_value', sql`${t.value} in (-1, 0, 1)`)]);
+export const categoryVotes = pgTable('category_votes', {
+  articleId: uuid('article_id').notNull().references(() => articles.id, { onDelete: 'cascade' }),
+  categoryId: uuid('category_id').notNull().references(() => categories.id),
+  value: integer().notNull(),
+  votedAt: timestamp('voted_at', { withTimezone: true }).notNull(),
+}, t => [primaryKey({ columns: [t.articleId, t.categoryId] }), check('category_vote_value', sql`${t.value} in (-1, 0, 1)`), index('category_votes_category_idx').on(t.categoryId)]);

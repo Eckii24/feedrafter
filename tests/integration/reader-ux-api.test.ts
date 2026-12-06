@@ -115,6 +115,22 @@ it('filters by saved non-neutral source or tag votes before paginating, not by n
   expect((await inject('GET', `/api/v1/articles/${negative}`)).json()).toMatchObject({ hasFeedback: true });
 });
 
+it('counts non-neutral category votes, current or detached, as feedback and neutral ones not', async () => {
+  const feed = await source('Category feedback feed');
+  const topic = (await db.pool.query("insert into categories(label) values ('Reader feedback category') returning id")).rows[0].id;
+  const current = await article(feed, 'current', '2026-07-04T00:00:00Z');
+  const detached = await article(feed, 'detached', '2026-07-03T00:00:00Z');
+  const neutral = await article(feed, 'neutral', '2026-07-02T00:00:00Z');
+  const none = await article(feed, 'none', '2026-07-01T00:00:00Z');
+  await db.pool.query('update articles set category_id = $1 where id = any($2::uuid[])', [topic, [current, neutral]]);
+  await db.pool.query('insert into category_votes(article_id,category_id,value,voted_at) values ($1,$4,1,now()), ($2,$4,-1,now()), ($3,$4,0,now())', [current, detached, neutral, topic]);
+  const withFeedback = await inject('GET', `/api/v1/articles?source=${feed}&feedback=true`);
+  expect(withFeedback.json().items).toMatchObject([{ id: current, hasFeedback: true }, { id: detached, hasFeedback: true }]);
+  expect((await inject('GET', `/api/v1/articles?source=${feed}&feedback=false`)).json().items).toMatchObject([{ id: neutral, hasFeedback: false }, { id: none, hasFeedback: false }]);
+  expect((await inject('GET', `/api/v1/articles/${detached}`)).json()).toMatchObject({ hasFeedback: true });
+  expect((await inject('GET', `/api/v1/articles/${neutral}`)).json()).toMatchObject({ hasFeedback: false });
+});
+
 describe('tag, category and summary filters', () => {
   async function fixture() {
     const feed = await source('Filter feed');

@@ -1,0 +1,43 @@
+import { expect, test, type Page } from '@playwright/test';
+import { article, mockReader, uuid } from '../helpers/reader-mock';
+
+/** Self-test of the shared reader mock's feedback, preference-list and vote-list endpoints (the UI builds on them). */
+const call = (page: Page, method: string, path: string, body?: unknown) => page.evaluate(async ([m, p, b]) => {
+  const response = await fetch(p as string, { method: m as string, headers: { 'content-type': 'application/json' }, ...(b === undefined ? {} : { body: JSON.stringify(b) }) });
+  return { status: response.status, body: await response.json() as Record<string, any> };
+}, [method, path, body] as const);
+
+test('the mock lists category targets, keeps votes and weights consistent and serves vote lists', async ({ page }) => {
+  const first = uuid(1);
+  const state = await mockReader(page, [article(1, { title: 'Erster' }), article(2, { title: 'Zweiter' }), article(3, { title: 'Ohne Kategorie', category: null })]);
+  await page.goto('/');
+  const technik = uuid(301);
+  const targets = async (id = first) => (await call(page, 'GET', `/api/v1/articles/${id}/feedback`)).body.targets as { type: string; id: string; detached: boolean; value: number | null; weight: number }[];
+  expect((await targets()).map(t => [t.type, t.detached, t.value])).toEqual([['category', false, null], ['source', false, null]]);
+  expect((await targets(uuid(3))).map(t => t.type)).toEqual(['source']);
+
+  const voted = await call(page, 'POST', `/api/v1/articles/${first}/feedback`, { value: 1, targets: [{ type: 'category', id: technik }] });
+  expect(voted.status).toBe(200);
+  expect(voted.body.targets[0]).toMatchObject({ type: 'category', id: technik, value: 1, votedAt: expect.any(String) });
+  expect(voted.body.targets[0].weight).toBeCloseTo(1, 3);
+  expect((await call(page, 'GET', `/api/v1/articles/${first}`)).body.hasFeedback).toBe(true);
+  expect((await call(page, 'POST', `/api/v1/articles/${first}/feedback`, { value: 1, targets: [{ type: 'category', id: uuid(302) }] })).status).toBe(400);
+  state.votes.push({ articleId: uuid(2), type: 'category', targetId: technik, value: -1, votedAt: new Date(Date.now() - 90 * 86_400_000).toISOString() });
+  expect((await call(page, 'PATCH', `/api/v1/categories/${technik}/preference`, { manualOffset: 0.5 })).body).toEqual({ id: technik, manualOffset: 0.5 });
+  expect((await call(page, 'PATCH', `/api/v1/categories/${uuid(999)}/preference`, { manualOffset: 1 })).status).toBe(404);
+
+  const list = (await call(page, 'GET', '/api/v1/preferences/categories?query=tech')).body;
+  expect(list).toMatchObject({ halfLifeDays: 90, nextCursor: null, items: [{ id: technik, label: 'Technik', manualOffset: 0.5, positive: 1, negative: 1 }] });
+  expect(list.items[0].weight).toBeCloseTo(0.5 + 1 - 0.5, 3);
+  const votes = (await call(page, 'GET', `/api/v1/preferences/categories/${technik}/votes`)).body;
+  expect(votes).toMatchObject({ truncated: false, items: [{ articleId: first, title: 'Erster', value: 1 }, { articleId: uuid(2), title: 'Zweiter', value: -1 }] });
+  expect(votes.items[1].contribution).toBeCloseTo(-0.5, 3);
+  expect((await call(page, 'GET', `/api/v1/preferences/categories/${uuid(999)}/votes`)).status).toBe(404);
+
+  // The article moves on: the category vote stays listed as detached, then is removed.
+  await call(page, 'PATCH', `/api/v1/articles/${first}/category`, { categoryId: uuid(302) });
+  expect((await targets()).map(t => [t.type, t.id, t.detached, t.value])).toEqual([['category', uuid(302), false, null], ['category', technik, true, 1], ['source', uuid(401), false, null]]);
+  expect((await call(page, 'DELETE', `/api/v1/articles/${first}/feedback/categories/${technik}`)).body).toEqual({ ok: true });
+  expect((await targets()).some(t => t.id === technik)).toBe(false);
+  expect((await call(page, 'GET', `/api/v1/articles/${first}`)).body.hasFeedback).toBe(false);
+});
