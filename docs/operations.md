@@ -21,6 +21,14 @@ The migrate command requires both `DATABASE_URL` and `APP_ORIGIN`; it applies Dr
 
 FreshRSS is disabled by default. If explicitly enabled in an operator-maintained override, pass `FRESHRSS_ENABLED=true`, `FRESHRSS_BASE_URL`, `FRESHRSS_EMAIL`, and a protected read-only mounted secret file via `FRESHRSS_API_PASSWORD_FILE`; see [server/API](server-api.md). Protect Docker configuration and secret files. D1 **never sends FreshRSS read acknowledgements**, even when configured; pending intents remain visible. No provider credentials belong in the image, build context, documentation or logs.
 
+## Request limits (Einstellungen → Verarbeitung)
+
+The daily limits and concurrency per bucket (automatic, interactive, classifier) are stored in `budget_settings` and edited in the web UI under Einstellungen → Verarbeitung; the same tab shows the usage per UTC day. A saved limit applies to the next request, with no restart. Unset limits mean no limit.
+
+`LOCAL_CLASSIFIER_CONCURRENCY`, `LOCAL_AUTOMATIC_DAILY` and `LOCAL_AUTOMATIC_CONCURRENCY` are optional emergency ceilings, not defaults. When set, the stricter of ceiling and saved limit applies, and the tab shows the ceiling as "Server-Obergrenze". To let the UI decide, remove them from the environment of both `app` and `worker` and recreate both containers. Set the same values for both services: the `worker` enforces its own copy, the `app` only displays it. A ceiling is read at start, so changing one needs a restart. Invalid values stop the start. `LOCAL_CLASSIFIER_DAILY` is ignored with a warning.
+
+Raising a daily limit does not wake tasks that were already paused by it: they resume after the next UTC midnight (00:01 UTC). Tasks paused by a concurrency limit or a provider rate limit retry with a bounded backoff (at most 15 minutes). The counters count admitted requests, including later failed ones, so they are not cost figures.
+
 ## Synthetic local product test
 
 The test-only fixture described in [README](../README.md#repeatable-synthetic-product-test) starts its own uniquely named disposable PostgreSQL 18 container and real PgBoss, injects fake AI in-process, and stops its own resources. It never accepts an external database URL. It uses real preparation and admission but does not wire automatic import, live providers, recovery or normal-serving category/tag workers. Queue provisioning remains an explicit migration operation. Local evidence is not authorization to activate production inference: target/rollback, provider/model/auth, article disclosure, usage limits and a separately approved canary remain open; see [verification](verification.md).

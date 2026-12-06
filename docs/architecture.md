@@ -115,6 +115,7 @@ Datenmodell, API, Jobzustände, Pilotlimits und Prüfplan sind in der [technisch
 - Getrennte konfigurierbare Grenzen für automatische LLM-Aufrufe, interaktive Nutzung, Classifier und lokale Transkription.
 - Bei unbekannten Kosten Aufruflimits und, soweit verfügbar, Token-Nutzung verwenden. Audio-Minuten für lokale Transkription erfassen und optional begrenzen, aber keine feste tägliche Minutenquote voraussetzen. Wiederholungen zählen mit.
 - Offene Arbeit bei ausgeschöpftem Budget sichtbar pausieren, nicht verlieren. Keine Eurogarantie bei unbekannten Kosten; unbekannte Kosten nicht als null anzeigen.
+- Die Grenzen werden in der Oberfläche (Einstellungen → Verarbeitung) bearbeitet und gelten ab der nächsten Anfrage. Umgebungswerte (`LOCAL_*`) sind optionale Server-Obergrenzen: ohne sie entscheidet allein die Oberfläche, mit ihnen gilt der strengere Wert. Der Tag ist ein UTC-Tag.
 - Konkrete Startwerte vor einem größeren Erstlauf festlegen. Diese Entscheidung legt das Verfahren fest, noch keine numerischen Default-Budgets.
 
 ## 13 · Zeitverfall der Präferenzgewichte
