@@ -17,6 +17,7 @@ export async function startRuntime(config: AppConfig, overrides?: LocalOverrides
   const worker = await startWorker(config, overrides);
   try {
     const web = await buildApplication(serveConfig(config));
+    await web.attached;
     return { app: web.app, worker, async close() { try { await web.close(); } finally { await worker.close(); } } };
   } catch (error) { await worker.close(); throw error; }
 }

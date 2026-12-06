@@ -149,6 +149,7 @@ it('admits through HTTP and completes only active targets; normal composition st
   let application: Awaited<ReturnType<typeof buildApplication>> | undefined;
   try {
     application = await buildApplication({ databaseUrl, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], karakeepEnabled: false, localProcessingEnabled: false });
+    await application.attached;
     expect(await queues()).toEqual([]);
     for (const name of articleQueues) {
       expect(createQueue.mock.calls.map(([queue]) => queue)).not.toContain(name);

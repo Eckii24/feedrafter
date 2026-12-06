@@ -35,7 +35,7 @@ it('keeps the web process enqueue-only, runs explicit processing in the worker, 
     const rows = await imports.importPageWithIdentities(context.id, [0, 1, 2].map(() => ({ id: randomUUID(), title: 'Synthetic report', url: `https://example.com/${randomUUID()}`, author: null, publishedAt: null, feedId: null, feedTitle: null })), new Date());
     const selected = rows[0]!.id; const capped = rows[1]!.id; const unselected = rows[2]!.id;
     const base: AppConfig = { databaseUrl: url, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [] };
-    const serve = (localProcessingEnabled: boolean) => buildApplication({ databaseUrl: url, origin: base.origin, host: base.host, port: base.port, trustedProxies: [], karakeepEnabled: false, localProcessingEnabled });
+    const serve = async (localProcessingEnabled: boolean) => { const web = await buildApplication({ databaseUrl: url, origin: base.origin, host: base.host, port: base.port, trustedProxies: [], karakeepEnabled: false, localProcessingEnabled }); await web.attached; return web; };
     const localProcessing = { classifierConcurrency: 1, automaticDaily: 1, automaticConcurrency: 1, typesafeKey: 'not-used' };
     let usage: UsageService | undefined;
     const calls: string[] = [];

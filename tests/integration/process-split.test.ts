@@ -32,7 +32,7 @@ beforeAll(async () => {
 }, 90000);
 afterAll(async () => { if (db) await db.dispose(); });
 
-const serve = (overrides: Partial<Parameters<typeof buildApplication>[0]> = {}) => buildApplication({ databaseUrl: url, origin: base.origin, host: base.host, port: base.port, trustedProxies: [], karakeepEnabled: false, localProcessingEnabled: false, ...overrides });
+const serve = async (overrides: Partial<Parameters<typeof buildApplication>[0]> = {}) => { const web = await buildApplication({ databaseUrl: url, origin: base.origin, host: base.host, port: base.port, trustedProxies: [], karakeepEnabled: false, localProcessingEnabled: false, ...overrides }); await web.attached; return web; };
 
 describe('web and worker split', () => {
   it('the web process registers no queue handler and no schedule, even with every integration enabled', async () => {
