@@ -112,6 +112,34 @@ test.describe('row actions', () => {
   });
 });
 
+test('clicking the source filters separately from the article and combines with own feedback', async ({ page }) => {
+  const state = await mockReader(page, [
+    article(1, { title: 'Artikel A', hasFeedback: true }),
+    article(2, { title: 'Artikel B', sourceId: uuid(402), hasFeedback: true }),
+    article(3, { title: 'Artikel C' }),
+  ]);
+  state.sources.push({ id: uuid(402), title: 'Quelle Zwei', iconUrl: null });
+  await page.goto('/');
+  const source = row(page, 1).getByRole('button', { name: 'Nach Quelle filtern: Quelle Eins', exact: true });
+  await expect(row(page, 1).getByText('Feedback', { exact: true })).toBeVisible();
+  expect(await row(page, 3).getByText('Feedback', { exact: true }).count()).toBe(0);
+  await source.click();
+  await expect(row(page, 2)).toHaveCount(0);
+  await expect(source).toHaveAttribute('aria-pressed', 'true');
+  await expect(row(page, 1).getByRole('button', { name: /Artikel A/ })).toHaveAttribute('aria-expanded', 'false');
+  await page.getByRole('button', { name: /^Filter/ }).click();
+  const feedback = page.getByRole('combobox', { name: 'Eigenes Feedback' });
+  await feedback.selectOption('with');
+  await expect(row(page, 3)).toHaveCount(0);
+  await expect(row(page, 1)).toBeVisible();
+  await feedback.selectOption('without');
+  await expect(row(page, 1)).toHaveCount(0);
+  await expect(row(page, 3)).toBeVisible();
+  await page.getByRole('button', { name: 'Quellenfilter entfernen: Quelle Eins' }).click();
+  await feedback.selectOption('');
+  await expect(row(page, 2)).toBeVisible();
+});
+
 test.describe('favorites filter', () => {
   test('the fourth status segment lists every favorite, read or not', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });

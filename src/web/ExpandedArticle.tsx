@@ -17,13 +17,14 @@ type Props = {
   scores: { id: string; name: string }[];
   karakeep: ReturnType<typeof useKarakeep>;
   onCategoryChanged(category: { id: string; label: string }): void;
+  onFeedbackChanged(): void;
 };
 
 /**
  * Detail under a list row. Read, mail and the original link live in the row, so they are not repeated here;
  * this view holds what needs room: summary, scores, category and tags, feedback, processing and rare actions.
  */
-export function ExpandedArticle({ article, online, token, scores, karakeep, onCategoryChanged }: Props) {
+export function ExpandedArticle({ article, online, token, scores, karakeep, onCategoryChanged, onFeedbackChanged }: Props) {
   const summary = useSummary(article.id, online, token, article.hasSummary);
   const [rawOpen, setRawOpen] = useState(false);
   const karakeepAvailable = karakeep.available && suitableKarakeepUrl(article.url) && !karakeep.entry?.invalid;
@@ -31,7 +32,7 @@ export function ExpandedArticle({ article, online, token, scores, karakeep, onCa
     <div className={section}><ScoreResults articleId={article.id} online={online} token={token} /></div>
     <div className={section}><Summary state={summary} online={online} /></div>
     <div className={section}><ArticleCatalog articleId={article.id} online={online} token={token} onCategoryChanged={onCategoryChanged} /></div>
-    <div className={section}><FeedbackPicker articleId={article.id} online={online} /></div>
+    <div className={section}><FeedbackPicker articleId={article.id} online={online} onFeedbackChanged={onFeedbackChanged} /></div>
     <div className={section}><ArticleProcessing articleId={article.id} online={online} token={token} scores={scores} /></div>
     <div className={section}>
       <button type="button" className={button} aria-expanded={rawOpen} aria-controls={`raw-${article.id}`} onClick={() => setRawOpen(open => !open)}>{rawOpen ? 'Rohtext ausblenden' : 'Rohtext anzeigen'}</button>

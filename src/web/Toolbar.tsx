@@ -22,7 +22,8 @@ export function Toolbar({ filters, sources, scores, status, onChange }: Props) {
     return () => window.clearTimeout(timer);
   }, [titleDraft]);
   const sortValue = filters.sort === 'score' ? `score:${filters.scoreId}` : filters.sort;
-  const activeCount = [filters.source, filters.kind, filters.direction === 'asc' ? 'asc' : ''].filter(Boolean).length;
+  const sourceLabel = sources.find(source => source.id === filters.source)?.title?.trim() || 'Unbekannte Quelle';
+  const activeCount = [filters.source, filters.feedback, filters.kind, filters.direction === 'asc' ? 'asc' : ''].filter(Boolean).length;
   const readOptions: [Filters['read'], string][] = [['unread', 'Ungelesen'], ['all', 'Alle'], ['read', 'Gelesen'], ['favorites', '★ Favoriten']];
   return <section aria-label="Filter und Sortierung" className="space-y-2">
     <div className="flex flex-wrap items-center gap-2">
@@ -44,7 +45,7 @@ export function Toolbar({ filters, sources, scores, status, onChange }: Props) {
         Filter{activeCount > 0 && <span className="ml-1.5 rounded-full bg-brand-700 px-1.5 text-xs text-white">{activeCount}</span>}
       </button>
     </div>
-    {open && <div id="filter-panel" className="grid grid-cols-1 gap-2 rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200 sm:grid-cols-3">
+    {open && <div id="filter-panel" className="grid grid-cols-1 gap-2 rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200 sm:grid-cols-4">
       <label className={label}>Quelle
         <select value={filters.source} onChange={event => onChange({ source: event.target.value })} className={field}>
           <option value="">Alle Quellen</option>
@@ -56,12 +57,21 @@ export function Toolbar({ filters, sources, scores, status, onChange }: Props) {
           <option value="">Alle</option><option value="article">Artikel</option><option value="video">Videos</option>
         </select>
       </label>
+      <label className={label}>Eigenes Feedback
+        <select value={filters.feedback} onChange={event => onChange({ feedback: event.target.value as Filters['feedback'] })} className={field}>
+          <option value="">Alle</option><option value="with">Mit Feedback</option><option value="without">Ohne Feedback</option>
+        </select>
+      </label>
       <label className={label}>Richtung
         <select value={filters.direction} onChange={event => onChange({ direction: event.target.value as Filters['direction'] })} className={field}>
           <option value="desc">Absteigend</option><option value="asc">Aufsteigend</option>
         </select>
       </label>
     </div>}
+    {filters.source && <button type="button" onClick={() => onChange({ source: '' })} aria-label={`Quellenfilter entfernen: ${sourceLabel}`}
+      className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg bg-brand-100 px-3 text-left text-sm text-brand-900 hover:bg-brand-200 sm:min-h-8">
+      <span className="min-w-0 wrap-anywhere">Quelle: {sourceLabel}</span><span aria-hidden="true">×</span>
+    </button>}
     {status && <p role="status" aria-live="polite" className="text-sm text-slate-600">{status}</p>}
   </section>;
 }

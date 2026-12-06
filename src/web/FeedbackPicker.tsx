@@ -9,7 +9,7 @@ const voteText = (value: Target['value']) => value === null ? 'nicht bewertet' :
 const choice = 'inline-flex min-h-11 items-center justify-center rounded-lg border px-3 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50';
 
 /** Feedback on tags and source for this article. Targets are preselected; one save per direction. */
-export function FeedbackPicker({ articleId, online }: { articleId: string; online: boolean }) {
+export function FeedbackPicker({ articleId, online, onFeedbackChanged }: { articleId: string; online: boolean; onFeedbackChanged(): void }) {
   const [direction, setDirection] = useState<Direction | null>(null);
   const [targets, setTargets] = useState<Target[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -49,7 +49,7 @@ export function FeedbackPicker({ articleId, online }: { articleId: string; onlin
     try {
       const chosen = targets.filter(target => selected.includes(key(target))).map(({ type, id }) => ({ type, id }));
       const result = await request<{ targets: Target[] }>(`/api/v1/articles/${encodeURIComponent(articleId)}/feedback`, mutation('POST', { value: direction, targets: chosen }));
-      setTargets(result.targets); setDirection(null); setSelected([]); setStatus(`Gespeichert: ${directionText[direction]}.`);
+      setTargets(result.targets); onFeedbackChanged(); setDirection(null); setSelected([]); setStatus(`Gespeichert: ${directionText[direction]}.`);
     } catch (e) {
       setError(e instanceof HttpError && e.status === 400 ? `Feedback abgelehnt: ${e.message}` : 'Feedback nicht bestätigt. Ziele neu laden, um es zu prüfen.');
     } finally { setBusy(false); }
@@ -59,7 +59,7 @@ export function FeedbackPicker({ articleId, online }: { articleId: string; onlin
     setBusy(true); setError(''); setStatus('');
     try {
       await request(`/api/v1/articles/${encodeURIComponent(articleId)}/feedback/${target.type === 'tag' ? 'tags' : 'sources'}/${target.id}`, mutation('DELETE', {}));
-      await load(); setStatus(`Stimme für „${target.label}“ entfernt.`);
+      await load(); onFeedbackChanged(); setStatus(`Stimme für „${target.label}“ entfernt.`);
     } catch { setError('Entfernen nicht bestätigt. Ziele neu laden, um es zu prüfen.'); }
     finally { setBusy(false); }
   }

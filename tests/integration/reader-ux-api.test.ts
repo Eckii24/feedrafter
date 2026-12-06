@@ -94,6 +94,27 @@ describe('favorites', () => {
   });
 });
 
+it('filters by saved non-neutral source or tag votes before paginating, not by neutral votes', async () => {
+  const feed = await source('Feedback feed');
+  const positive = await article(feed, 'positive', '2026-07-04T00:00:00Z');
+  const negative = await article(feed, 'negative', '2026-07-02T00:00:00Z');
+  const neutral = await article(feed, 'neutral', '2026-07-03T00:00:00Z');
+  const none = await article(feed, 'none', '2026-07-01T00:00:00Z');
+  const tag = (await db.pool.query("insert into tags(label,key) values ('Reader feedback test','') returning id")).rows[0].id;
+  await db.pool.query('insert into source_votes(article_id,source_id,value,voted_at) values ($1,$3,1,now()), ($2,$3,0,now())', [positive, neutral, feed]);
+  await db.pool.query('insert into tag_votes(article_id,tag_id,value,voted_at) values ($1,$2,-1,now())', [negative, tag]);
+  const path = `/api/v1/articles?source=${feed}&limit=1`;
+  const withFeedback = await inject('GET', `${path}&feedback=true`);
+  expect(withFeedback.statusCode).toBe(200);
+  expect(withFeedback.json().items).toMatchObject([{ id: positive, hasFeedback: true }]);
+  const cursor = withFeedback.json().nextCursor as string;
+  expect((await inject('GET', `${path}&feedback=true&cursor=${cursor}`)).json().items).toMatchObject([{ id: negative, hasFeedback: true }]);
+  expect((await inject('GET', `${path}&feedback=false&cursor=${cursor}`)).statusCode).toBe(400);
+  const withoutFeedback = await inject('GET', `/api/v1/articles?source=${feed}&feedback=false`);
+  expect(withoutFeedback.json().items).toMatchObject([{ id: neutral, hasFeedback: false }, { id: none, hasFeedback: false }]);
+  expect((await inject('GET', `/api/v1/articles/${negative}`)).json()).toMatchObject({ hasFeedback: true });
+});
+
 describe('reader defaults', () => {
   const def = { read: 'unread', sort: 'date', scoreId: null, direction: 'desc' };
   const score = async (active = true) => (await db.pool.query("insert into score_definitions(name, description, prompt, active) values ($1, 'd', 'p', $2) returning id", [`Reader ${randomUUID().slice(0, 8)}`, active])).rows[0].id as string;

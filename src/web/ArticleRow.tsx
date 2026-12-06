@@ -6,7 +6,8 @@ import type { ScoreOption } from './data';
 import { ExternalLinkIcon, MailCheckIcon, MailIcon, MailOpenIcon, SendIcon, StarIcon } from './icons';
 
 type Props = {
-  article: Article; expanded: boolean; online: boolean; busy: boolean; sourceName: string; sourceIcon: string | null;
+  article: Article; expanded: boolean; online: boolean; busy: boolean; sourceName: string; sourceIcon: string | null; sourceSelected: boolean;
+  onSource(id: string): void;
   scores: ListScoreResult[] | undefined; scoresFailed: boolean; definitions: ScoreOption[];
   onToggle(id: string): void; onRead(article: Article): void; onFavorite(article: Article): void; onMail(article: Article): void;
   children?: ReactNode;
@@ -24,7 +25,7 @@ function SourceIcon({ src }: { src: string | null }) {
 }
 
 /** One list row: clickable title area (aria-expanded) plus icon actions for read, favorite, mail and the original. */
-export function ArticleRow({ article, expanded, online, busy, sourceName, sourceIcon, scores, scoresFailed, definitions, onToggle, onRead, onFavorite, onMail, children }: Props) {
+export function ArticleRow({ article, expanded, online, busy, sourceName, sourceIcon, sourceSelected, onSource, scores, scoresFailed, definitions, onToggle, onRead, onFavorite, onMail, children }: Props) {
   const panelId = `article-panel-${article.id}`;
   const titleId = `article-title-${article.id}`;
   const link = safeLink(article.url);
@@ -32,20 +33,27 @@ export function ArticleRow({ article, expanded, online, busy, sourceName, source
   const disabled = !online || busy;
   return <li className={`border-b border-slate-200 last:border-b-0 ${expanded ? 'bg-brand-50/60' : 'bg-white'}`} data-article-id={article.id}>
     <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-      <button type="button" aria-expanded={expanded} aria-controls={panelId} onClick={() => onToggle(article.id)}
-        className={`min-w-0 cursor-pointer border-l-4 px-4 pt-3 pb-2 text-left sm:py-3 sm:pl-5 ${expanded ? 'border-brand-600' : 'border-transparent'}`}>
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-          <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-brand-700"><SourceIcon key={sourceIcon ?? ''} src={sourceIcon} /><span className="min-w-0 break-words">{sourceName}</span></span>
+      <div className={`min-w-0 border-l-4 px-4 pb-2 sm:py-2 sm:pl-5 ${expanded ? 'border-brand-600' : 'border-transparent'}`}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+          {article.sourceId ? <button type="button" aria-label={`Nach Quelle filtern: ${sourceName}`} aria-pressed={sourceSelected} title={sourceSelected ? 'Quellenfilter entfernen' : 'Nach dieser Quelle filtern'} disabled={!online}
+            onClick={() => { if (article.sourceId) onSource(article.sourceId); }}
+            className={`inline-flex min-h-11 min-w-0 items-center gap-1.5 rounded px-1 text-left font-medium text-brand-700 underline decoration-brand-200 underline-offset-2 hover:bg-brand-100 disabled:opacity-70 sm:min-h-7 ${sourceSelected ? 'bg-brand-100' : ''}`}>
+            <SourceIcon key={sourceIcon ?? ''} src={sourceIcon} /><span className="min-w-0 wrap-anywhere">{sourceName}</span>
+          </button> : <span className="inline-flex min-h-11 items-center gap-1.5 font-medium sm:min-h-7"><SourceIcon src={null} />{sourceName}</span>}
           <span aria-hidden="true">·</span><span>{dateText(article.publishedAt || article.importedAt)}</span>
           {article.kind === 'video' && <span className="rounded bg-violet-50 px-1.5 py-0.5 text-violet-800 ring-1 ring-violet-200">Video</span>}
           {article.hasSummary && <span className="rounded bg-sky-50 px-1.5 py-0.5 text-sky-800 ring-1 ring-sky-200">Zusammenfassung</span>}
-        </span>
+          {article.hasFeedback && <span title="Eigene Stimme vorhanden" className="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-900 ring-1 ring-emerald-200">Feedback</span>}
+        </div>
+        <button type="button" aria-expanded={expanded} aria-controls={panelId} onClick={() => onToggle(article.id)}
+          className="block min-h-11 w-full min-w-0 cursor-pointer text-left sm:min-h-8">
         <span id={titleId} className={`mt-1 block break-words text-[0.98rem] leading-snug ${article.isRead ? 'font-normal text-slate-500' : 'font-semibold text-slate-900'}`}>{title}</span>
         <span className="mt-2 flex flex-wrap items-center gap-1.5">
           <ArticleScores scores={scores} definitions={definitions} unavailable={!scores && (!online || scoresFailed)} />
           {article.category && <span className="inline-flex max-w-full items-center rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-800 ring-1 ring-brand-100">{article.category.label}</span>}
         </span>
-      </button>
+        </button>
+      </div>
       <div className="flex items-center justify-end gap-0.5 px-3 pb-2 sm:pr-3 sm:pb-0">
         <button type="button" aria-label="Als gelesen markieren" aria-describedby={titleId} aria-pressed={article.isRead} disabled={disabled} onClick={() => onRead(article)}
           title={article.isRead ? 'Gelesen – als ungelesen markieren' : 'Ungelesen – als gelesen markieren'}

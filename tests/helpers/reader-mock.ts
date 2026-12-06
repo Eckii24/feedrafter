@@ -17,7 +17,7 @@ export const scoreDefinitions = [
 export type MockArticle = {
   id: string; sourceId: string | null; title: string | null; url: string | null; author: string | null;
   publishedAt: string | null; importedAt: string; kind: 'article' | 'video'; isRead: boolean; isFavorite: boolean;
-  mailState: 'not_selected' | 'selected' | 'sent'; scoreValue: number | null; category: { id: string; label: string } | null;
+  mailState: 'not_selected' | 'selected' | 'sent'; hasFeedback: boolean; scoreValue: number | null; category: { id: string; label: string } | null;
 };
 
 export type ReaderMock = ReturnType<typeof createState>;
@@ -47,7 +47,7 @@ export function article(n: number, overrides: Partial<MockArticle> = {}): MockAr
   return {
     id: uuid(n), sourceId: uuid(401), title: `Artikel ${n}`, url: `https://example.com/artikel-${n}`, author: null,
     publishedAt: '2026-12-04T08:00:00Z', importedAt: '2026-12-04T08:00:00Z', kind: 'article', isRead: false, isFavorite: false,
-    mailState: 'not_selected', scoreValue: null, category: { id: uuid(301), label: 'Technik' }, ...overrides,
+    mailState: 'not_selected', hasFeedback: false, scoreValue: null, category: { id: uuid(301), label: 'Technik' }, ...overrides,
   };
 }
 
@@ -102,7 +102,10 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       const read = url.searchParams.get('read') ?? 'unread';
       const limit = Number(url.searchParams.get('limit') ?? 50);
       const favorite = url.searchParams.get('favorite') === 'true';
-      const items = state.articles.filter(item => (read === 'all' || (read === 'read') === item.isRead) && (!favorite || item.isFavorite)).slice(0, limit);
+      const source = url.searchParams.get('source');
+      const feedback = url.searchParams.get('feedback');
+      const items = state.articles.filter(item => (read === 'all' || (read === 'read') === item.isRead) && (!favorite || item.isFavorite)
+        && (!source || item.sourceId === source) && (feedback === null || item.hasFeedback === (feedback === 'true'))).slice(0, limit);
       return json({ items: items.map(withSummaryFlag), nextCursor: null });
     }
     if (method === 'GET' && path === '/api/v1/article-scores') {

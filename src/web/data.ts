@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { HttpError, isAbort, request, type Activity, type Page } from './api';
 import type { ListScoreResult } from './ArticleScores';
 
-export type Filters = { read: 'unread' | 'read' | 'all' | 'favorites'; kind: '' | 'article' | 'video'; source: string; title: string; sort: 'date' | 'title' | 'score'; scoreId: string; direction: 'desc' | 'asc' };
+export type Filters = { read: 'unread' | 'read' | 'all' | 'favorites'; kind: '' | 'article' | 'video'; source: string; feedback: '' | 'with' | 'without'; title: string; sort: 'date' | 'title' | 'score'; scoreId: string; direction: 'desc' | 'asc' };
 export type Source = { id: string; title: string | null; iconUrl: string | null };
 export type ScoreOption = { id: string; name: string; active: boolean; deletedAt: string | null };
-export const defaultFilters: Filters = { read: 'unread', kind: '', source: '', title: '', sort: 'date', scoreId: '', direction: 'desc' };
+export const defaultFilters: Filters = { read: 'unread', kind: '', source: '', feedback: '', title: '', sort: 'date', scoreId: '', direction: 'desc' };
 export const pageSize = 30;
 
 const readStates: Filters['read'][] = ['unread', 'all', 'read', 'favorites'];
@@ -64,6 +64,7 @@ export function useArticleList(filters: Filters, cursor: string | null, online: 
     if (filters.read === 'favorites') query.set('favorite', 'true');
     if (filters.kind) query.set('kind', filters.kind);
     if (filters.source) query.set('source', filters.source);
+    if (filters.feedback) query.set('feedback', String(filters.feedback === 'with'));
     if (filters.title) query.set('title', filters.title);
     if (filters.sort === 'score') query.set('scoreId', filters.scoreId);
     if (cursor) query.set('cursor', cursor);

@@ -4,6 +4,7 @@ export interface Article {
   kind: 'article' | 'video'; isRead: boolean; isFavorite: boolean; mailState: 'not_selected' | 'selected' | 'sent'; scoreValue: number | null;
   /** A saved summary exists, including limited or outdated versions. */
   hasSummary: boolean;
+  hasFeedback: boolean;
   /** Present on list items only. */
   category?: { id: string; label: string } | null;
 }

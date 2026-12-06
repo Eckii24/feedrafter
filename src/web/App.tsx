@@ -67,7 +67,7 @@ export default function App() {
     if (changes.activity) setPulse(n => n + 1);
     const open = expandedRef.current;
     const rows = [...changes.ids].filter(id => visibleRef.current.has(id));
-    if (changes.all || changes.visible || (changes.activity && rows.length)) setListStale(true);
+    if (changes.all || changes.visible || (changes.activity && rows.length) || (filters.feedback && changes.ids.size)) setListStale(true);
     if (open && (changes.all || changes.visible || changes.ids.has(open))) {
       setToken(n => n + 1);
       if (!rows.includes(open)) rows.push(open);
@@ -129,7 +129,7 @@ export default function App() {
     if (byId.size === 0) return;
     list.setPage(current => current && { ...current, items: current.items.map(item => {
       const next = byId.get(item.id);
-      return next ? { ...item, isRead: next.isRead, isFavorite: next.isFavorite, mailState: next.mailState, hasSummary: next.hasSummary } : item;
+      return next ? { ...item, isRead: next.isRead, isFavorite: next.isFavorite, mailState: next.mailState, hasSummary: next.hasSummary, hasFeedback: next.hasFeedback } : item;
     }) });
   }
   function patchArticle(id: string, patch: Partial<Article>) {
@@ -235,10 +235,12 @@ export default function App() {
         {page && page.items.length === 0 && <p className="mt-3 rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-slate-600">Keine passenden Artikel. Ändere Suche oder Filter oder importiere neue Artikel.</p>}
         <ul className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           {page?.items.map(item => <ArticleRow key={item.id} article={item} expanded={expandedId === item.id} online={online} busy={!!busy[item.id]}
-            sourceName={sourceName(item.sourceId)} sourceIcon={sourceIcon(item.sourceId)} scores={listScores.scores[item.id]} scoresFailed={listScores.failed} definitions={scoreOptions.active}
+            sourceName={sourceName(item.sourceId)} sourceIcon={sourceIcon(item.sourceId)} sourceSelected={!!filters.source && filters.source === item.sourceId}
+            onSource={source => changeFilters({ source: filters.source === source ? '' : source })} scores={listScores.scores[item.id]} scoresFailed={listScores.failed} definitions={scoreOptions.active}
             onToggle={toggleExpanded} onRead={article => void toggleRead(article)} onFavorite={article => void toggleFavorite(article)} onMail={article => void toggleMail(article)}>
             {expandedId === item.id && <ExpandedArticle article={item} online={online} token={token} scores={scoreOptions.active}
-              karakeep={karakeep} onCategoryChanged={category => patchArticle(item.id, { category })} />}
+              karakeep={karakeep} onCategoryChanged={category => patchArticle(item.id, { category })}
+              onFeedbackChanged={() => { void refreshRows([item.id]); if (filters.feedback) setListStale(true); }} />}
           </ArticleRow>)}
         </ul>
       </section>

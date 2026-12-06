@@ -1,11 +1,14 @@
 import { and, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
 import type { Database } from "./client.js";
-import { articles, articleSummaries } from "./schema/index.js";
+import { articles, articleSummaries, sourceVotes, tagVotes } from "./schema/index.js";
+
+/** Legacy neutral votes do not count as reader feedback; detached non-neutral votes do. */
+export const articleHasFeedback = sql<boolean>`(exists (select 1 from ${tagVotes} where ${tagVotes.articleId} = ${articles.id} and ${tagVotes.value} <> 0) or exists (select 1 from ${sourceVotes} where ${sourceVotes.articleId} = ${articles.id} and ${sourceVotes.value} <> 0))`;
 
 export class ReaderStore {
   constructor(private readonly db: Database) {}
   async getArticle(id: string) {
-    const [row] = await this.db.select({ ...getTableColumns(articles), hasSummary: sql<boolean>`${articleSummaries.articleId} is not null` })
+    const [row] = await this.db.select({ ...getTableColumns(articles), hasSummary: sql<boolean>`${articleSummaries.articleId} is not null`, hasFeedback: articleHasFeedback })
       .from(articles).leftJoin(articleSummaries, eq(articleSummaries.articleId, articles.id)).where(eq(articles.id, id));
     return row ?? null;
   }
