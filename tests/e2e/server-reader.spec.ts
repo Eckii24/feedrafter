@@ -91,7 +91,7 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await expect(categorySection.getByRole('button', { name: /^Nicht zugeordnet/ })).toContainText('Geschützt');
     await categorySection.getByRole('button', { name: /^Nicht zugeordnet/ }).click();
     await expect(categorySection.getByRole('group', { name: 'Nicht zugeordnet bearbeiten' })).toContainText('kann nicht archiviert werden');
-    await expect(categorySection.getByRole('button', { name: 'Archivieren' })).toHaveCount(0);
+    await expect(categorySection.getByRole('button', { name: 'Archivieren', exact: true })).toHaveCount(0);
     for (const kind of ['category', 'tag'] as const) {
       const table = kind === 'category' ? 'categories' : 'tags';
       const section = kind === 'category' ? categorySection : tagSection;
@@ -137,9 +137,9 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
       await expect(renamed.getByLabel('Name', { exact: true })).toBeFocused();
       await expect(section.getByRole('button', { name: new RegExp(`^Renamed ${kind}`) })).toBeVisible();
       for (let step = 0; step < tabsToNextButton; step++) await page.keyboard.press('Tab');
-      await expect(renamed.getByRole('button', { name: 'Archivieren' })).toBeFocused();
+      await expect(renamed.getByRole('button', { name: 'Archivieren', exact: true })).toBeFocused();
       await page.keyboard.press('Enter');
-      await expect(renamed.getByRole('button', { name: 'Archivieren' })).toHaveCount(0);
+      await expect(renamed.getByRole('button', { name: 'Archivieren', exact: true })).toHaveCount(0);
       await expect(section.getByRole('button', { name: new RegExp(`^Renamed ${kind}`) })).toContainText('Archiviert');
       await expect(renamed.getByLabel('Name', { exact: true })).toBeFocused();
     }

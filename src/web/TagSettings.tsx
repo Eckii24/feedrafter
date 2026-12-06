@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { HttpError, mutation, request } from './api';
 import type { SectionProps } from './CatalogSettings';
 import { changedParts, clearParts, parseOffset, type CatalogDraft } from './settings-logic';
-import { archivedBadge, catalogError, CreateForm, decimal, field, input, NoteText, primary, SaveBar, secondary, useCatalogWrites } from './settings-ui';
+import { archivedBadge, catalogError, CreateForm, decimal, field, input, NoteText, primary, SaveBar, secondary, SettingHelp, useCatalogWrites } from './settings-ui';
 import type { TagRef } from './TagPicker';
 
 type Tag = TagRef & { positive: number; negative: number; weight: number; manualOffset: number };
@@ -114,10 +114,9 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot }: Secti
   const openDirty = openTag ? changedParts(openTag, drafts[openTag.id] ?? {}).length > 0 : false;
 
   return <section aria-labelledby="tags-heading" className="space-y-3">
-    <div>
-      <h2 ref={heading} id="tags-heading" tabIndex={-1} className="text-lg font-semibold text-slate-900 focus:outline-none">Schlagwörter</h2>
-      <p className="mt-1 text-sm text-slate-600">Das Gewicht ergibt sich aus den abklingenden Stimmen und dem manuellen Ausgleich. Archivierte Schlagwörter werden nicht mehr vergeben und können nicht zusammengeführt werden.</p>
-    </div>
+    <SettingHelp topic="Schlagwort-Gewichte" beside={<h2 ref={heading} id="tags-heading" tabIndex={-1} className="text-lg font-semibold text-slate-900 focus:outline-none">Schlagwörter</h2>}>
+      Das Gewicht ergibt sich aus den abklingenden Stimmen und einem festen manuellen Ausgleich. Bewertungen erhalten diese Gewichte nur, wenn „Schlagwort-Gewichte einbeziehen“ aktiv ist. Archivierte Schlagwörter werden nicht mehr vergeben und können nicht zusammengeführt werden.
+    </SettingHelp>
     <CreateForm label="Neues Schlagwort" button="Schlagwort anlegen" disabled={locked} create={create} />
     <NoteText note={status} />
     {loadError && <p role="alert" className="text-sm text-red-800">{loadError} <button type="button" disabled={!online || locked} onClick={firstPage} className="font-medium underline">Von der ersten Seite neu laden</button></p>}
@@ -197,9 +196,11 @@ function MergeControl({ panelId, tag, targets, disabled, onMerge }: { panelId: s
   const fieldset = useRef<HTMLFieldSetElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const target = targets.find(option => option.id === targetId);
-  return <fieldset ref={fieldset} disabled={disabled} className="min-w-0 space-y-2">
-    <legend className="mb-1 text-sm font-medium text-slate-700">In anderes Schlagwort zusammenführen</legend>
-    <p className="text-sm text-slate-600">Artikel, Stimmen, Quellen-Standards und der manuelle Ausgleich von „{tag.label}“ gehen auf das Ziel über. „{tag.label}“ wird gelöscht.</p>
+  return <fieldset ref={fieldset} disabled={disabled} aria-labelledby={`${panelId}-merge-heading`} className="min-w-0 space-y-2">
+    <SettingHelp topic="Schlagwörter zusammenführen" beside={<span id={`${panelId}-merge-heading`} className="text-sm font-medium text-slate-700">In anderes Schlagwort zusammenführen</span>}>
+      Artikel, Stimmen und Quellen-Standards von „{tag.label}“ gehen auf das Ziel über. Die manuellen Ausgleiche werden addiert.
+    </SettingHelp>
+    <p className="text-sm text-slate-600">„{tag.label}“ wird beim Zusammenführen gelöscht.</p>
     <div className="flex flex-wrap items-end gap-2">
       <label htmlFor={`${panelId}-merge-target`} className="sr-only">Ziel-Schlagwort</label>
       <select id={`${panelId}-merge-target`} value={target ? targetId : ''} onChange={event => setTargetId(event.target.value)} className={`${input} max-w-md flex-1`}>

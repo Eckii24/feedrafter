@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ActionBar } from './ActionBar';
 import { HttpError } from './api';
 import { without } from './settings-logic';
@@ -14,6 +14,23 @@ export const archivedBadge = `${badge} bg-amber-50 text-amber-900 ring-amber-200
 export const protectedBadge = `${badge} bg-brand-50 text-brand-900 ring-brand-100`;
 export const offlineNotice = 'rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200';
 export const decimal = (value: number) => value.toLocaleString('de-DE', { maximumFractionDigits: 2 });
+
+/** Inline disclosure: stays in the field's layout, including inside clipped editors on mobile. */
+export function SettingHelp({ topic, beside, children }: { topic: string; beside: ReactNode; children: ReactNode }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return <div className="min-w-0">
+    <div className="flex items-center gap-1">
+      {beside}
+      <button type="button" aria-label={`Info: ${topic}`} aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}
+        onKeyDown={event => { if (open && event.key === 'Escape') { event.stopPropagation(); setOpen(false); } }}
+        className="grid size-11 shrink-0 place-items-center rounded-lg text-brand-700 hover:bg-brand-100 focus-visible:ring-2 focus-visible:ring-brand-700 sm:size-8">
+        <span aria-hidden="true" className={`grid size-5 place-items-center rounded-full border border-current text-xs font-semibold ${open ? 'bg-brand-700 text-white' : ''}`}>i</span>
+      </button>
+    </div>
+    <p id={id} hidden={!open} className="mt-1 wrap-anywhere rounded-lg bg-brand-50 px-3 py-2 text-sm font-normal text-brand-900 ring-1 ring-brand-100">{children}</p>
+  </div>;
+}
 
 /** Inline result of a write: errors are alerts, confirmations are polite status messages. */
 export function NoteText({ note }: { note: Note | null | undefined }): ReactNode {

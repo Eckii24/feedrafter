@@ -1,12 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ScoreDefinitionInput } from '../shared/scores';
 import { fallbackCategoryId } from '../shared/taxonomy';
 import { request } from './api';
+import { SettingHelp } from './settings-ui';
 
 type Score = ScoreDefinitionInput & { id: string; deletedAt: string | null };
 type Category = { id: string; label: string; archivedAt: string | null };
 const empty: ScoreDefinitionInput = { name: '', description: '', prompt: '', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false };
-const flags = [['active', 'Aktiv'], ['includeTitle', 'Titel einbeziehen'], ['includeContent', 'Inhalt einbeziehen'], ['includeCategory', 'Kategorie einbeziehen'], ['includeTagWeights', 'Schlagwort-Gewichte einbeziehen'], ['includeSourceWeight', 'Quellen-Gewicht einbeziehen']] as const;
+const flags = [
+  ['active', 'Aktiv', 'Nur aktive Bewertungen können neu berechnet und für die Sortierung der Artikel gewählt werden. Deaktivieren löscht keine Ergebnisse.'],
+  ['includeTitle', 'Titel einbeziehen', 'Gibt den Artikeltitel als eigenes Feld an das Modell weiter.'],
+  ['includeContent', 'Inhalt einbeziehen', 'Gibt den gespeicherten Artikeltext an das Modell weiter. Ohne diese Option bewertet es nur anhand des übrigen gewählten Kontexts.'],
+  ['includeCategory', 'Kategorie einbeziehen', 'Gibt den Namen der zugeordneten Kategorie an das Modell weiter. Ein Kategorie-Prompt wird auch ohne diese Option ausgewählt.'],
+  ['includeTagWeights', 'Schlagwort-Gewichte einbeziehen', 'Gibt die Schlagwörter des Artikels mit ihren Gewichten an das Modell weiter. Das Gewicht kombiniert abklingende Stimmen und manuellen Ausgleich.'],
+  ['includeSourceWeight', 'Quellen-Gewicht einbeziehen', 'Gibt das Gewicht der Artikelquelle an das Modell weiter. Das Gewicht kombiniert abklingende Stimmen und manuellen Ausgleich.'],
+] as const;
 const field = 'wrap-anywhere flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-700';
 const input = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900 disabled:bg-slate-100';
 const area = 'min-h-24 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900 disabled:bg-slate-100';
@@ -105,7 +113,12 @@ function CategoryPrompts({ score, categories, online, disabled }: { score: Score
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}{status && <p role="status" className="text-sm text-emerald-800">{status}</p>}
       <div className={field}><label htmlFor={`${score.id}-category`}>Kategorie</label><select id={`${score.id}-category`} value={categoryId} onChange={e => { const id = e.target.value; setCategoryId(id); setDraft(items.find(item => item.categoryId === id)?.prompt ?? ''); }} className={input}>
         <option value="">Kategorie wählen</option>{categories.map(category => <option key={category.id} value={category.id}>{category.label}{items.some(item => item.categoryId === category.id) ? ' (eigener Prompt)' : ''}</option>)}</select></div>
-      <label className={field}>Kategorie-Prompt<textarea required maxLength={10000} value={draft} onChange={e => setDraft(e.target.value)} className={area} /></label>
+      <div className={field}>
+        <SettingHelp topic="Kategorie-Prompt" beside={<label htmlFor={`${score.id}-category-prompt`}>Kategorie-Prompt</label>}>
+          Schreibe die vollständige Anweisung für diese Kategorie. Sie wird nicht an den Standard angehängt. Wenn du sie entfernst, gilt für neue Bewertungen dieser Artikel wieder der Standard-Prompt.
+        </SettingHelp>
+        <textarea id={`${score.id}-category-prompt`} required maxLength={10000} value={draft} onChange={e => setDraft(e.target.value)} className={area} />
+      </div>
       <div className="flex flex-wrap gap-2">
         <button ref={action} type="submit" disabled={!categoryId} className={primary}>Kategorie-Prompt speichern</button>
         <button type="button" disabled={!categoryId || !selected} onClick={() => void change(true)} className={secondary}>Kategorie-Prompt entfernen</button>
@@ -115,13 +128,22 @@ function CategoryPrompts({ score, categories, online, disabled }: { score: Score
 }
 
 function ScoreForm({ initial, title, submitLabel, disabled, save, remove, register }: { initial: ScoreDefinitionInput; title: string; submitLabel: string; disabled: boolean; save: (value: ScoreDefinitionInput) => Promise<boolean>; remove?: () => Promise<boolean>; register: (action: string, node: HTMLButtonElement | null) => void }) {
+  const promptId = useId();
   const [draft, setDraft] = useState<ScoreDefinitionInput>(() => ({ name: initial.name, description: initial.description, prompt: initial.prompt, active: initial.active, includeTitle: initial.includeTitle, includeContent: initial.includeContent, includeCategory: initial.includeCategory, includeTagWeights: initial.includeTagWeights, includeSourceWeight: initial.includeSourceWeight }));
   return <form onSubmit={e => { e.preventDefault(); void save(draft).then(ok => { if (ok && !remove) setDraft(empty); }); }} className={remove ? undefined : 'rounded-xl border border-slate-200 bg-white p-4'}>
     <fieldset disabled={disabled} className="min-w-0 space-y-3"><legend className="text-sm font-semibold text-slate-900">{title}</legend>
       <label className={field}>Name<input required maxLength={200} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} className={input} /></label>
       <label className={field}>Beschreibung<textarea required maxLength={2000} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} className={area} /></label>
-      <label className={field}>Standard-Prompt<textarea required maxLength={10000} value={draft.prompt} onChange={e => setDraft({ ...draft, prompt: e.target.value })} className={area} /></label>
-      <div className="grid gap-2 sm:grid-cols-2">{flags.map(([key, label]) => <label key={key} className="flex min-h-11 items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-5" checked={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.checked })} />{label}</label>)}</div>
+      <div className={field}>
+        <SettingHelp topic="Standard-Prompt" beside={<label htmlFor={promptId}>Standard-Prompt</label>}>
+          Beschreibt, woran das Modell diese Bewertung festmacht. Er gilt, sofern kein Kategorie-Prompt vorliegt. Beim Speichern werden vorhandene Bewertungen nicht neu berechnet.
+        </SettingHelp>
+        <textarea id={promptId} required maxLength={10000} value={draft.prompt} onChange={e => setDraft({ ...draft, prompt: e.target.value })} className={area} />
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">{flags.map(([key, label, help]) => <SettingHelp key={key} topic={label}
+        beside={<label className="flex min-h-11 min-w-0 items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-5 shrink-0" checked={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.checked })} />{label}</label>}>
+        {help}
+      </SettingHelp>)}</div>
       <div className="flex flex-wrap gap-2">
         <button ref={node => register(remove ? 'save' : 'create', node)} type="submit" className={primary}>{submitLabel}</button>
         {remove && <button ref={node => register('delete', node)} type="button" onClick={() => void remove()} className={secondary}>Bewertung löschen</button>}

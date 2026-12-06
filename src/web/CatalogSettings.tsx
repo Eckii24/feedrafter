@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { fallbackCategoryId } from '../shared/taxonomy';
 import { mutation, request } from './api';
 import { changedParts, clearParts, type CatalogDraft } from './settings-logic';
-import { archivedBadge, CreateForm, field, input, NoteText, offlineNotice, primary, protectedBadge, SaveBar, secondary, useCatalogWrites } from './settings-ui';
+import { archivedBadge, CreateForm, field, input, NoteText, offlineNotice, primary, protectedBadge, SaveBar, secondary, SettingHelp, useCatalogWrites } from './settings-ui';
 import { TagSettings } from './TagSettings';
 
 type Category = { id: string; label: string; archivedAt: string | null };
@@ -65,10 +65,9 @@ function CategorySection({ online, openId, onOpen, barSlot }: SectionProps) {
   const openDirty = openItem ? changedParts(openItem, drafts[openItem.id] ?? {}).length > 0 : false;
 
   return <section aria-labelledby="categories-heading" className="space-y-3">
-    <div>
-      <h2 id="categories-heading" className="text-lg font-semibold text-slate-900">Kategorien</h2>
-      <p className="mt-1 text-sm text-slate-600">Jeder Artikel hat genau eine Kategorie. Archivierte Kategorien werden nicht mehr vergeben; die Standardkategorie für nicht zugeordnete Artikel ist geschützt.</p>
-    </div>
+    <SettingHelp topic="Kategorien und Archivieren" beside={<h2 id="categories-heading" className="text-lg font-semibold text-slate-900">Kategorien</h2>}>
+      Jeder Artikel hat genau eine Kategorie. Archivieren verhindert neue Zuordnungen; bisherige bleiben erhalten. „Nicht zugeordnet“ dient als Auffangkategorie und kann nicht archiviert werden.
+    </SettingHelp>
     <CreateForm label="Neue Kategorie" button="Kategorie anlegen" disabled={locked} create={create} />
     <NoteText note={status} />
     {loadError && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-red-800">{loadError}</p>

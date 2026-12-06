@@ -41,9 +41,9 @@ test('saves the reader defaults; scores come from active definitions; defaults a
   await openGeneral(page);
   const region = page.getByRole('region', { name: 'Standardansicht der Artikelliste' });
   await expect(region).toContainText('Diese Vorgaben gelten, wenn der Reader geöffnet oder neu geladen wird.');
-  const filter = region.getByLabel('Standard-Filter');
-  const sort = region.getByLabel('Standard-Sortierung');
-  const direction = region.getByLabel('Richtung');
+  const filter = region.getByLabel('Standard-Filter', { exact: true });
+  const sort = region.getByLabel('Standard-Sortierung', { exact: true });
+  const direction = region.getByLabel('Richtung', { exact: true });
   await expect(filter.getByRole('option')).toHaveText(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten']);
   await expect(sort.getByRole('option')).toHaveText(['Datum', 'Titel', 'Bewertung: Facts', 'Bewertung: Signal']);
   await expect(direction.getByRole('option')).toHaveText(['Absteigend', 'Aufsteigend']);

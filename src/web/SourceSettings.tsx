@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { fallbackCategoryId } from '../shared/taxonomy';
 import { HttpError, mutation, request } from './api';
 import { changedSections, choiceOf, clearSaved, overrideOf, parseOffset, without, type Choice, type Draft, type Section } from './settings-logic';
-import { decimal, SaveBar, useFocusRestore } from './settings-ui';
+import { decimal, SaveBar, SettingHelp, useFocusRestore } from './settings-ui';
 import { createTag, TagChips, TagPicker, type TagRef } from './TagPicker';
 
 type SourceRow = { id: string; title: string | null; articleCount: number; unreadCount: number; defaultCategory: TagRef | null; defaultTags: TagRef[]; manualOffset: number };
@@ -166,7 +166,7 @@ export function SourceSettings({ online }: { online: boolean }) {
     <section aria-labelledby="sources-heading" className="space-y-4">
       <div>
         <h2 id="sources-heading" className="text-lg font-semibold text-slate-900">Quellen</h2>
-        <p className="mt-1 text-sm text-slate-600">Standard-Kategorie und Standard-Schlagwörter gelten für künftig klassifizierte Artikel der Quelle; „KI entscheidet“ lässt die Kategorie vom Klassifikator wählen. Bestehende Artikel werden nicht geändert. Das effektive Gewicht ergibt sich aus den Stimmen und dem manuellen Ausgleich.</p>
+        <p className="mt-1 text-sm text-slate-600">Öffne eine Quelle, um ihre Vorgaben, ihr Gewicht und die Abruffreigabe zu bearbeiten.</p>
       </div>
       {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Änderungen an Quellen sind nicht möglich.</p>}
       {loading && <p role="status" className="text-sm text-slate-600">Quellen werden geladen…</p>}
@@ -208,21 +208,32 @@ export function SourceSettings({ online }: { online: boolean }) {
             {isOpen && <div id={panelId} className="border-t border-slate-200 bg-slate-50 px-4 py-4">
               <form id={`source-form-${row.id}`} className="space-y-4" onSubmit={event => void save(row, name, event)}>
                 <div className="grid gap-4 sm:grid-cols-3">
-                  <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-category`} className="text-sm font-medium text-slate-700">Kategorie</label>
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <SettingHelp topic="Standard-Kategorie" beside={<label htmlFor={`${panelId}-category`} className="text-sm font-medium text-slate-700">Kategorie</label>}>
+                      Gibt bei der künftigen Klassifizierung die Kategorie vor. „KI entscheidet“ lässt sie automatisch wählen. Das Speichern ändert keine bestehenden Artikel.
+                    </SettingHelp>
                     <select id={`${panelId}-category`} value={category} disabled={blocked} onChange={event => setDraft(row.id, { categoryId: event.target.value })} className={inputClass}>
                       <option value="">KI entscheidet</option>
                       {options.map(item => <option key={item.id} value={item.id} disabled={!!item.archivedAt}>{item.label}{item.archivedAt ? ' (archiviert)' : ''}</option>)}
                     </select></div>
-                  <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-offset`} className="text-sm font-medium text-slate-700">Manueller Ausgleich</label>
-                    <input id={`${panelId}-offset`} type="number" step="any" inputMode="decimal" aria-describedby={`${panelId}-offset-hint`} value={offset} disabled={blocked} onChange={event => setDraft(row.id, { offset: event.target.value })} className={inputClass} />
-                    <span id={`${panelId}-offset-hint`} className="text-xs text-slate-600">Wird zu den abklingenden Stimmen addiert.</span></div>
-                  <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-permission`} className="text-sm font-medium text-slate-700">Fallback-Freigabe</label>
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <SettingHelp topic="Manueller Ausgleich der Quelle" beside={<label htmlFor={`${panelId}-offset`} className="text-sm font-medium text-slate-700">Manueller Ausgleich</label>}>
+                      Fester Zuschlag oder Abzug auf das Quellengewicht aus den Stimmen. Der Ausgleich nimmt nicht mit der Zeit ab. Bei 0 zählen nur die Stimmen.
+                    </SettingHelp>
+                    <input id={`${panelId}-offset`} type="number" step="any" inputMode="decimal" value={offset} disabled={blocked} onChange={event => setDraft(row.id, { offset: event.target.value })} className={inputClass} />
+                  </div>
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <SettingHelp topic="Fallback-Freigabe" beside={<label htmlFor={`${panelId}-permission`} className="text-sm font-medium text-slate-700">Fallback-Freigabe</label>}>
+                      Gilt für den erweiterten Abruf am Original-Host. „Standardregel“ nutzt die Host-Regel; „Erlauben“ und „Verbieten“ haben dort Vorrang. Andere Hosts brauchen eine eigene Regel.
+                    </SettingHelp>
                     <select id={`${panelId}-permission`} value={choice} disabled={blocked} onChange={event => setDraft(row.id, { permission: event.target.value as Choice })} className={inputClass}>
                       <option value="inherit">Standardregel</option><option value="allow">Erlauben</option><option value="deny">Verbieten</option>
                     </select></div>
                 </div>
-                <fieldset className="min-w-0 space-y-2">
-                  <legend className="mb-2 text-sm font-medium text-slate-700">Standard-Schlagwörter</legend>
+                <fieldset aria-labelledby={`${panelId}-tags-heading`} className="min-w-0 space-y-2">
+                  <SettingHelp topic="Standard-Schlagwörter" beside={<span id={`${panelId}-tags-heading`} className="text-sm font-medium text-slate-700">Standard-Schlagwörter</span>}>
+                    Diese Schlagwörter werden bei künftigen Klassifizierungen dieser Quelle vorgegeben. Das Speichern ändert keine bestehenden Artikel.
+                  </SettingHelp>
                   <TagChips tags={tags} disabled={blocked} empty="Keine Standard-Schlagwörter." onRemove={tag => setDraft(row.id, { tags: tags.filter(item => item.id !== tag.id) })} />
                   <TagPicker label="Schlagwort hinzufügen" options={data.tags} attached={new Set(tags.map(tag => tag.id))} disabled={blocked}
                     onPick={async tag => { setDraft(row.id, { tags: [...tags, tag] }); return true; }}
@@ -238,8 +249,10 @@ export function SourceSettings({ online }: { online: boolean }) {
         })}</ul>
 
         <section aria-labelledby="host-rules-heading" className="space-y-3 border-t border-slate-200 pt-6">
-          <h3 id="host-rules-heading" className="text-base font-semibold text-slate-900">Exakte Host-Regeln</h3>
-          <p className="text-sm text-slate-600">Für den Original-Host haben Quellen-Freigaben Vorrang. Verlinkte und weitergeleitete Hosts brauchen eine eigene Regel. Ohne Regel gilt „verboten“. Regeln gelten nur für den exakten Host, nicht für Subdomains. Diese Einstellungen aktivieren den erweiterten Abruf noch nicht.</p>
+          <SettingHelp topic="Exakte Host-Regeln" beside={<h3 id="host-rules-heading" className="text-base font-semibold text-slate-900">Exakte Host-Regeln</h3>}>
+            Gib einen Hostnamen wie beispiel.de ein, keine URL. Eine Regel für beispiel.de gilt nicht für www.beispiel.de. Andere Hosts in Links oder Weiterleitungen brauchen eigene Regeln. Ohne Regel gilt „verboten“; für den Original-Host hat eine Quellen-Freigabe Vorrang.
+          </SettingHelp>
+          <p className="text-sm text-slate-600">Diese Regeln aktivieren den erweiterten Abruf nicht von sich aus.</p>
           {data.permissions.hostRules.length === 0 ? <p className="text-sm text-slate-500">Keine Host-Regeln.</p> :
             <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white text-sm">{data.permissions.hostRules.map(rule => <li key={rule.host} className="flex flex-wrap justify-between gap-2 px-4 py-2 break-all">
               <span>{rule.host}</span><span className="text-slate-600">{rule.allowed ? 'erlaubt' : 'verboten'}</span></li>)}</ul>}

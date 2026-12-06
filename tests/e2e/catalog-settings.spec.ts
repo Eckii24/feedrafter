@@ -182,7 +182,7 @@ test('merging asks for confirmation, offers only other active tags and removes t
   await tags.getByRole('button', { name: /^Alpha/ }).click();
   const editor = tags.getByRole('group', { name: 'Alpha bearbeiten' });
   const target = editor.getByLabel('Ziel-Schlagwort');
-  const merge = editor.getByRole('button', { name: 'Zusammenführen' });
+  const merge = editor.getByRole('button', { name: 'Zusammenführen', exact: true });
   await expect(editor.getByText('In anderes Schlagwort zusammenführen')).toBeVisible();
   await expect(target.getByRole('option')).toHaveText(['Ziel-Schlagwort wählen…', 'Beta']);
   await expect(merge).toBeDisabled();
@@ -220,7 +220,7 @@ for (const fails of [false, true]) {
       const editor = tags.getByRole('group', { name: 'Alpha bearbeiten' });
       await editor.getByLabel('Ziel-Schlagwort').selectOption({ label: 'Beta' });
       page.once('dialog', dialog => void dialog.accept());
-      await editor.getByRole('button', { name: 'Zusammenführen' }).focus();
+      await editor.getByRole('button', { name: 'Zusammenführen', exact: true }).focus();
       await page.keyboard.press('Enter');
       await requestStarted;
       await page.keyboard.press('Tab');

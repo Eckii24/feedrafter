@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { mutation, request } from './api';
 import { readerBody, sortKeyOf, type ReaderDefaults, type ReaderRead } from './settings-logic';
-import { field, input, NoteText, offlineNotice, primary, secondary, useFocusRestore, type Note } from './settings-ui';
+import { field, input, NoteText, offlineNotice, primary, secondary, SettingHelp, useFocusRestore, type Note } from './settings-ui';
 
 type Score = { id: string; name: string; active: boolean; deletedAt: string | null };
 type Loaded = { reader: ReaderDefaults; halfLifeDays: number; scores: Score[] };
@@ -82,19 +82,31 @@ export function GeneralSettings({ online, onHalfLifeSaved }: { online: boolean; 
         setNotes(current => ({ ...current, reader: { tone: 'ok', text: 'Standardansicht gespeichert. Sie gilt ab dem nächsten Öffnen oder Neuladen des Readers.' } }));
       })}>
         <div className="grid gap-4 sm:grid-cols-3">
-          <label className={field}>Standard-Filter
-            <select value={read} disabled={locked} onChange={event => setForm(current => ({ ...current, read: event.target.value as ReaderRead }))} className={input}>
+          <div className={field}>
+            <SettingHelp topic="Standard-Filter" beside={<label htmlFor="reader-default-read">Standard-Filter</label>}>
+              Legt fest, welche Artikel beim Öffnen angezeigt werden. „Favoriten“ zeigt alle markierten Artikel, unabhängig davon, ob sie gelesen wurden.
+            </SettingHelp>
+            <select id="reader-default-read" value={read} disabled={locked} onChange={event => setForm(current => ({ ...current, read: event.target.value as ReaderRead }))} className={input}>
               {reads.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select></label>
-          <label className={field}>Standard-Sortierung
-            <select value={sortKey} disabled={locked} onChange={event => setForm(current => ({ ...current, sortKey: event.target.value }))} className={input}>
+            </select>
+          </div>
+          <div className={field}>
+            <SettingHelp topic="Standard-Sortierung" beside={<label htmlFor="reader-default-sort">Standard-Sortierung</label>}>
+              Sortiert die gesamte Trefferliste nach Datum, Titel oder einer aktiven Bewertung. Artikel ohne die gewählte Bewertung stehen am Ende.
+            </SettingHelp>
+            <select id="reader-default-sort" value={sortKey} disabled={locked} onChange={event => setForm(current => ({ ...current, sortKey: event.target.value }))} className={input}>
               <option value="date">Datum</option><option value="title">Titel</option>
               {scores.map(score => <option key={score.id} value={`score:${score.id}`}>Bewertung: {score.name}</option>)}
-            </select></label>
-          <label className={field}>Richtung
-            <select value={direction} disabled={locked} onChange={event => setForm(current => ({ ...current, direction: event.target.value as ReaderDefaults['direction'] }))} className={input}>
+            </select>
+          </div>
+          <div className={field}>
+            <SettingHelp topic="Richtung" beside={<label htmlFor="reader-default-direction">Richtung</label>}>
+              Absteigend: neueste Artikel, Z–A oder höchste Werte zuerst. Aufsteigend kehrt die Reihenfolge um.
+            </SettingHelp>
+            <select id="reader-default-direction" value={direction} disabled={locked} onChange={event => setForm(current => ({ ...current, direction: event.target.value as ReaderDefaults['direction'] }))} className={input}>
               <option value="desc">Absteigend</option><option value="asc">Aufsteigend</option>
-            </select></label>
+            </select>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <button ref={readerSave} type="submit" disabled={locked} className={primary}>Standardansicht speichern</button>
@@ -115,8 +127,12 @@ export function GeneralSettings({ online, onHalfLifeSaved }: { online: boolean; 
         setData(current => current && { ...current, halfLifeDays: result.halfLifeDays }); setHalfLifeDraft(undefined); onHalfLifeSaved();
         setNotes(current => ({ ...current, halfLife: { tone: 'ok', text: 'Halbwertszeit gespeichert.' } }));
       })}>
-        <label className={`${field} w-full sm:w-72`}>Halbwertszeit der Stimmen (Tage)
-          <input type="number" min="0" step="any" required value={halfLife} disabled={locked} onChange={event => setHalfLifeDraft(event.target.value)} className={input} /></label>
+        <div className={`${field} w-full sm:w-72`}>
+          <SettingHelp topic="Halbwertszeit der Stimmen" beside={<label htmlFor="preference-half-life">Halbwertszeit der Stimmen (Tage)</label>}>
+            Bei 90 Tagen zählt eine Stimme nach 90 Tagen halb und nach 180 Tagen zu einem Viertel. Ein kleinerer Wert gibt neueren Stimmen mehr Einfluss gegenüber älteren. Der manuelle Ausgleich nimmt nicht ab.
+          </SettingHelp>
+          <input id="preference-half-life" type="number" min="0" step="any" required value={halfLife} disabled={locked} onChange={event => setHalfLifeDraft(event.target.value)} className={input} />
+        </div>
         <button ref={halfLifeSave} type="submit" disabled={locked} className={primary}>Halbwertszeit speichern</button>
         <div className="basis-full"><NoteText note={notes.halfLife} /></div>
       </form>

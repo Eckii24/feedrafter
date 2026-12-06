@@ -33,7 +33,9 @@ test('settings tabs fit 320px, keep 44px targets and support keyboard navigation
   for (const name of tabNames) {
     await page.getByRole('tab', { name, exact: true }).click();
     await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('tabpanel', { name, exact: true })).toBeVisible();
+    const panel = page.getByRole('tabpanel', { name, exact: true });
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('button', { name: /^Info: / }).first()).toBeVisible();
     expect(await page.evaluate(() => ({ width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }))).toEqual({ width: 320, scroll: 320 });
   }
   // Roving focus: arrows, Home and End move selection and focus between tabs.
@@ -49,6 +51,41 @@ test('settings tabs fit 320px, keep 44px targets and support keyboard navigation
   await expect(page.getByRole('tab', { name: 'Zusammenfassung', exact: true })).toBeFocused();
   await page.keyboard.press('Home');
   await expect(page.getByRole('tab', { name: 'Allgemein', exact: true })).toHaveAttribute('aria-selected', 'true');
+});
+
+test.describe('setting help', () => {
+  test.use({ hasTouch: true });
+
+  test('opens on touch and keyboard at 320px without submitting the form', async ({ page }) => {
+    const writes: string[] = [];
+    page.on('request', request => { if (request.method() !== 'GET' && request.url().includes('/api/v1/')) writes.push(request.method()); });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+    const filter = page.getByRole('button', { name: 'Info: Standard-Filter', exact: true });
+    const text = page.getByText('Legt fest, welche Artikel beim Öffnen angezeigt werden.', { exact: false });
+    await expect(filter).toHaveAttribute('aria-expanded', 'false');
+    await expect(text).toBeHidden();
+    expect((await filter.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(44);
+    await filter.tap();
+    await expect(text).toBeVisible();
+    await expect(filter).toHaveAttribute('aria-expanded', 'true');
+    await filter.tap();
+    await expect(text).toBeHidden();
+    await filter.press('Enter');
+    await expect(text).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(text).toBeHidden();
+    await expect(filter).toBeFocused();
+    await expect(page.getByRole('combobox', { name: 'Standard-Filter', exact: true })).toHaveValue('unread');
+
+    await page.getByRole('tab', { name: 'Quellen', exact: true }).click();
+    await page.getByRole('button', { name: /Readable News/ }).click();
+    const fallback = page.getByRole('button', { name: 'Info: Fallback-Freigabe', exact: true });
+    await fallback.tap();
+    await expect(page.getByText('Gilt für den erweiterten Abruf am Original-Host.', { exact: false })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    expect(writes).toEqual([]);
+  });
 });
 
 test('long tag lists, source rows and the bottom bar stay inside 320px', async ({ page }) => {
