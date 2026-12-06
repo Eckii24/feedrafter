@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { HttpError, mutation, request } from './api';
+import { AUTOMATIC_TAG_CATALOG_LIMIT, NEW_TAGS_PER_ARTICLE, TAG_CLEANUP_TARGET } from '../shared/tag-policy';
 import type { SectionProps } from './CatalogSettings';
 import { changedParts, clearParts, parseOffset, type CatalogDraft } from './settings-logic';
 import { archivedBadge, catalogError, CreateForm, decimal, field, input, NoteText, primary, SaveBar, secondary, SettingHelp, useCatalogWrites } from './settings-ui';
 import type { TagRef } from './TagPicker';
 
+type MergeTag = Pick<TagRef, 'id' | 'label'>;
+type MergeGroup = { target: MergeTag; sources: MergeTag[] };
 type Tag = TagRef & { positive: number; negative: number; weight: number; manualOffset: number };
 type TagPage = { items: Tag[]; nextCursor: string | null; asOf: string; halfLifeDays: number };
 
@@ -27,10 +30,20 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot }: Secti
   const [loadError, setLoadError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [options, setOptions] = useState<TagRef[]>([]);
+  const [suggestions, setSuggestions] = useState<MergeGroup[] | null>(null);
   const [drafts, setDrafts] = useState<Record<string, CatalogDraft>>({});
   const heading = useRef<HTMLHeadingElement>(null);
   const optionsSequence = useRef(0);
+  const suggestionsSequence = useRef(0);
   const lastRevision = useRef(revision);
+
+  const loadSuggestions = useCallback(async () => {
+    const current = ++suggestionsSequence.current;
+    try {
+      const result = await request<{ items: MergeGroup[] }>('/api/v1/tags/merge-suggestions');
+      if (current === suggestionsSequence.current) setSuggestions(result.items);
+    } catch { if (current === suggestionsSequence.current) setSuggestions(null); }
+  }, []);
 
   const loadOptions = useCallback(async () => {
     const current = ++optionsSequence.current;
@@ -41,7 +54,7 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot }: Secti
   }, []);
   useEffect(() => {
     if (online) void loadOptions();
-    return () => { optionsSequence.current++; };
+    return () => { optionsSequence.current++; suggestionsSequence.current++; };
   }, [online, loadOptions]);
   useEffect(() => {
     if (!online) return;
@@ -62,7 +75,7 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot }: Secti
   }, [revision]);
 
   /** Reloads the current page and the merge targets after a write. */
-  const reload = useCallback(async () => { setRefresh(r => r + 1); await loadOptions(); }, [loadOptions]);
+  const reload = useCallback(async () => { setRefresh(r => r + 1); await Promise.all([loadOptions(), loadSuggestions()]); }, [loadOptions, loadSuggestions]);
   const { locked, status, notes, write } = useCatalogWrites(online, reload);
   const busyOrLoading = locked || loading;
 
@@ -100,13 +113,15 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot }: Secti
     }, { id: tag.id, describe: message, focus: focusName(tag.id) });
   }
   const archive = (tag: Tag) => write(async () => { await request(path(tag.id), mutation('PATCH', { archived: true })); return `Schlagwort „${tag.label}“ archiviert.`; }, { id: `${tag.id}:actions`, focus: focusName(tag.id) });
-  const merge = (tag: Tag, target: TagRef, container: HTMLElement | null, button: HTMLElement | null) => {
-    if (locked || !window.confirm(`„${tag.label}“ in „${target.label}“ zusammenführen? „${tag.label}“ wird gelöscht.`)) return;
+  const merge = (sourceTags: MergeTag[], target: MergeTag, container: HTMLElement | null, button: HTMLElement | null, noteId?: string) => {
+    const names = sourceTags.map(tag => `„${tag.label}“`).join(', ');
+    const deletion = sourceTags.length === 1 ? `${names} wird gelöscht.` : 'Die Quell-Schlagwörter werden gelöscht.';
+    if (locked || !window.confirm(`${names} in „${target.label}“ zusammenführen? ${deletion}`)) return;
     void write(async () => {
-      await request('/api/v1/tags/merge', mutation('POST', { targetId: target.id, sourceIds: [tag.id] }));
-      onOpen(null); setDrafts(current => clearParts(current, tag.id, ['label', 'offset']));
-      return `Schlagwort „${tag.label}“ in „${target.label}“ zusammengeführt.`;
-    }, { id: `${tag.id}:actions`, describe: e => `Zusammenführen fehlgeschlagen: ${message(e)}`, container, focus: ok => ok ? heading.current : button });
+      await request('/api/v1/tags/merge', mutation('POST', { targetId: target.id, sourceIds: sourceTags.map(tag => tag.id) }));
+      onOpen(null); setDrafts(current => sourceTags.reduce((drafts, tag) => clearParts(drafts, tag.id, ['label', 'offset']), current));
+      return `${sourceTags.length === 1 ? 'Schlagwort' : 'Schlagwörter'} ${names} in „${target.label}“ zusammengeführt.`;
+    }, { id: noteId, describe: e => `Zusammenführen fehlgeschlagen: ${message(e)}`, container, focus: ok => ok ? heading.current : button });
   };
 
   const firstPage = () => { setCursors([]); setRefresh(r => r + 1); };
@@ -117,6 +132,23 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot }: Secti
     <SettingHelp topic="Schlagwort-Gewichte" beside={<h2 ref={heading} id="tags-heading" tabIndex={-1} className="text-lg font-semibold text-slate-900 focus:outline-none">Schlagwörter</h2>}>
       Das Gewicht ergibt sich aus den abklingenden Stimmen und einem festen manuellen Ausgleich. Bewertungen erhalten diese Gewichte nur, wenn „Schlagwort-Gewichte einbeziehen“ aktiv ist. Archivierte Schlagwörter werden nicht mehr vergeben und können nicht zusammengeführt werden.
     </SettingHelp>
+    <details className="rounded-xl border border-slate-200 bg-white px-3" onToggle={event => {
+      if (event.currentTarget.open && online) void loadSuggestions();
+    }}>
+      <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-brand-800">Bereinigungsvorschläge</summary>
+      <div className="space-y-3 pb-3 text-sm text-slate-700">
+        <p>Ab {AUTOMATIC_TAG_CATALOG_LIMIT} aktiven Schlagwörtern schlägt der Worker ähnlich benannte Tags vor, mit Ziel {TAG_CLEANUP_TARGET}. Erst nach deiner Bestätigung werden Zuordnungen und Stimmen übertragen und die Quell-Tags gelöscht.</p>
+        <p>Automatisch höchstens {NEW_TAGS_PER_ARTICLE} neue Tags pro Artikel und keine weiteren ab {AUTOMATIC_TAG_CATALOG_LIMIT}. Manuelles Anlegen bleibt möglich.</p>
+        {suggestions?.length ? <ul className="divide-y divide-slate-200">
+          {suggestions.map(({ target, sources }) => <li key={target.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <p className="min-w-0 wrap-anywhere"><strong>{target.label}</strong> behalten; {sources.map(tag => `„${tag.label}“`).join(', ')} zusammenführen.</p>
+            <button type="button" className={secondary} disabled={locked} onClick={event => merge(sources, target, event.currentTarget.closest('details'), event.currentTarget)}>
+              In {target.label} zusammenführen
+            </button>
+          </li>)}
+        </ul> : <p>{!online ? 'Vorschläge nur online verfügbar.' : suggestions ? 'Keine passenden Vorschläge vorhanden.' : 'Vorschläge werden geladen oder sind gerade nicht verfügbar.'}</p>}
+      </div>
+    </details>
     <CreateForm label="Neues Schlagwort" button="Schlagwort anlegen" disabled={locked} create={create} />
     <NoteText note={status} />
     {loadError && <p role="alert" className="text-sm text-red-800">{loadError} <button type="button" disabled={!online || locked} onClick={firstPage} className="font-medium underline">Von der ersten Seite neu laden</button></p>}
@@ -172,7 +204,7 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot }: Secti
                   <button type="button" disabled={locked} onClick={() => void archive(tag)} className={secondary}>Archivieren</button>
                   <span>Archivierte Schlagwörter werden nicht mehr vergeben.</span>
                 </div>
-                <MergeControl key={tag.id} panelId={panelId} tag={tag} targets={targets} disabled={locked} onMerge={(target, container, button) => merge(tag, target, container, button)} />
+                <MergeControl key={tag.id} panelId={panelId} tag={tag} targets={targets} disabled={locked} onMerge={(target, container, button) => merge([tag], target, container, button, `${tag.id}:actions`)} />
               </>}
               <NoteText note={notes[`${tag.id}:actions`]} />
             </div>

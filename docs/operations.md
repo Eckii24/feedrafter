@@ -98,6 +98,14 @@ Back up the database before applying it; it runs only through `migrate`. Readine
 - Changes the default summary prompt. `app_settings.summary_prompt` is updated only where it still equals the previous default; an edited prompt is kept. The column default becomes the new prompt.
 - Rollback, after stopping `app` and `worker`: `drop table source_icons; alter table sources drop column icon_key; alter table articles drop column is_favorite; alter table app_settings drop column default_read_filter, drop column default_sort, drop column default_score_id, drop column default_direction;` (discards favorites and reader defaults; restoring the old prompt needs the prior backup or a manual update).
 
+## Migration 0017 (tag cleanup suggestions)
+
+Back up the database before applying it via `migrate`; readiness reports 503 until migration 0017 is applied. The migration only adds `tag_merge_suggestions`. It does not merge, delete or backfill catalog tags or votes.
+
+The worker checks the catalog at startup and once a minute, recomputing suggestions when the catalog revision changes at or above 100 active tags. Candidates are based on spelling and word overlap, not on model inference. They target 80 where the candidates suffice and remain available below 100 until used, invalidated, or the target is reached. Only the existing explicitly confirmed merge action moves article associations, votes and source defaults and removes source tags.
+
+Automatic tagging receives a bounded shortlist of active tags, prioritizing mentions in the article. Its publisher adds at most 3 new tags per tagging run and stops new automatic tags at 100 active tags. Existing tags can still be assigned. Manual tag creation is unchanged; existing data is not forcibly reduced to the cap.
+
 ## Recovery after a stop or crash
 
 Nothing queued is deleted. When a worker starts, before any claim loop, it recovers work that a stopped process left mid-flight:

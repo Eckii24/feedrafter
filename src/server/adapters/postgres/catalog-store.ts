@@ -1,4 +1,4 @@
-import { AUTOMATIC_TAG_CATALOG_LIMIT, automaticTagSlots } from '../../domain/tag-policy.js';
+import { AUTOMATIC_TAG_CATALOG_LIMIT, automaticTagSlots } from '../../../shared/tag-policy.js';
 import { isProcessableContentQuality } from "../../domain/content-quality.js";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { validateModelRoleSettings, type ModelRoleSettings } from "../../../shared/settings.js";

@@ -1,4 +1,4 @@
-import { automaticTagSlots } from '../../domain/tag-policy.js';
+import { automaticTagSlots } from '../../../shared/tag-policy.js';
 import { isProcessableContentQuality } from '../../domain/content-quality.js';
 import type pg from 'pg';
 import { copyRequestModel, validateRequestModel, type RequestModel } from '../../application/score-context-request.js';

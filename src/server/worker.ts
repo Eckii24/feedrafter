@@ -6,6 +6,7 @@ import { createDatabase } from './adapters/postgres/client.js';
 import { ImportStore } from './adapters/postgres/import-store.js';
 import { startImportWorkers } from './adapters/postgres/import-runner.js';
 import { recoverKarakeep, startKarakeepWorker } from './adapters/postgres/karakeep-jobs.js';
+import { startTagCleanup } from './adapters/postgres/tag-cleanup.js';
 import { startWorkerHeartbeat, type ProcessingState } from './adapters/postgres/worker-heartbeat.js';
 import type { AppConfig } from './config.js';
 import { startLocalProcessing, type LocalOverrides } from './local-processing.js';
@@ -37,6 +38,7 @@ export async function startWorker(config: AppConfig, overrides?: LocalOverrides)
   let local: { close(): Promise<void> } | undefined;
   let heartbeat: { close(): void } | undefined;
   let karakeepRecovery: NodeJS.Timeout | undefined;
+  let tagCleanup: ReturnType<typeof startTagCleanup> | undefined;
   let markLost!: () => void;
   const lost = new Promise<void>(resolve => { markLost = resolve; });
   const unlock = async () => {
@@ -75,11 +77,13 @@ export async function startWorker(config: AppConfig, overrides?: LocalOverrides)
         return fresh;
       }, [context.id], Boolean(local));
     }
+    tagCleanup = startTagCleanup(database.pool);
     return {
       lost,
       async close() {
         try {
           if (karakeepRecovery) clearInterval(karakeepRecovery);
+          await tagCleanup?.close();
           await local?.close();
         } finally {
           try { await boss?.stop({ timeout: 30000 }); }
@@ -93,6 +97,7 @@ export async function startWorker(config: AppConfig, overrides?: LocalOverrides)
   } catch (error) {
     if (karakeepRecovery) clearInterval(karakeepRecovery);
     heartbeat?.close();
+    await tagCleanup?.close();
     await local?.close().catch(() => {});
     if (boss) await boss.stop().catch(() => {});
     await unlock();

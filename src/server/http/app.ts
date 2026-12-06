@@ -14,6 +14,7 @@ import { CatalogStore, CatalogCollision } from '../adapters/postgres/catalog-sto
 import { fallbackCategoryId, normalizeTagLabel } from '../../shared/taxonomy.js';
 import type { ScoreDefinitionInput } from '../../shared/scores.js';
 import { PreferenceStore, type FeedbackTarget } from '../adapters/postgres/preference-store.js';
+import { tagCleanupGroups } from '../adapters/postgres/tag-cleanup.js';
 import { TagMergeStore } from '../adapters/postgres/tag-merge-store.js';
 import { PreferenceAdminStore, type PreferenceQuery } from '../adapters/postgres/preference-admin-store.js';
 import { ReaderSettingsStore, type ReaderSettings } from '../adapters/postgres/reader-settings-store.js';
@@ -69,7 +70,7 @@ const summarySchema = { oneOf: [
 const mailContentSchema = { type: 'object', required: ['status', 'text', 'quality', 'limitation', 'failureCode', 'sourceUrl', 'capturedAt'], properties: { status: { enum: ['missing', 'limited', 'available'] }, text: nullableString, quality: nullableString, limitation: nullableString, failureCode: nullableString, sourceUrl: nullableString, capturedAt: nullableString } } as const;
 const missingContentSchema = { type: 'object', required: ['status', 'text'], properties: { status: { const: 'missing' }, text: { type: 'null' } } } as const;
 // Bump with every new migration (drizzle/meta/_journal.json "when").
-const LATEST_MIGRATION_VERSION = '1796547889655';
+const LATEST_MIGRATION_VERSION = '1796559783418';
 const mailItemSchema = { type: 'object', required: ['id', 'url', 'title', 'sourceId', 'sourceTitle', 'author', 'publishedAt', 'importedAt', 'kind', 'selectedAt', 'content', 'transcript', 'summary'], properties: { id: uuid, url: nullableString, title: nullableString, sourceId: nullableString, sourceTitle: nullableString, author: nullableString, publishedAt: nullableString, importedAt: { type: 'string' }, kind: { enum: ['article', 'video'] }, selectedAt: { type: 'string' }, content: mailContentSchema, transcript: missingContentSchema, summary: { oneOf: [missingContentSchema, { type: 'object', required: ['status', 'text'], properties: { status: { enum: ['available', 'limited'] }, text: { type: 'string' } } }] } } } as const;
 const runSchema = { type: 'object', required: ['id', 'contextId', 'status', 'phase', 'fetchedCount', 'confirmedCount', 'pendingCount', 'startedAt', 'endedAt', 'errorCode'], properties: {
   id: uuid, contextId: uuid, status: { type: 'string' }, phase: { type: 'string' }, fetchedCount: { type: 'integer' }, confirmedCount: { type: 'integer' }, pendingCount: { type: 'integer' }, startedAt: { type: 'string' }, endedAt: nullableString, errorCode: nullableString,
@@ -378,6 +379,10 @@ export async function buildHttpApp(deps: HttpDependencies) {
     if (task.action !== 'karakeep') return { id: task.id, articleId: task.articleId, action: task.action, scoreTargetId: task.action === 'scores' ? task.scoreTargetId : null, generation: task.generation, state: task.state, errorCode: task.errorCode, createdAt: task.createdAt.toISOString(), updatedAt: task.updatedAt.toISOString(), endedAt: task.endedAt?.toISOString() ?? null };
     return { id: task.id, articleId: task.articleId, action: task.action, state: task.state, outcome: typeof task.result?.outcome === 'string' ? task.result.outcome : null, bookmarkId: typeof task.result?.bookmarkId === 'string' ? task.result.bookmarkId : null, nextStep: task.state === 'needs_input' ? 'Check Karakeep manually before taking further action; this request will not be retried automatically.' : task.state === 'paused_auth' ? 'Repair Karakeep credentials and restart the worker to resume.' : null };
   });
+  const tagIdentity = { type: 'object', required: ['id', 'label'], properties: { id: uuid, label: { type: 'string' } } } as const;
+  app.get('/api/v1/tags/merge-suggestions', { schema: { response: { 200: { type: 'object', required: ['items'], properties: {
+    items: { type: 'array', items: { type: 'object', required: ['target', 'sources'], properties: { target: tagIdentity, sources: { type: 'array', items: tagIdentity } } } },
+  } }, ...commonResponses } } }, async () => ({ items: await tagCleanupGroups(deps.pool) }));
   app.post<{ Body: { targetId: string; sourceIds: string[] } }>('/api/v1/tags/merge', { schema: { body: { type: 'object', additionalProperties: false, required: ['targetId', 'sourceIds'], properties: { targetId: uuid, sourceIds: { type: 'array', minItems: 1, maxItems: 100, items: uuid } } }, response: { 200: { type: 'object', required: ['ok'], properties: { ok: { const: true } } }, 409: errorSchema, 500: errorSchema, ...commonResponses } } }, async (request, reply) => {
     const result = await new TagMergeStore(deps.pool).merge(request.body.targetId, request.body.sourceIds);
     if (result === 'not_found') return reply.code(404).send(notFound(request.id));

@@ -90,6 +90,31 @@ const openCatalog = async (page: Page) => {
   return { categories: page.getByRole('region', { name: 'Kategorien', exact: true }), tags: page.getByRole('region', { name: 'Schlagwörter', exact: true }), bar: page.getByRole('region', { name: barName }) };
 };
 
+test('worker proposals are reviewable and only merged after explicit confirmation', async ({ page }) => {
+  const preferred = tag(11, 'Coding Agents');
+  const variants = [tag(12, 'Coding-Agenten'), tag(13, 'Coding Agent')];
+  const state = await mockCatalog(page, { tags: [preferred, ...variants] });
+  await page.route('**/api/v1/tags/merge-suggestions', route => {
+    const sources = state.tags.filter(item => item.id !== preferred.id);
+    return route.fulfill({ json: { items: sources.length ? [{ target: preferred, sources }] : [] } });
+  });
+  const { tags } = await openCatalog(page);
+  await tags.getByText('Bereinigungsvorschläge', { exact: true }).click();
+  const confirm = tags.getByRole('button', { name: 'In Coding Agents zusammenführen', exact: true });
+  await expect(confirm).toBeEnabled();
+  expect(state.writes).toEqual([]);
+  let warning = '';
+  page.once('dialog', async dialog => { warning = dialog.message(); await dialog.dismiss(); });
+  await confirm.click();
+  expect(warning).toContain('„Coding-Agenten“, „Coding Agent“');
+  expect(warning).toContain('werden gelöscht');
+  expect(state.writes).toEqual([]);
+  page.once('dialog', dialog => void dialog.accept());
+  await confirm.click();
+  await expect(tags.getByText('Keine passenden Vorschläge vorhanden.')).toBeVisible();
+  expect(state.writes).toEqual([{ method: 'POST', path: '/api/v1/tags/merge', body: { targetId: preferred.id, sourceIds: variants.map(item => item.id) } }]);
+});
+
 test('the tag list is compact: label, archived badge, weight and votes; the editor opens on click', async ({ page }) => {
   await mockCatalog(page);
   const { tags, bar } = await openCatalog(page);

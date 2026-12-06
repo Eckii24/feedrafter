@@ -19,6 +19,17 @@ export const tags = pgTable("tags", {
   manualOffset: doublePrecision("manual_offset").notNull().default(0),
 }, (t) => [unique("tags_key_unique").on(t.key), check("tag_key_nonempty", sql`length(${t.key}) > 0`), check("tag_offset_finite", sql`${t.manualOffset} > '-Infinity'::float8 and ${t.manualOffset} < 'Infinity'::float8`)]);
 
+/** Candidate aliases only. Worker suggestions never modify assignments or votes. */
+export const tagMergeSuggestions = pgTable("tag_merge_suggestions", {
+  sourceTagId: uuid("source_tag_id").primaryKey().references(() => tags.id, { onDelete: "cascade" }),
+  targetTagId: uuid("target_tag_id").notNull().references(() => tags.id, { onDelete: "cascade" }),
+  sourceKey: text("source_key").notNull(),
+  targetKey: text("target_key").notNull(),
+}, (t) => [
+  check("tag_merge_suggestion_distinct", sql`${t.sourceTagId} <> ${t.targetTagId}`),
+  index("tag_merge_suggestions_target_idx").on(t.targetTagId),
+]);
+
 export const catalogEpoch = pgTable("catalog_epoch", {
   id: integer().primaryKey().default(1),
   revision: integer().notNull().default(0),
