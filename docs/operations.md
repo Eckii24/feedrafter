@@ -116,7 +116,7 @@ With a threshold, the worker queues a summary after publishing a result at or ab
 
 Back up the database before applying it via `migrate`; readiness reports 503 until migration 0019 is applied. The migration is additive: it creates `category_votes` (per-article votes -1/0/1 on a category, same shape as `source_votes`, cascade on article delete), adds `categories.manual_offset` (double precision, default 0, finite check) and `score_definitions.include_category_weight` (boolean, default false). It backfills nothing: every category starts with offset 0 and no votes, and no score definition changes until "Kategorie-Gewicht einbeziehen" is enabled for it. Categories are never deleted, only archived, so their votes are kept.
 
-Category weight uses the same formula and half-life as tag and source weights. The fallback category ("Unkategorisiert") cannot be voted on, is not listed under `/api/v1/preferences/categories`, and contributes no weight to a score prompt. Rollback, after stopping `app` and `worker`: `drop table category_votes; alter table categories drop constraint category_offset_finite, drop column manual_offset; alter table score_definitions drop column include_category_weight;`.
+Category weight uses the same formula and half-life as tag and source weights. The fallback category (“Nicht zugeordnet”) cannot be voted on, is not listed under `/api/v1/preferences/categories`, and contributes no weight to a score prompt. Rollback, after stopping `app` and `worker`: `drop table category_votes; alter table categories drop constraint category_offset_finite, drop column manual_offset; alter table score_definitions drop column include_category_weight;`.
 
 ## Recovery after a stop or crash
 
