@@ -25,7 +25,8 @@ function onStop(close: () => Promise<void>, lost?: Promise<void>) {
     void close().then(() => clearTimeout(timer)).catch(() => { process.exitCode = 1; });
   };
   process.once('SIGINT', stop); process.once('SIGTERM', stop);
-  void lost?.then(() => { process.exitCode = 1; stop(); });
+  // Loss during a normal shutdown (the unlock query can fail then) is not a failure.
+  void lost?.then(() => { if (!stopping) process.exitCode = 1; stop(); });
 }
 
 async function main() {
