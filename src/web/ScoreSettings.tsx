@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ScoreDefinitionInput } from '../shared/scores';
 import { fallbackCategoryId } from '../shared/taxonomy';
 import { request } from './api';
-import { SettingHelp } from './settings-ui';
+import { archivedBadge, SettingHelp } from './settings-ui';
 
 type Score = ScoreDefinitionInput & { id: string; deletedAt: string | null };
 type Category = { id: string; label: string; archivedAt: string | null };
@@ -73,58 +73,98 @@ export function ScoreSettings({ online }: { online: boolean }) {
     {items.map(item => item.deletedAt ? <p key={item.id} className="text-sm text-slate-500">{item.name} (gelöscht)</p> : <section key={item.id} aria-label={`Bewertung: ${item.name}`} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
       <ScoreForm key={JSON.stringify(item)} initial={item} title={item.name} submitLabel="Bewertung speichern" disabled={!online || busy} save={body => save(item.id, body)} remove={() => save(item.id)}
         register={(action, node) => { const key = `${action}:${item.id}`; if (node) controls.current.set(key, node); else controls.current.delete(key); }} />
-      <CategoryPrompts score={item} categories={categories.filter(category => !category.archivedAt && category.id !== fallbackCategoryId)} online={online} disabled={busy} />
+      <CategoryPrompts score={item} categories={categories} online={online} disabled={busy} />
     </section>)}
   </section>;
 }
 
+type CategoryPrompt = { categoryId: string; prompt: string };
+/** `editing`: the category is fixed because the prompt exists already. */
+type PromptForm = { categoryId: string; draft: string; editing: boolean };
+const preview = (text: string) => { const flat = text.replace(/\s+/g, ' ').trim(); return flat.length > 120 ? `${flat.slice(0, 120)}…` : flat; };
+
+/** Compact list of the category prompts of one score; the form appears only while adding or editing one. */
 function CategoryPrompts({ score, categories, online, disabled }: { score: Score; categories: Category[]; online: boolean; disabled: boolean }) {
-  const [items, setItems] = useState<{ categoryId: string; prompt: string }[]>([]);
-  const [categoryId, setCategoryId] = useState('');
-  const [draft, setDraft] = useState('');
+  const [items, setItems] = useState<CategoryPrompt[]>([]);
+  const [form, setForm] = useState<PromptForm | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
-  const [restoreFocus, setRestoreFocus] = useState(false);
+  const [restoreFocus, setRestoreFocus] = useState<string | null>(null);
   const sequence = useRef(0);
-  const action = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (restoreFocus && !busy) { if (document.activeElement === document.body) action.current?.focus(); setRestoreFocus(false); } }, [busy, restoreFocus]);
+  const controls = useRef(new Map<string, HTMLButtonElement>());
+  const register = (key: string) => (node: HTMLButtonElement | null) => { if (node) controls.current.set(key, node); else controls.current.delete(key); };
+  const headingId = `${score.id}-category-prompts`;
+  // Focus goes back to the control that started the action, unless the user moved it meanwhile.
+  useEffect(() => {
+    if (restoreFocus === null || busy) return;
+    if (document.activeElement === document.body) [restoreFocus, 'add'].map(key => controls.current.get(key)).find(node => node && !node.disabled)?.focus();
+    setRestoreFocus(null);
+  }, [busy, restoreFocus]);
   const load = useCallback(async () => {
     const current = ++sequence.current;
-    const result = await request<{ items: { categoryId: string; prompt: string }[] }>(`/api/v1/scores/${encodeURIComponent(score.id)}/category-prompts`);
+    const result = await request<{ items: CategoryPrompt[] }>(`/api/v1/scores/${encodeURIComponent(score.id)}/category-prompts`);
     if (current === sequence.current) { setItems(result.items); setLoaded(true); }
   }, [score.id]);
   useEffect(() => { setLoaded(false); if (online) void load().catch(e => setError(e instanceof Error ? e.message : 'Kategorie-Prompts konnten nicht geladen werden.')); return () => { sequence.current++; }; }, [online, load]);
-  async function change(remove: boolean) {
+  async function change(categoryId: string, prompt: string | null) {
     if (!online || !navigator.onLine || busy || disabled || !categoryId) return;
     setBusy(true); setError(''); setStatus('');
+    let focus = prompt === null ? `remove:${categoryId}` : 'save';
     try {
-      await request(`/api/v1/scores/${encodeURIComponent(score.id)}/category-prompts/${encodeURIComponent(categoryId)}`, { method: remove ? 'DELETE' : 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(remove ? {} : { prompt: draft }) });
-      await load(); if (remove) setDraft(''); setStatus(remove ? 'Kategorie-Prompt entfernt.' : 'Kategorie-Prompt gespeichert.');
+      await request(`/api/v1/scores/${encodeURIComponent(score.id)}/category-prompts/${encodeURIComponent(categoryId)}`, { method: prompt === null ? 'DELETE' : 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(prompt === null ? {} : { prompt }) });
+      await load();
+      setStatus(prompt === null ? 'Kategorie-Prompt entfernt.' : 'Kategorie-Prompt gespeichert.');
+      if (prompt === null) focus = 'add';
+      else { focus = form?.editing || choices.length < 2 ? `edit:${categoryId}` : 'add'; setForm(null); }
     } catch (e) { setError(e instanceof Error ? e.message : 'Kategorie-Prompt konnte nicht geändert werden.'); }
-    finally { setRestoreFocus(true); setBusy(false); }
+    finally { setRestoreFocus(focus); setBusy(false); }
   }
-  const selected = items.find(item => item.categoryId === categoryId);
-  return <form onSubmit={e => { e.preventDefault(); void change(false); }} className="rounded-lg border-l-4 border-brand-200 bg-slate-50 p-3 sm:ml-4 sm:p-4">
-    <fieldset disabled={!online || disabled || busy || !loaded} className="min-w-0 space-y-3">
-      <legend className="text-sm font-semibold text-brand-900">Kategorie-Prompts für {score.name}</legend>
-      <p className="text-sm text-slate-600">Ein eigener Prompt ersetzt den Standard-Prompt dieser Bewertung nur für Artikel in der gewählten Kategorie.</p>
-      {error && <p role="alert" className="text-sm text-red-800">{error}</p>}{status && <p role="status" className="text-sm text-emerald-800">{status}</p>}
-      <div className={field}><label htmlFor={`${score.id}-category`}>Kategorie</label><select id={`${score.id}-category`} value={categoryId} onChange={e => { const id = e.target.value; setCategoryId(id); setDraft(items.find(item => item.categoryId === id)?.prompt ?? ''); }} className={input}>
-        <option value="">Kategorie wählen</option>{categories.map(category => <option key={category.id} value={category.id}>{category.label}{items.some(item => item.categoryId === category.id) ? ' (eigener Prompt)' : ''}</option>)}</select></div>
-      <div className={field}>
-        <SettingHelp topic="Kategorie-Prompt" beside={<label htmlFor={`${score.id}-category-prompt`}>Kategorie-Prompt</label>}>
-          Schreibe die vollständige Anweisung für diese Kategorie. Sie wird nicht an den Standard angehängt. Wenn du sie entfernst, gilt für neue Bewertungen dieser Artikel wieder der Standard-Prompt.
-        </SettingHelp>
-        <textarea id={`${score.id}-category-prompt`} required maxLength={10000} value={draft} onChange={e => setDraft(e.target.value)} className={area} />
+  const label = (id: string) => categories.find(category => category.id === id)?.label ?? 'Unbekannte Kategorie';
+  const archived = (id: string) => { const category = categories.find(item => item.id === id); return !category || !!category.archivedAt || id === fallbackCategoryId; };
+  const rows = [...items].sort((a, b) => label(a.categoryId).localeCompare(label(b.categoryId), 'de'));
+  const choices = categories.filter(category => !category.archivedAt && category.id !== fallbackCategoryId && !items.some(item => item.categoryId === category.id));
+  const locked = !online || disabled || busy || !loaded;
+  const open = (next: PromptForm) => { setError(''); setStatus(''); setForm(next); };
+  return <div role="group" aria-labelledby={headingId} className="space-y-3 rounded-lg border-l-4 border-brand-200 bg-slate-50 p-3 sm:ml-4 sm:p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h4 id={headingId} className="text-sm font-semibold text-brand-900">Kategorie-Prompts für {score.name}</h4>
+      {!form && <button ref={register('add')} type="button" disabled={locked || !choices.length} onClick={() => open({ categoryId: '', draft: '', editing: false })} className={secondary}>+ Kategorie-Prompt</button>}
+    </div>
+    <p className="text-sm text-slate-600">Ein eigener Prompt ersetzt den Standard-Prompt dieser Bewertung nur für Artikel in der gewählten Kategorie.</p>
+    {error && <p role="alert" className="text-sm text-red-800">{error}</p>}{status && <p role="status" className="text-sm text-emerald-800">{status}</p>}
+    {loaded && !rows.length && !form && <p className="text-sm text-slate-500">Noch keine Kategorie-Prompts.</p>}
+    {rows.length > 0 && <ul className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-white">{rows.map(item => <li key={item.categoryId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+      <div className="min-w-0 flex-1 basis-56">
+        <p className="wrap-anywhere text-sm font-semibold text-slate-900">{label(item.categoryId)}{archived(item.categoryId) && <span className={`ml-2 ${archivedBadge}`}>Archiviert</span>}</p>
+        <p className="wrap-anywhere text-sm text-slate-600">{preview(item.prompt)}</p>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <button ref={action} type="submit" disabled={!categoryId} className={primary}>Kategorie-Prompt speichern</button>
-        <button type="button" disabled={!categoryId || !selected} onClick={() => void change(true)} className={secondary}>Kategorie-Prompt entfernen</button>
-      </div>
-    </fieldset>
-  </form>;
+      {!archived(item.categoryId) && <div className="flex gap-2">
+        <button ref={register(`edit:${item.categoryId}`)} type="button" disabled={locked || !!form} aria-label={`Bearbeiten: ${label(item.categoryId)}`} onClick={() => open({ categoryId: item.categoryId, draft: item.prompt, editing: true })} className={secondary}>Bearbeiten</button>
+        <button ref={register(`remove:${item.categoryId}`)} type="button" disabled={locked || !!form} aria-label={`Entfernen: ${label(item.categoryId)}`} onClick={() => void change(item.categoryId, null)} className={secondary}>Entfernen</button>
+      </div>}
+    </li>)}</ul>}
+    {form && <form onSubmit={e => { e.preventDefault(); void change(form.categoryId, form.draft); }} className="rounded-lg border border-slate-200 bg-white p-3">
+      <fieldset disabled={!online || disabled || busy} className="min-w-0 space-y-3">
+        <legend className="text-sm font-semibold text-slate-900">{form.editing ? `Kategorie-Prompt für ${score.name} bearbeiten` : `Neuer Kategorie-Prompt für ${score.name}`}</legend>
+        <div className={field}><label htmlFor={`${score.id}-category`}>Kategorie</label>
+          <select id={`${score.id}-category`} required autoFocus={!form.editing} disabled={form.editing} value={form.categoryId} onChange={e => setForm({ ...form, categoryId: e.target.value })} className={input}>
+            {form.editing ? <option value={form.categoryId}>{label(form.categoryId)}</option> : <><option value="">Kategorie wählen</option>{choices.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}</>}
+          </select></div>
+        <div className={field}>
+          <SettingHelp topic="Kategorie-Prompt" beside={<label htmlFor={`${score.id}-category-prompt`}>Kategorie-Prompt</label>}>
+            Schreibe die vollständige Anweisung für diese Kategorie. Sie wird nicht an den Standard angehängt. Wenn du sie entfernst, gilt für neue Bewertungen dieser Artikel wieder der Standard-Prompt.
+          </SettingHelp>
+          <textarea id={`${score.id}-category-prompt`} required autoFocus={form.editing} maxLength={10000} value={form.draft} onChange={e => setForm({ ...form, draft: e.target.value })} className={area} />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button ref={register('save')} type="submit" className={primary}>Speichern</button>
+          <button type="button" onClick={() => { setForm(null); setRestoreFocus(form.editing ? `edit:${form.categoryId}` : 'add'); }} className={secondary}>Abbrechen</button>
+        </div>
+      </fieldset>
+    </form>}
+  </div>;
 }
 
 function ScoreForm({ initial, title, submitLabel, disabled, save, remove, register }: { initial: ScoreDefinitionInput; title: string; submitLabel: string; disabled: boolean; save: (value: ScoreDefinitionInput) => Promise<boolean>; remove?: () => Promise<boolean>; register: (action: string, node: HTMLButtonElement | null) => void }) {

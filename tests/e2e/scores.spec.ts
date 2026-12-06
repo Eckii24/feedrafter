@@ -48,40 +48,103 @@ test('edits context flags and soft-deletes a score definition', async ({ page })
   expect(writes).toEqual(['PATCH', 'DELETE']);
 });
 
-test('sets and removes an active category override without offering fallback', async ({ page }) => {
+test('lists category prompts compactly; the form appears on demand and offers only free, active categories', async ({ page, context }) => {
   const id = '10000000-0000-4000-8000-000000000001';
-  const category = '20000000-0000-4000-8000-000000000001';
-  let prompt = '';
+  const science = '20000000-0000-4000-8000-000000000001';
+  const tech = '20000000-0000-4000-8000-000000000003';
+  const old = '20000000-0000-4000-8000-000000000002';
+  const prompts = new Map<string, string>([[science, `Science ${'long '.repeat(40)}end`], [old, 'Old prompt']]);
+  const writes: { method: string; category: string; body: unknown }[] = [];
+  let failNext = false;
   await mockSettingsApi(page, async (route, path, method) => {
     if (path === '/api/v1/scores') { await route.fulfill({ json: { items: [{ id, name: 'Signal', description: 'Description', prompt: 'Global', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, deletedAt: null }] } }); return true; }
-    if (path === '/api/v1/categories') { await route.fulfill({ json: { items: [{ id: category, label: 'Science', archivedAt: null }, { id: '00000000-0000-4000-8000-000000000001', label: 'Fallback', archivedAt: null }, { id: '20000000-0000-4000-8000-000000000002', label: 'Old', archivedAt: '2026-01-01' }] } }); return true; }
-    if (path === `/api/v1/scores/${id}/category-prompts`) { await route.fulfill({ json: { items: prompt ? [{ scoreId: id, categoryId: category, prompt }] : [] } }); return true; }
-    if (path === `/api/v1/scores/${id}/category-prompts/${category}`) {
-      if (method === 'PUT') { prompt = route.request().postDataJSON().prompt; await route.fulfill({ json: { scoreId: id, categoryId: category, prompt } }); return true; }
-      if (method === 'DELETE') { prompt = ''; await route.fulfill({ json: { removed: true } }); return true; }
+    if (path === '/api/v1/categories') { await route.fulfill({ json: { items: [{ id: science, label: 'Science', archivedAt: null }, { id: tech, label: 'Technik', archivedAt: null }, { id: '00000000-0000-4000-8000-000000000001', label: 'Fallback', archivedAt: null }, { id: old, label: 'Old', archivedAt: '2026-01-01' }] } }); return true; }
+    if (path === `/api/v1/scores/${id}/category-prompts`) { await route.fulfill({ json: { items: [...prompts].map(([categoryId, prompt]) => ({ scoreId: id, categoryId, prompt })) } }); return true; }
+    const match = new RegExp(`^/api/v1/scores/${id}/category-prompts/([^/]+)$`).exec(path);
+    if (match && (method === 'PUT' || method === 'DELETE')) {
+      const category = match[1]!;
+      writes.push({ method, category, body: route.request().postDataJSON() });
+      if (failNext) { failNext = false; await route.fulfill({ status: 500, json: { error: { message: 'Speichern kaputt' } } }); return true; }
+      if (method === 'PUT') { prompts.set(category, route.request().postDataJSON().prompt); await route.fulfill({ json: { scoreId: id, categoryId: category, prompt: prompts.get(category) } }); return true; }
+      prompts.delete(category); await route.fulfill({ json: { removed: true } }); return true;
     }
     return false;
   });
   await openScores(page);
   const scoreCard = page.getByRole('region', { name: 'Bewertung: Signal', exact: true });
   await expect(scoreCard.getByRole('textbox', { name: 'Standard-Prompt', exact: true })).toHaveValue('Global');
-  const editor = scoreCard.getByRole('group', { name: 'Kategorie-Prompts für Signal', exact: true });
-  await expect(editor).toContainText('ersetzt den Standard-Prompt dieser Bewertung');
-  await expect(editor.getByRole('option', { name: 'Old' })).toHaveCount(0);
-  await expect(editor.getByRole('option', { name: 'Fallback' })).toHaveCount(0);
-  await editor.getByLabel('Kategorie', { exact: true }).selectOption(category);
-  await editor.getByRole('textbox', { name: 'Kategorie-Prompt', exact: true }).fill('Science prompt');
-  await editor.getByRole('button', { name: 'Kategorie-Prompt speichern' }).click();
-  await expect(editor.getByRole('status')).toHaveText('Kategorie-Prompt gespeichert.');
-  expect(prompt).toBe('Science prompt');
-  await expect(editor.getByRole('button', { name: 'Kategorie-Prompt speichern' })).toBeFocused();
-  await page.reload();
-  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
-  await page.getByRole('tab', { name: 'Bewertungen' }).click();
-  await editor.getByLabel('Kategorie', { exact: true }).selectOption(category);
-  await expect(editor.getByRole('textbox', { name: 'Kategorie-Prompt', exact: true })).toHaveValue('Science prompt');
-  await editor.getByRole('button', { name: 'Kategorie-Prompt entfernen' }).click();
-  await expect(editor.getByRole('status')).toHaveText('Kategorie-Prompt entfernt.');
-  await expect(editor.getByRole('textbox', { name: 'Kategorie-Prompt', exact: true })).toHaveValue('');
-  expect(prompt).toBe('');
+  const list = scoreCard.getByRole('group', { name: 'Kategorie-Prompts für Signal', exact: true });
+  await expect(list).toContainText('ersetzt den Standard-Prompt dieser Bewertung');
+  // Compact rows: label and a shortened preview; nothing to type until asked for.
+  const row = (name: string) => list.getByRole('listitem').filter({ hasText: name });
+  await expect(row('Science')).toContainText(/ScienceScience (long ){10,}lo…/);
+  await expect(row('Science')).not.toContainText('end');
+  await expect(list.getByRole('textbox')).toHaveCount(0);
+  await expect(list.getByRole('combobox')).toHaveCount(0);
+  const add = list.getByRole('button', { name: '+ Kategorie-Prompt', exact: true });
+  await expect(add).toBeVisible();
+  // A stored prompt of an archived category stays visible but cannot be changed.
+  await expect(row('Old')).toContainText('Archiviert');
+  await expect(row('Old').getByRole('button')).toHaveCount(0);
+  // Adding: only active, non-fallback categories without a prompt.
+  await add.click();
+  const form = scoreCard.getByRole('group', { name: 'Neuer Kategorie-Prompt für Signal', exact: true });
+  const select = form.getByLabel('Kategorie', { exact: true });
+  await expect(select).toBeFocused();
+  await expect(select.getByRole('option')).toHaveText(['Kategorie wählen', 'Technik']);
+  await expect(add).toHaveCount(0);
+  await form.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(add).toBeFocused();
+  expect(writes).toEqual([]);
+  await add.click();
+  await select.selectOption(tech);
+  await form.getByRole('textbox', { name: 'Kategorie-Prompt', exact: true }).fill('Tech prompt');
+  failNext = true;
+  await form.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(list.getByRole('alert')).toHaveText('Speichern kaputt');
+  await expect(form.getByRole('textbox', { name: 'Kategorie-Prompt', exact: true })).toHaveValue('Tech prompt');
+  await expect(form.getByRole('button', { name: 'Speichern', exact: true })).toBeFocused();
+  await form.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(list.getByRole('status')).toHaveText('Kategorie-Prompt gespeichert.');
+  await expect(form).toHaveCount(0);
+  await expect(row('Technik')).toContainText('Tech prompt');
+  await expect(list.getByRole('alert')).toHaveCount(0);
+  expect(writes.at(-1)).toEqual({ method: 'PUT', category: tech, body: { prompt: 'Tech prompt' } });
+  // Every category with an active prompt is taken: the add button stays but is disabled, focus lands on the new row.
+  await expect(add).toBeDisabled();
+  await expect(list.getByRole('button', { name: 'Bearbeiten: Technik', exact: true })).toBeFocused();
+  // Editing: same form, category fixed, prompt prefilled.
+  await list.getByRole('button', { name: 'Bearbeiten: Science', exact: true }).click();
+  const edit = scoreCard.getByRole('group', { name: 'Kategorie-Prompt für Signal bearbeiten', exact: true });
+  await expect(edit.getByLabel('Kategorie', { exact: true })).toBeDisabled();
+  await expect(edit.getByLabel('Kategorie', { exact: true })).toHaveValue(science);
+  const text = edit.getByRole('textbox', { name: 'Kategorie-Prompt', exact: true });
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue(prompts.get(science)!);
+  await expect(list.getByRole('button', { name: 'Entfernen: Science', exact: true })).toBeDisabled();
+  await edit.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(list.getByRole('button', { name: 'Bearbeiten: Science', exact: true })).toBeFocused();
+  await list.getByRole('button', { name: 'Bearbeiten: Science', exact: true }).click();
+  await text.fill('Science neu');
+  await edit.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(list.getByRole('status')).toHaveText('Kategorie-Prompt gespeichert.');
+  await expect(row('Science')).toContainText('Science neu');
+  await expect(list.getByRole('button', { name: 'Bearbeiten: Science', exact: true })).toBeFocused();
+  expect(writes.at(-1)).toEqual({ method: 'PUT', category: science, body: { prompt: 'Science neu' } });
+  // Removing returns the category to the add form.
+  await list.getByRole('button', { name: 'Entfernen: Science', exact: true }).click();
+  await expect(list.getByRole('status')).toHaveText('Kategorie-Prompt entfernt.');
+  await expect(row('Science')).toHaveCount(0);
+  await expect(add).toBeFocused();
+  expect(writes.at(-1)).toEqual({ method: 'DELETE', category: science, body: {} });
+  await add.click();
+  await expect(select.getByRole('option')).toHaveText(['Kategorie wählen', 'Science']);
+  await form.getByRole('button', { name: 'Abbrechen' }).click();
+  // Offline nothing can be changed.
+  await context.setOffline(true);
+  await expect(add).toBeDisabled();
+  await expect(list.getByRole('button', { name: 'Bearbeiten: Technik', exact: true })).toBeDisabled();
+  await expect(list.getByRole('button', { name: 'Entfernen: Technik', exact: true })).toBeDisabled();
+  await context.setOffline(false);
 });
