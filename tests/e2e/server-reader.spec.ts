@@ -15,6 +15,9 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
   let container = '';
   let database: ReturnType<typeof createDatabase> | undefined;
   let app: Awaited<ReturnType<typeof buildHttpApp>> | undefined;
+  // Writes are held on the server (not through page.route) so the test controls when the UI sees the response.
+  let hold: Promise<void> | null = null;
+  const statuses: number[] = [];
   try {
     container = docker('run', '--detach', '--rm', '--pull=never', '--name', `feedrafter-ui-${randomUUID()}`, '-e', 'POSTGRES_PASSWORD=disposable-test-only', '-e', 'POSTGRES_DB=feedrafter_test', '-p', '127.0.0.1::5432', 'postgres:18');
     const match = /^127\.0\.0\.1:(\d+)$/.exec(docker('port', container, '5432/tcp'));
@@ -46,6 +49,8 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     const port = address.port;
     await new Promise<void>((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
     app = await buildHttpApp({ db: database.db, pool: database.pool, origin: `http://127.0.0.1:${port}`, trustedProxies: [] });
+    app.addHook('onRequest', async request => { if (hold && request.method !== 'GET') await hold; });
+    app.addHook('onResponse', async (request, reply) => { if (request.method !== 'GET') statuses.push(reply.statusCode); });
     await app.listen({ host: '127.0.0.1', port });
     await page.setViewportSize({ width: 320, height: 850 });
     let bulkReads = 0; let individualReads = 0;
@@ -77,14 +82,16 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await page.getByRole('combobox', { name: 'Richtung' }).selectOption('asc');
     await expect(rows.first()).toContainText('Real server article');
     await sortBy.selectOption('date');
-    await page.getByRole('button', { name: 'Katalog' }).click();
-    await expect(page.getByRole('heading', { name: 'Katalog' })).toBeFocused();
-    await expect(page.getByText('Fallback category (protected)')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Archive Nicht zugeordnet' })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Einstellungen', exact: true })).toBeFocused();
+    await page.getByRole('tab', { name: 'Kategorien & Tags' }).click();
+    await expect(page.getByText('Geschützt: Standardkategorie für nicht zugeordnete Artikel')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Archivieren: Nicht zugeordnet' })).toHaveCount(0);
     for (const kind of ['category', 'tag'] as const) {
       const table = kind === 'category' ? 'categories' : 'tags';
-      const input = page.getByLabel(`New ${kind}`);
-      const create = page.getByRole('button', { name: `Create ${kind}` });
+      const input = page.getByLabel(kind === 'category' ? 'Neue Kategorie' : 'Neues Schlagwort');
+      const create = page.getByRole('button', { name: kind === 'category' ? 'Kategorie anlegen' : 'Schlagwort anlegen' });
       for (const expectedStatus of [201, 409]) {
         const before = (await database.pool.query(`select * from ${table} order by id`)).rows;
         await input.fill(`Browser ${kind}`);
@@ -92,46 +99,40 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
         await page.keyboard.press('Tab');
         await expect(create).toBeFocused();
         let release!: () => void;
-        const gate = new Promise<void>(resolve => { release = resolve; });
-        await page.route(`**/api/v1/${table}`, async route => {
-          if (route.request().method() !== 'POST') return route.continue();
-          const response = await route.fetch();
-          await gate;
-          await route.fulfill({ response });
-        });
-        const response = page.waitForResponse(response => new URL(response.url()).pathname === `/api/v1/${table}` && response.request().method() === 'POST');
+        hold = new Promise<void>(resolve => { release = resolve; });
+        const sent = statuses.length;
         await page.keyboard.press('Enter');
-        try { await expect(create).toBeDisabled(); } finally { release(); }
-        expect((await response).status()).toBe(expectedStatus);
+        try { await expect(create).toBeDisabled(); } finally { release(); hold = null; }
+        await expect.poll(() => statuses.length).toBe(sent + 1);
+        expect(statuses.at(-1)).toBe(expectedStatus);
         if (expectedStatus === 201) {
-          await expect(page.getByRole('status')).toHaveText('Catalog saved.');
+          await expect(page.getByRole('status')).toHaveText('Katalog gespeichert.');
           await expect(input).toHaveValue('');
-          await expect(page.getByLabel(`Rename Browser ${kind}`)).toBeVisible();
+          await expect(page.getByLabel(`Umbenennen: Browser ${kind}`)).toBeVisible();
         } else {
-          await expect(page.getByRole('alert')).toHaveText('Label already exists');
-          await expect(page.getByText('Catalog saved.')).toHaveCount(0);
+          await expect(page.getByRole('alert')).toHaveText('Dieser Name existiert bereits.');
+          await expect(page.getByText('Katalog gespeichert.')).toHaveCount(0);
           await expect(input).toHaveValue(`Browser ${kind}`);
           expect((await database.pool.query(`select * from ${table} order by id`)).rows).toEqual(before);
         }
         await expect(input).toBeFocused();
-        await page.unroute(`**/api/v1/${table}`);
       }
-      await page.getByLabel(`Rename Browser ${kind}`).fill(`Renamed ${kind}`);
-      await page.getByLabel(`Rename Browser ${kind}`).focus();
+      await page.getByLabel(`Umbenennen: Browser ${kind}`).fill(`Renamed ${kind}`);
+      await page.getByLabel(`Umbenennen: Browser ${kind}`).focus();
       await page.keyboard.press('Tab');
-      await expect(page.getByRole('button', { name: `Save Browser ${kind}` })).toBeFocused();
+      await expect(page.getByRole('button', { name: `Speichern: Browser ${kind}` })).toBeFocused();
       await page.keyboard.press('Enter');
-      await expect(page.getByLabel(`Rename Renamed ${kind}`)).toBeFocused();
+      await expect(page.getByLabel(`Umbenennen: Renamed ${kind}`)).toBeFocused();
       await page.keyboard.press('Tab');
-      await expect(page.getByRole('button', { name: `Archive Renamed ${kind}` })).toBeFocused();
+      await expect(page.getByRole('button', { name: `Archivieren: Renamed ${kind}` })).toBeFocused();
       await page.keyboard.press('Enter');
-      await expect(page.getByRole('button', { name: `Archive Renamed ${kind}` })).toHaveCount(0);
-      await expect(page.getByLabel(`Rename Renamed ${kind}`)).toBeFocused();
+      await expect(page.getByRole('button', { name: `Archivieren: Renamed ${kind}` })).toHaveCount(0);
+      await expect(page.getByLabel(`Umbenennen: Renamed ${kind}`)).toBeFocused();
     }
     for (const label of ['Collision first', 'Collision second']) {
-      await page.getByLabel('New category').fill(label);
-      await page.getByRole('button', { name: 'Create category' }).click();
-      await expect(page.getByLabel(`Rename ${label}`)).toBeVisible();
+      await page.getByLabel('Neue Kategorie').fill(label);
+      await page.getByRole('button', { name: 'Kategorie anlegen' }).click();
+      await expect(page.getByLabel(`Umbenennen: ${label}`)).toBeVisible();
     }
     const categoriesBefore = (await database.pool.query("select id, label, archived_at from categories where label like 'Collision %' order by label")).rows;
     expect(categoriesBefore).toHaveLength(2);
@@ -139,46 +140,41 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     page.on('request', request => {
       if (request.method() === 'GET' && /\/api\/v1\/(categories|tags)$/.test(new URL(request.url()).pathname)) catalogReloads++;
     });
-    const firstRename = page.getByLabel('Rename Collision first');
+    const firstRename = page.getByLabel('Umbenennen: Collision first');
     await firstRename.fill('Collision second');
     await firstRename.focus();
     await page.keyboard.press('Tab');
-    const saveFirst = page.getByRole('button', { name: 'Save Collision first' });
+    const saveFirst = page.getByRole('button', { name: 'Speichern: Collision first' });
     await expect(saveFirst).toBeFocused();
     let releaseConflict!: () => void;
-    const conflictGate = new Promise<void>(resolve => { releaseConflict = resolve; });
-    await page.route('**/api/v1/categories/*', async route => {
-      const response = await route.fetch();
-      await conflictGate;
-      await route.fulfill({ response });
-    });
-    const conflictResponse = page.waitForResponse(response => response.url().includes('/api/v1/categories/') && response.request().method() === 'PATCH');
+    hold = new Promise<void>(resolve => { releaseConflict = resolve; });
+    const sentBeforeConflict = statuses.length;
     await page.keyboard.press('Enter');
-    try { await expect(saveFirst).toBeDisabled(); } finally { releaseConflict(); }
-    expect((await conflictResponse).status()).toBe(409);
-    await expect(page.getByRole('alert')).toHaveText('Label already exists');
-    await expect(page.getByText('Catalog saved.')).toHaveCount(0);
+    try { await expect(saveFirst).toBeDisabled(); } finally { releaseConflict(); hold = null; }
+    await expect.poll(() => statuses.length).toBe(sentBeforeConflict + 1);
+    expect(statuses.at(-1)).toBe(409);
+    await expect(page.getByRole('alert')).toHaveText('Dieser Name existiert bereits.');
+    await expect(page.getByText('Katalog gespeichert.')).toHaveCount(0);
     await expect(firstRename).toBeFocused();
     await expect(firstRename).toHaveValue('Collision second');
-    await expect(page.getByLabel('Rename Collision second')).toHaveValue('Collision second');
+    await expect(page.getByLabel('Umbenennen: Collision second')).toHaveValue('Collision second');
     expect((await database.pool.query("select id, label, archived_at from categories where label like 'Collision %' order by label")).rows).toEqual(categoriesBefore);
     expect(catalogReloads).toBe(0);
-    await page.unroute('**/api/v1/categories/*');
     await page.setViewportSize({ width: 375, height: 844 });
     const longLabel = 'x'.repeat(200);
-    await page.getByLabel('New tag').fill(longLabel);
-    await page.getByRole('button', { name: 'Create tag' }).click();
-    await expect(page.getByLabel(`Rename ${longLabel}`)).toBeVisible();
+    await page.getByLabel('Neues Schlagwort').fill(longLabel);
+    await page.getByRole('button', { name: 'Schlagwort anlegen' }).click();
+    await expect(page.getByLabel(`Umbenennen: ${longLabel}`)).toBeVisible();
     expect(await page.evaluate(() => ({ width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }))).toEqual({ width: 375, scroll: 375 });
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.getByLabel('New tag').fill('LOCAL TOPIC');
-    await page.getByRole('button', { name: 'Create tag' }).click();
-    await expect(page.getByRole('alert')).toHaveText('Label already exists');
-    await page.getByLabel('New tag').fill('  ');
-    await page.getByRole('button', { name: 'Create tag' }).click();
-    await expect(page.getByRole('alert')).toHaveText('Label is required');
-    await page.getByRole('button', { name: 'Back to reader' }).click();
-    await expect(page.getByRole('button', { name: 'Katalog' })).toBeFocused();
+    await page.getByLabel('Neues Schlagwort').fill('LOCAL TOPIC');
+    await page.getByRole('button', { name: 'Schlagwort anlegen' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Dieser Name existiert bereits.');
+    await page.getByLabel('Neues Schlagwort').fill('  ');
+    await page.getByRole('button', { name: 'Schlagwort anlegen' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Der Name ist ungültig.');
+    await page.getByRole('button', { name: 'Zurück zur Liste' }).click();
+    await expect(page.getByRole('button', { name: 'Einstellungen', exact: true })).toBeFocused();
     await page.getByRole('button', { name: /Real server article/ }).click();
     await expect(page.getByRole('link', { name: /Original öffnen/ })).toHaveAttribute('href', 'https://example.org/article');
     const editor = page.getByRole('region', { name: 'Kategorie und Schlagwörter' });

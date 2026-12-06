@@ -3,15 +3,14 @@ import { mutation, request, type Article } from './api';
 import { ActivityButton, ActivityPanel } from './ActivityControl';
 import { activitySummary } from './activity';
 import { ArticleRow } from './ArticleRow';
-import { CatalogSettings } from './CatalogSettings';
 import { ExpandedArticle } from './ExpandedArticle';
-import { PreferenceSettings } from './PreferenceSettings';
+import { SettingsPage } from './SettingsPage';
 import { Toolbar } from './Toolbar';
 import { defaultFilters, message, useActivity, useArticleList, useListScores, useScoreOptions, useSources, type Filters } from './data';
 import { useLiveUpdates, useOnline, type Changes } from './live';
 import { useKarakeep } from './useKarakeep';
 
-type View = 'reader' | 'catalog' | 'preferences';
+type View = 'reader' | 'settings';
 
 export default function App() {
   const online = useOnline();
@@ -153,8 +152,7 @@ export default function App() {
     }
   }
 
-  if (view === 'catalog') return <div className="legacy-settings"><CatalogSettings online={online} onBack={() => backToReader('nav-catalog')} /></div>;
-  if (view === 'preferences') return <div className="legacy-settings"><PreferenceSettings online={online} onBack={() => backToReader('nav-preferences')} /></div>;
+  if (view === 'settings') return <div className="min-h-screen bg-slate-100 text-slate-900"><SettingsPage online={online} onBack={() => backToReader('nav-settings')} /></div>;
 
   const headerButton = 'inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-white hover:bg-white/10 disabled:opacity-50';
   return <div className="min-h-screen bg-slate-100 text-slate-900">
@@ -166,8 +164,7 @@ export default function App() {
         </div>
         <ActivityButton summary={summary} open={panelOpen} onToggle={() => setPanelOpen(open => !open)} />
         <button type="button" className="inline-flex min-h-11 items-center rounded-lg bg-brand-200 px-3 text-sm font-semibold text-brand-900 hover:bg-brand-100 disabled:opacity-50" disabled={!online || importing} onClick={() => void startImport()}>Importieren</button>
-        <button id="nav-catalog" type="button" className={headerButton} onClick={() => setView('catalog')}>Katalog</button>
-        <button id="nav-preferences" type="button" className={headerButton} onClick={() => setView('preferences')}>Einstellungen</button>
+        <button id="nav-settings" type="button" className={headerButton} onClick={() => setView('settings')}>Einstellungen</button>
         {panelOpen && <ActivityPanel activity={activity} failed={activityFailed} onClose={() => setPanelOpen(false)} />}
       </div>
     </header>

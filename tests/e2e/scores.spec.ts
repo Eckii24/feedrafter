@@ -1,48 +1,50 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { mockSettingsApi } from '../helpers/settings-api';
+
+const openScores = async (page: Page) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  await page.getByRole('tab', { name: 'Bewertungen' }).click();
+};
 
 test('edits context flags and soft-deletes a score definition', async ({ page }) => {
   const id = '10000000-0000-4000-8000-000000000001';
   let score = { id, name: 'Signal', description: 'Signal description', prompt: 'Assess signal', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, deletedAt: null as string | null };
   const writes: string[] = [];
   const failOnce = new Set(['PATCH', 'DELETE']);
-  await page.route('**/api/v1/**', async route => {
-    const path = new URL(route.request().url()).pathname;
-    const method = route.request().method();
-    if (path === '/api/v1/scores' && method === 'GET') return route.fulfill({ json: { items: [score] } });
-    if (path === `/api/v1/scores/${id}/category-prompts` && method === 'GET') return route.fulfill({ json: { items: [] } });
-    if (path === `/api/v1/scores/${id}` && failOnce.delete(method)) return route.fulfill({ status: 500, json: { error: { message: `${method} failed` } } });
-    if (path === `/api/v1/scores/${id}` && method === 'PATCH') { writes.push(method); score = { ...score, ...route.request().postDataJSON() }; return route.fulfill({ json: score }); }
-    if (path === `/api/v1/scores/${id}` && method === 'DELETE') { writes.push(method); score = { ...score, active: false, deletedAt: '2026-01-01T00:00:00.000Z' }; return route.fulfill({ json: score }); }
-    if (path === '/api/v1/categories' || path === '/api/v1/tags') return route.fulfill({ json: { items: [] } });
-    if (path === '/api/v1/articles') return route.fulfill({ json: { items: [], nextCursor: null } });
-    return route.abort();
+  await mockSettingsApi(page, async (route, path, method) => {
+    if (path === '/api/v1/scores' && method === 'GET') { await route.fulfill({ json: { items: [score] } }); return true; }
+    if (path === `/api/v1/scores/${id}/category-prompts` && method === 'GET') { await route.fulfill({ json: { items: [] } }); return true; }
+    if (path === `/api/v1/scores/${id}` && failOnce.delete(method)) { await route.fulfill({ status: 500, json: { error: { message: `${method} failed` } } }); return true; }
+    if (path === `/api/v1/scores/${id}` && method === 'PATCH') { writes.push(method); score = { ...score, ...route.request().postDataJSON() }; await route.fulfill({ json: score }); return true; }
+    if (path === `/api/v1/scores/${id}` && method === 'DELETE') { writes.push(method); score = { ...score, active: false, deletedAt: '2026-01-01T00:00:00.000Z' }; await route.fulfill({ json: score }); return true; }
+    return false;
   });
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Katalog' }).click();
-  const editor = page.getByRole('group', { name: 'Signal' });
-  await editor.getByLabel('Include content').uncheck();
-  await editor.getByLabel('Include tag weights').check();
-  await editor.getByLabel('Include source weight').check();
-  await editor.getByRole('button', { name: 'Save score' }).focus();
+  await openScores(page);
+  const editor = page.getByRole('group', { name: 'Signal', exact: true });
+  await editor.getByLabel('Inhalt einbeziehen').uncheck();
+  await editor.getByLabel('Schlagwort-Gewichte einbeziehen').check();
+  await editor.getByLabel('Quellen-Gewicht einbeziehen').check();
+  await editor.getByRole('button', { name: 'Bewertung speichern' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('alert')).toHaveText('PATCH failed');
-  await expect(editor.getByRole('button', { name: 'Save score' })).toBeFocused();
-  await expect(editor.getByLabel('Include tag weights')).toBeChecked();
+  await expect(editor.getByRole('button', { name: 'Bewertung speichern' })).toBeFocused();
+  await expect(editor.getByLabel('Schlagwort-Gewichte einbeziehen')).toBeChecked();
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Score saved.')).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Signal' }).getByRole('button', { name: 'Save score' })).toBeFocused();
-  await expect(page.getByRole('group', { name: 'Signal' }).getByLabel('Include content')).not.toBeChecked();
-  await expect(page.getByRole('group', { name: 'Signal' }).getByLabel('Include tag weights')).toBeChecked();
-  await expect(page.getByRole('group', { name: 'Signal' }).getByLabel('Include source weight')).toBeChecked();
+  await expect(page.getByText('Bewertung gespeichert.')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Signal', exact: true }).getByRole('button', { name: 'Bewertung speichern' })).toBeFocused();
+  await expect(page.getByRole('group', { name: 'Signal', exact: true }).getByLabel('Inhalt einbeziehen')).not.toBeChecked();
+  await expect(page.getByRole('group', { name: 'Signal', exact: true }).getByLabel('Schlagwort-Gewichte einbeziehen')).toBeChecked();
+  await expect(page.getByRole('group', { name: 'Signal', exact: true }).getByLabel('Quellen-Gewicht einbeziehen')).toBeChecked();
   await page.keyboard.press('Tab');
-  await expect(editor.getByRole('button', { name: 'Delete score' })).toBeFocused();
+  await expect(editor.getByRole('button', { name: 'Bewertung löschen' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('alert')).toHaveText('DELETE failed');
-  await expect(editor.getByRole('button', { name: 'Delete score' })).toBeFocused();
+  await expect(editor.getByRole('button', { name: 'Bewertung löschen' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Signal (deleted)')).toBeVisible();
-  await expect(page.getByRole('group', { name: 'New score' }).getByRole('button', { name: 'Create score' })).toBeFocused();
-  await expect(page.getByRole('group', { name: 'Signal' })).toHaveCount(0);
+  await expect(page.getByText('Signal (gelöscht)')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Neue Bewertung', exact: true }).getByRole('button', { name: 'Bewertung anlegen' })).toBeFocused();
+  await expect(page.getByRole('group', { name: 'Signal', exact: true })).toHaveCount(0);
   expect(writes).toEqual(['PATCH', 'DELETE']);
 });
 
@@ -50,37 +52,33 @@ test('sets and removes an active category override without offering fallback', a
   const id = '10000000-0000-4000-8000-000000000001';
   const category = '20000000-0000-4000-8000-000000000001';
   let prompt = '';
-  await page.route('**/api/v1/**', async route => {
-    const path = new URL(route.request().url()).pathname;
-    const method = route.request().method();
-    if (path === '/api/v1/scores') return route.fulfill({ json: { items: [{ id, name: 'Signal', description: 'Description', prompt: 'Global', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, deletedAt: null }] } });
-    if (path === '/api/v1/categories') return route.fulfill({ json: { items: [{ id: category, label: 'Science', archivedAt: null }, { id: '00000000-0000-4000-8000-000000000001', label: 'Fallback', archivedAt: null }, { id: '20000000-0000-4000-8000-000000000002', label: 'Old', archivedAt: '2026-01-01' }] } });
-    if (path === '/api/v1/tags') return route.fulfill({ json: { items: [] } });
-    if (path === `/api/v1/scores/${id}/category-prompts`) return route.fulfill({ json: { items: prompt ? [{ scoreId: id, categoryId: category, prompt }] : [] } });
+  await mockSettingsApi(page, async (route, path, method) => {
+    if (path === '/api/v1/scores') { await route.fulfill({ json: { items: [{ id, name: 'Signal', description: 'Description', prompt: 'Global', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, deletedAt: null }] } }); return true; }
+    if (path === '/api/v1/categories') { await route.fulfill({ json: { items: [{ id: category, label: 'Science', archivedAt: null }, { id: '00000000-0000-4000-8000-000000000001', label: 'Fallback', archivedAt: null }, { id: '20000000-0000-4000-8000-000000000002', label: 'Old', archivedAt: '2026-01-01' }] } }); return true; }
+    if (path === `/api/v1/scores/${id}/category-prompts`) { await route.fulfill({ json: { items: prompt ? [{ scoreId: id, categoryId: category, prompt }] : [] } }); return true; }
     if (path === `/api/v1/scores/${id}/category-prompts/${category}`) {
-      if (method === 'PUT') { prompt = route.request().postDataJSON().prompt; return route.fulfill({ json: { scoreId: id, categoryId: category, prompt } }); }
-      if (method === 'DELETE') { prompt = ''; return route.fulfill({ json: { removed: true } }); }
+      if (method === 'PUT') { prompt = route.request().postDataJSON().prompt; await route.fulfill({ json: { scoreId: id, categoryId: category, prompt } }); return true; }
+      if (method === 'DELETE') { prompt = ''; await route.fulfill({ json: { removed: true } }); return true; }
     }
-    if (path === '/api/v1/articles') return route.fulfill({ json: { items: [], nextCursor: null } });
-    return route.abort();
+    return false;
   });
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Katalog' }).click();
-  const editor = page.getByRole('group', { name: 'Category prompt overrides for Signal' });
+  await openScores(page);
+  const editor = page.getByRole('group', { name: 'Kategorie-Prompts für Signal', exact: true });
   await expect(editor.getByRole('option', { name: 'Old' })).toHaveCount(0);
   await expect(editor.getByRole('option', { name: 'Fallback' })).toHaveCount(0);
-  await editor.getByRole('combobox', { name: 'Category' }).selectOption(category);
-  await editor.getByLabel('Category prompt').fill('Science prompt');
-  await editor.getByRole('button', { name: 'Save override' }).click();
-  await expect(editor.getByRole('status')).toHaveText('Override saved.');
+  await editor.getByLabel('Kategorie', { exact: true }).selectOption(category);
+  await editor.getByLabel('Kategorie-Prompt').fill('Science prompt');
+  await editor.getByRole('button', { name: 'Override speichern' }).click();
+  await expect(editor.getByRole('status')).toHaveText('Override gespeichert.');
   expect(prompt).toBe('Science prompt');
-  await expect(editor.getByRole('button', { name: 'Save override' })).toBeFocused();
+  await expect(editor.getByRole('button', { name: 'Override speichern' })).toBeFocused();
   await page.reload();
-  await page.getByRole('button', { name: 'Katalog' }).click();
-  await editor.getByRole('combobox', { name: 'Category' }).selectOption(category);
-  await expect(editor.getByLabel('Category prompt')).toHaveValue('Science prompt');
-  await editor.getByRole('button', { name: 'Remove override' }).click();
-  await expect(editor.getByRole('status')).toHaveText('Override removed.');
-  await expect(editor.getByLabel('Category prompt')).toHaveValue('');
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  await page.getByRole('tab', { name: 'Bewertungen' }).click();
+  await editor.getByLabel('Kategorie', { exact: true }).selectOption(category);
+  await expect(editor.getByLabel('Kategorie-Prompt')).toHaveValue('Science prompt');
+  await editor.getByRole('button', { name: 'Override entfernen' }).click();
+  await expect(editor.getByRole('status')).toHaveText('Override entfernt.');
+  await expect(editor.getByLabel('Kategorie-Prompt')).toHaveValue('');
   expect(prompt).toBe('');
 });

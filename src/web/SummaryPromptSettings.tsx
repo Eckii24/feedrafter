@@ -25,13 +25,18 @@ export function SummaryPromptSettings({ online }: { online: boolean }) {
     } catch (error) { setStatus(`Nicht gespeichert: ${error instanceof Error ? error.message : 'Fehler'}`); }
     finally { setBusy(false); }
   }
-  return <form className="summary-settings" onSubmit={e => { e.preventDefault(); if (draft.trim()) void save(draft); }}>
-    <p>Gilt für Zusammenfassungen, die du im Artikel ausdrücklich anforderst. Beim Import wird nichts zusammengefasst. Der Artikeltext wird dafür an den konfigurierten KI-Anbieter gesendet.</p>
-    <label>Basisprompt<textarea rows={6} maxLength={8000} required value={draft} disabled={!online || !settings || busy} onChange={e => setDraft(e.target.value)} /></label>
-    <div className="actions">
-      <button type="submit" disabled={!online || !settings || busy || !draft.trim() || draft === settings.prompt}>Speichern</button>
-      <button type="button" disabled={!online || !settings || busy || settings.prompt === settings.defaultPrompt} onClick={() => settings && void save(settings.defaultPrompt)}>Standard wiederherstellen</button>
+  return <form className="max-w-3xl space-y-4" onSubmit={e => { e.preventDefault(); if (draft.trim()) void save(draft); }}>
+    <p className="text-sm text-slate-600">Gilt für Zusammenfassungen, die du im Artikel ausdrücklich anforderst. Beim Import wird nichts zusammengefasst. Der Artikeltext wird dafür an den konfigurierten KI-Anbieter gesendet.</p>
+    <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">Basisprompt
+      <textarea rows={8} maxLength={8000} required value={draft} disabled={!online || !settings || busy} onChange={e => setDraft(e.target.value)}
+        className="w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900 disabled:bg-slate-100" />
+    </label>
+    <div className="flex flex-wrap gap-2">
+      <button type="submit" disabled={!online || !settings || busy || !draft.trim() || draft === settings.prompt}
+        className="min-h-11 rounded-lg border border-brand-700 bg-brand-700 px-4 text-sm font-semibold text-white disabled:opacity-40">Speichern</button>
+      <button type="button" disabled={!online || !settings || busy || settings.prompt === settings.defaultPrompt} onClick={() => settings && void save(settings.defaultPrompt)}
+        className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50">Standard wiederherstellen</button>
     </div>
-    <p role="status" aria-live="polite">{status}</p>
+    <p role="status" aria-live="polite" className="text-sm text-slate-700">{status}</p>
   </form>;
 }

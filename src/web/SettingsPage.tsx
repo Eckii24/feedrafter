@@ -1,0 +1,53 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { CatalogSettings } from './CatalogSettings';
+import { PreferenceSettings } from './PreferenceSettings';
+import { ScoreSettings } from './ScoreSettings';
+import { SourceSettings } from './SourceSettings';
+import { SummaryPromptSettings } from './SummaryPromptSettings';
+
+const tabs = [
+  { id: 'sources', label: 'Quellen' },
+  { id: 'catalog', label: 'Kategorien & Tags' },
+  { id: 'scores', label: 'Bewertungen' },
+  { id: 'summary', label: 'Zusammenfassung' },
+  { id: 'preferences', label: 'Präferenzen' },
+] as const;
+type TabId = (typeof tabs)[number]['id'];
+
+/** One settings page with five tabs. Panels stay mounted so unsaved edits survive a tab switch. */
+export function SettingsPage({ online, onBack }: { online: boolean; onBack: () => void }) {
+  const [tab, setTab] = useState<TabId>('sources');
+  const heading = useRef<HTMLHeadingElement>(null);
+  const buttons = useRef(new Map<TabId, HTMLButtonElement>());
+  useEffect(() => { heading.current?.focus(); }, []);
+
+  // Arrow keys, Home and End move between tabs (roving tabindex: only the selected tab is in the tab order).
+  function onKeyDown(event: KeyboardEvent, index: number) {
+    const last = tabs.length - 1;
+    const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
+      : event.key === 'ArrowLeft' ? (index + last) % tabs.length
+      : event.key === 'Home' ? 0 : event.key === 'End' ? last : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    setTab(tabs[next]!.id);
+    buttons.current.get(tabs[next]!.id)?.focus();
+  }
+
+  return <main className="mx-auto w-full max-w-5xl px-3 py-4 sm:px-6">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold text-slate-900 focus:outline-none">Einstellungen</h1>
+      <button type="button" onClick={onBack} className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 hover:bg-slate-50">← Zurück zur Liste</button>
+    </div>
+    <div role="tablist" aria-label="Einstellungsbereiche" className="mt-4 flex flex-wrap gap-1 border-b border-slate-300">
+      {tabs.map((item, index) => <button key={item.id} type="button" role="tab" id={`settings-tab-${item.id}`} aria-selected={tab === item.id} aria-controls={`settings-panel-${item.id}`}
+        tabIndex={tab === item.id ? 0 : -1} onClick={() => setTab(item.id)} onKeyDown={event => onKeyDown(event, index)}
+        ref={node => { if (node) buttons.current.set(item.id, node); else buttons.current.delete(item.id); }}
+        className={`min-h-11 rounded-t-lg px-3 text-sm font-medium ${tab === item.id ? 'border-b-2 border-brand-700 text-brand-900' : 'text-slate-600 hover:text-slate-900'}`}>{item.label}</button>)}
+    </div>
+    <div id="settings-panel-sources" role="tabpanel" aria-labelledby="settings-tab-sources" hidden={tab !== 'sources'} tabIndex={0} className="pt-6"><SourceSettings online={online} /></div>
+    <div id="settings-panel-catalog" role="tabpanel" aria-labelledby="settings-tab-catalog" hidden={tab !== 'catalog'} tabIndex={0} className="pt-6"><CatalogSettings online={online} /></div>
+    <div id="settings-panel-scores" role="tabpanel" aria-labelledby="settings-tab-scores" hidden={tab !== 'scores'} tabIndex={0} className="pt-6"><ScoreSettings online={online} /></div>
+    <div id="settings-panel-summary" role="tabpanel" aria-labelledby="settings-tab-summary" hidden={tab !== 'summary'} tabIndex={0} className="pt-6"><SummaryPromptSettings online={online} /></div>
+    <div id="settings-panel-preferences" role="tabpanel" aria-labelledby="settings-tab-preferences" hidden={tab !== 'preferences'} tabIndex={0} className="pt-6"><PreferenceSettings online={online} /></div>
+  </main>;
+}

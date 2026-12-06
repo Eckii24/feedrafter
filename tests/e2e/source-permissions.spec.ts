@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test';
+import { mockSettingsApi } from '../helpers/settings-api';
 
-test('manages source overrides and exact-host rules with retry, refresh and offline protection', async ({ page, context }) => {
+const SOURCE_LABEL = 'News (feed-42, Kontext context)';
+
+test('manages source fallback permission and exact-host rules with retry, refresh and offline protection', async ({ page, context }) => {
   const source = { id: 'source/1', contextId: 'context', externalFeedId: 'feed-42', title: 'News', override: null as boolean | null };
   const hostRules = [{ host: 'youtube.com', allowed: true }];
   const writes: { method: string; path: string; body: unknown }[] = [];
@@ -12,70 +15,70 @@ test('manages source overrides and exact-host rules with retry, refresh and offl
   let writeStarted!: () => void;
   const blockedWrite = new Promise<void>(resolve => { releaseWrite = resolve; });
   const pendingWrite = new Promise<void>(resolve => { writeStarted = resolve; });
-  await page.route('**/api/v1/**', async route => {
-    const path = new URL(route.request().url()).pathname;
-    const method = route.request().method();
+  await mockSettingsApi(page, async (route, path, method) => {
     if (path === '/api/v1/settings/source-permissions') {
       reads++;
-      if (failRead || failRefresh) { failRead = false; failRefresh = false; return route.fulfill({ status: 500, json: { error: { message: 'Read failed' } } }); }
-      return route.fulfill({ json: { sources: [source], hostRules } });
+      if (failRead || failRefresh) { failRead = false; failRefresh = false; await route.fulfill({ status: 500, json: { error: { message: 'Read failed' } } }); return true; }
+      await route.fulfill({ json: { sources: [source], hostRules } });
+      return true;
+    }
+    if (path === '/api/v1/settings/sources') {
+      await route.fulfill({ json: { items: [{ id: source.id, title: 'News', articleCount: 3, unreadCount: 1, defaultCategory: null, defaultTags: [], manualOffset: 0 }] } });
+      return true;
     }
     if (path === '/api/v1/sources/source%2F1/fallback-permission') {
       const body = route.request().postDataJSON() as { override: boolean | null };
       writes.push({ path, method, body });
-      if (failWrite) { failWrite = false; return route.fulfill({ status: 500, json: { error: { message: 'Write failed' } } }); }
+      if (failWrite) { failWrite = false; await route.fulfill({ status: 500, json: { error: { message: 'Write failed' } } }); return true; }
       if (body.override === true) { writeStarted(); await blockedWrite; failRefresh = true; }
       source.override = body.override;
-      return route.fulfill({ json: { ok: true } });
+      await route.fulfill({ json: { ok: true } });
+      return true;
     }
     if (path === '/api/v1/settings/source-permissions/host') {
       const body = route.request().postDataJSON() as { host: string; allowed: boolean };
       writes.push({ path, method, body });
       hostRules.push({ host: body.host.toLowerCase(), allowed: body.allowed });
-      return route.fulfill({ json: hostRules[hostRules.length - 1] });
+      await route.fulfill({ json: hostRules[hostRules.length - 1] });
+      return true;
     }
-    if (path === '/api/v1/settings/preferences') return route.fulfill({ json: { halfLifeDays: 90 } });
-    if (path.startsWith('/api/v1/preferences/')) return route.fulfill({ json: { items: [], nextCursor: null, asOf: '2026-01-01', halfLifeDays: 90 } });
-    if (path === '/api/v1/articles') return route.fulfill({ json: { items: [], nextCursor: null } });
-    if (path === '/api/v1/scores') return route.fulfill({ json: { items: [] } });
-    return route.abort();
+    return false;
   });
   try {
     await page.goto('/');
     await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
-    const section = page.getByRole('region', { name: 'Source fallback permissions' });
+    const section = page.getByRole('region', { name: 'Quellen' });
     await expect(section.getByRole('alert')).toContainText('Read failed');
-    await section.getByRole('button', { name: 'Retry source permissions' }).click();
-    await expect(section.getByText('News (feed-42) — context context — Saved: inherit')).toBeVisible();
-    await expect(section.getByText('youtube.com — allow')).toBeVisible();
-    const select = section.getByLabel('Override for News (feed-42) — context context');
-    const save = section.getByRole('button', { name: 'Save override for News (feed-42) — context context' });
+    await section.getByRole('button', { name: 'Erneut laden' }).click();
+    await expect(section.getByRole('heading', { name: 'News' })).toBeVisible();
+    await expect(section.getByText('youtube.com')).toBeVisible();
+    const select = section.getByLabel(`Fallback-Freigabe für ${SOURCE_LABEL}`);
+    const save = section.getByRole('button', { name: `Speichern für ${SOURCE_LABEL}` });
     await select.selectOption('allow');
     await save.click();
     await expect(section.getByRole('alert')).toContainText('Write failed');
     await expect(select).toHaveValue('allow');
-    await section.getByRole('button', { name: 'Retry source permissions' }).click();
     await expect(save).toBeEnabled();
     await save.click();
     await pendingWrite;
     await expect(select).toBeDisabled();
-    await expect(section.getByRole('button', { name: 'Save host rule' })).toBeDisabled();
+    await expect(section.getByRole('button', { name: 'Host-Regel speichern' })).toBeDisabled();
     releaseWrite();
     await expect(section.getByRole('alert')).toContainText('Read failed');
     await expect(select).toHaveValue('allow');
     await expect(select).toBeDisabled();
-    await section.getByRole('button', { name: 'Retry source permissions' }).click();
-    await expect(section.getByText('News (feed-42) — context context — Saved: allow')).toBeVisible();
+    await section.getByRole('button', { name: 'Erneut laden' }).click();
+    await expect(select).toHaveValue('allow');
     await select.selectOption('deny');
     await save.click();
-    await expect(section.getByText('News (feed-42) — context context — Saved: deny')).toBeVisible();
+    await expect(section.getByRole('status').filter({ hasText: 'Gespeichert: Fallback-Freigabe.' })).toBeVisible();
     await select.selectOption('inherit');
     await save.click();
-    await expect(section.getByText('News (feed-42) — context context — Saved: inherit')).toBeVisible();
-    await section.getByLabel('Exact host').fill('Example.COM');
-    await section.getByLabel('Host permission').selectOption('deny');
-    await section.getByRole('button', { name: 'Save host rule' }).click();
-    await expect(section.getByText('example.com — deny')).toBeVisible();
+    await expect(select).toHaveValue('inherit');
+    await section.getByLabel('Exakter Host').fill('Example.COM');
+    await section.getByLabel('Freigabe', { exact: true }).selectOption('deny');
+    await section.getByRole('button', { name: 'Host-Regel speichern' }).click();
+    await expect(section.getByText('example.com')).toBeVisible();
     expect(reads).toBeGreaterThanOrEqual(6);
     expect(writes).toEqual([
       { path: '/api/v1/sources/source%2F1/fallback-permission', method: 'PATCH', body: { override: true } },
@@ -88,7 +91,7 @@ test('manages source overrides and exact-host rules with retry, refresh and offl
     await context.setOffline(true);
     await expect(section.getByText(/Offline/)).toBeVisible();
     await expect(save).toBeDisabled();
-    await expect(section.getByRole('button', { name: 'Save host rule' })).toBeDisabled();
+    await expect(section.getByRole('button', { name: 'Host-Regel speichern' })).toBeDisabled();
     await context.setOffline(false);
     await expect(select).toBeEnabled();
     await expect(select).toHaveValue('allow');
@@ -102,35 +105,38 @@ test('distinguishes identical feeds in different contexts and saves the selected
     { id: '22222222-2222-4222-8222-222222222222', contextId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', externalFeedId: 'feed/42', title: 'News', override: null as boolean | null },
   ];
   const writes: { method: string; path: string; body: unknown }[] = [];
-  await page.route('**/api/v1/**', async route => {
-    const path = new URL(route.request().url()).pathname;
-    if (path === '/api/v1/settings/source-permissions') return route.fulfill({ json: { sources, hostRules: [] } });
+  await mockSettingsApi(page, async (route, path, method) => {
+    if (path === '/api/v1/settings/source-permissions') {
+      await route.fulfill({ json: { sources, hostRules: [] } });
+      return true;
+    }
+    if (path === '/api/v1/settings/sources') {
+      await route.fulfill({ json: { items: sources.map(item => ({ id: item.id, title: 'News', articleCount: 0, unreadCount: 0, defaultCategory: null, defaultTags: [], manualOffset: 0 })) } });
+      return true;
+    }
     if (path.startsWith('/api/v1/sources/') && path.endsWith('/fallback-permission')) {
       const body = route.request().postDataJSON() as { override: boolean | null };
-      writes.push({ method: route.request().method(), path, body });
+      writes.push({ method, path, body });
       const source = sources.find(item => path === `/api/v1/sources/${item.id}/fallback-permission`);
-      if (!source) return route.fulfill({ status: 404 });
+      if (!source) { await route.fulfill({ status: 404 }); return true; }
       source.override = body.override;
-      return route.fulfill({ json: { ok: true } });
+      await route.fulfill({ json: { ok: true } });
+      return true;
     }
-    if (path === '/api/v1/settings/preferences') return route.fulfill({ json: { halfLifeDays: 90 } });
-    if (path.startsWith('/api/v1/preferences/')) return route.fulfill({ json: { items: [], nextCursor: null, asOf: '2026-01-01', halfLifeDays: 90 } });
-    if (path === '/api/v1/articles') return route.fulfill({ json: { items: [], nextCursor: null } });
-    if (path === '/api/v1/scores') return route.fulfill({ json: { items: [] } });
-    return route.abort();
+    return false;
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
-  const section = page.getByRole('region', { name: 'Source fallback permissions' });
-  const labels = sources.map(source => `News (feed/42) — context ${source.contextId}`);
+  const section = page.getByRole('region', { name: 'Quellen' });
+  const labels = sources.map(source => `News (feed/42, Kontext ${source.contextId})`);
   for (const label of labels) {
-    await expect(section.getByText(`${label} — Saved: inherit`, { exact: true })).toBeVisible();
-    await expect(section.getByRole('combobox', { name: `Override for ${label}`, exact: true })).toBeVisible();
-    await expect(section.getByRole('button', { name: `Save override for ${label}`, exact: true })).toBeVisible();
+    await expect(section.getByLabel(`Fallback-Freigabe für ${label}`, { exact: true })).toHaveValue('inherit');
+    await expect(section.getByRole('button', { name: `Speichern für ${label}`, exact: true })).toBeDisabled();
   }
-  await section.getByRole('combobox', { name: `Override for ${labels[1]}`, exact: true }).selectOption('allow');
-  await section.getByRole('button', { name: `Save override for ${labels[1]}`, exact: true }).click();
-  await expect(section.getByText(`${labels[1]} — Saved: allow`, { exact: true })).toBeVisible();
-  await expect(section.getByText(`${labels[0]} — Saved: inherit`, { exact: true })).toBeVisible();
+  await section.getByLabel(`Fallback-Freigabe für ${labels[1]}`, { exact: true }).selectOption('allow');
+  await section.getByRole('button', { name: `Speichern für ${labels[1]}`, exact: true }).click();
+  await expect(section.getByRole('status').filter({ hasText: 'Gespeichert: Fallback-Freigabe.' })).toBeVisible();
+  await expect(section.getByLabel(`Fallback-Freigabe für ${labels[1]}`, { exact: true })).toHaveValue('allow');
+  await expect(section.getByLabel(`Fallback-Freigabe für ${labels[0]}`, { exact: true })).toHaveValue('inherit');
   expect(writes).toEqual([{ method: 'PATCH', path: `/api/v1/sources/${sources[1].id}/fallback-permission`, body: { override: true } }]);
 });
