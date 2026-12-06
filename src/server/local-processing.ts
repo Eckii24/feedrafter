@@ -15,7 +15,7 @@ import { createPublicWeb } from './adapters/web/request.js';
 import { createArticleQualityClassifier } from './application/classify-article-quality.js';
 import type { UnverifiedLocalModel } from './application/score-context-request.js';
 import { UsageService } from './application/usage.js';
-import type { AppConfig } from './config.js';
+import { ceilingsByBucket, type AppConfig } from './config.js';
 import { systemClock } from './domain/clock.js';
 import type { AiPort } from './ports/ai.js';
 import type { PublicWeb } from './ports/public-web.js';
@@ -73,10 +73,8 @@ export async function startLocalProcessing(deps: { db: Database; pool: pg.Pool; 
     console.error('Local processing refused: configure model roles as described in README.');
     throw new Error('Local model roles must be configured for jev-latest and gpt-6-luna');
   }
-  const usage = new UsageService(new PostgresUsageAdmissionStore(pool, systemClock, pool, {
-    classifier: { daily: null, concurrency: config.classifierConcurrency },
-    automatic: { daily: config.automaticDaily, concurrency: config.automaticConcurrency },
-  }));
+  // Environment values are optional emergency ceilings; unset means only the budget saved in the settings UI applies.
+  const usage = new UsageService(new PostgresUsageAdmissionStore(pool, systemClock, pool, ceilingsByBucket(config)));
   let ai: AiPort;
   const summaryEnabled = await summaryModelEnabled(pool);
   const runtimeRoles: ModelRoleSettings[] = summaryEnabled ? [...roles, { role: 'summary', primary: generator, fallback: null }] : roles;

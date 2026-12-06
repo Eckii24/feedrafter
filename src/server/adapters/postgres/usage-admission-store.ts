@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { modelRoleNames } from '../../../shared/settings.js';
 import type { Clock } from '../../domain/clock.js';
-import type { AdmissionResult, ReservationIntent, TerminalUsage, UsageReservation } from '../../domain/usage.js';
+import { effectiveLimit, type AdmissionResult, type BucketCeiling, type ReservationIntent, type TerminalUsage, type UsageReservation } from '../../domain/usage.js';
 import type { UsageAdmissionPort, UsageOwner } from '../../ports/usage.js';
 import { withUsageOwner, type UsageOwnerSession } from './usage-owner.js';
 
@@ -26,9 +26,10 @@ function validateTerminal(value: TerminalUsage): void {
 export class PostgresUsageAdmissionStore implements UsageAdmissionPort {
   private readonly owners = new WeakMap<UsageOwner, OwnerState>();
 
-  constructor(private readonly pool: pg.Pool, private readonly clock: Clock, private readonly recoveryPool: pg.Pool = pool, private readonly caps?: Partial<Record<'automatic' | 'interactive' | 'classifier', { daily: number | null; concurrency: number }>>) {
-    // A null runtime daily cap adds no limit; the database budget still applies.
-    for (const cap of Object.values(caps ?? {})) if ((cap.daily !== null && (!Number.isSafeInteger(cap.daily) || cap.daily < 0)) || !Number.isSafeInteger(cap.concurrency) || cap.concurrency < 0) throw new RangeError('Invalid usage caps');
+  constructor(private readonly pool: pg.Pool, private readonly clock: Clock, private readonly recoveryPool: pg.Pool = pool, private readonly caps?: Partial<Record<'automatic' | 'interactive' | 'classifier', BucketCeiling>>) {
+    // Caps are optional ceilings on top of budget_settings; null adds no limit, the database budget still applies.
+    const invalid = (n: number | null) => n !== null && (!Number.isSafeInteger(n) || n < 0);
+    for (const cap of Object.values(caps ?? {})) if (invalid(cap.daily) || invalid(cap.concurrency)) throw new RangeError('Invalid usage caps');
   }
 
   async recover(): Promise<number> {
@@ -227,9 +228,10 @@ export class PostgresUsageAdmissionStore implements UsageAdmissionPort {
         "select count(*) as count from usage_ledger where bucket=$1 and status='reserved'", [intent.bucket],
       )).rows[0]!.count);
       check();
+      // The budget row is read (and locked) on every reservation, so a limit saved in the settings UI applies to the next request.
       const cap = this.caps?.[intent.bucket];
-      const daily = cap && cap.daily !== null ? Math.min(budget.daily_requests ?? cap.daily, cap.daily) : budget.daily_requests;
-      const concurrency = cap ? Math.min(budget.concurrency ?? cap.concurrency, cap.concurrency) : budget.concurrency;
+      const daily = effectiveLimit(budget.daily_requests, cap?.daily ?? null);
+      const concurrency = effectiveLimit(budget.concurrency, cap?.concurrency ?? null);
       const reason = daily !== null && counter >= daily ? 'daily_limit'
         : concurrency !== null && active >= concurrency ? 'concurrency_limit' : undefined;
       if (reason) {

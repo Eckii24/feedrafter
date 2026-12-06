@@ -14,3 +14,15 @@ export type TerminalUsage = {
   costSource: 'provider' | 'unknown';
   outcomeCode: string | null;
 };
+
+/** Operator ceiling on one bucket from the server environment; null on a dimension means no ceiling there. */
+export type BucketCeiling = { daily: number | null; concurrency: number | null };
+
+/**
+ * The limit admission enforces: the stricter of the database budget (what the settings UI edits)
+ * and the optional environment ceiling. null on both sides means unlimited.
+ */
+export function effectiveLimit(budget: number | null, ceiling: number | null): number | null {
+  if (ceiling === null) return budget;
+  return budget === null ? ceiling : Math.min(budget, ceiling);
+}

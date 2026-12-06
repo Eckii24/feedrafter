@@ -1,13 +1,26 @@
 import { isIP } from 'node:net';
 import { lstatSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
+import type { BucketCeiling } from './domain/usage.js';
 import { KarakeepClient } from './adapters/karakeep/client.js';
 
 type Base = { databaseUrl: string; origin: string; host: string; port: number; trustedProxies: string[] };
 /** Worker configuration including secrets. Only the worker process loads this. */
-export interface AppConfig extends Base { fresh?: { baseUrl: string; email: string; password: string }; karakeep?: { baseUrl: string; token: string }; localProcessing?: { classifierConcurrency: number; automaticDaily: number; automaticConcurrency: number; typesafeKey: string } }
-/** Web configuration: no provider, FreshRSS or Karakeep secrets; enablement flags only. */
-export interface ServeConfig extends Base { fresh?: { baseUrl: string; email: string }; karakeepEnabled: boolean; localProcessingEnabled: boolean }
+export interface AppConfig extends Base { fresh?: { baseUrl: string; email: string; password: string }; karakeep?: { baseUrl: string; token: string }; localProcessing?: LocalCeilings & { typesafeKey: string } }
+/**
+ * Optional emergency ceilings from LOCAL_CLASSIFIER_CONCURRENCY, LOCAL_AUTOMATIC_DAILY and LOCAL_AUTOMATIC_CONCURRENCY.
+ * Unset or empty means the server adds no ceiling and the budget saved in the settings UI alone applies.
+ */
+export interface LocalCeilings { classifierConcurrency: number | null; automaticDaily: number | null; automaticConcurrency: number | null }
+/** The ceilings per usage bucket; the classifier never has a daily ceiling (no daily cap by product decision). */
+export function ceilingsByBucket(ceilings: LocalCeilings): { automatic: BucketCeiling; classifier: BucketCeiling } {
+  return {
+    classifier: { daily: null, concurrency: ceilings.classifierConcurrency },
+    automatic: { daily: ceilings.automaticDaily, concurrency: ceilings.automaticConcurrency },
+  };
+}
+/** Web configuration: no provider, FreshRSS or Karakeep secrets; enablement flags only. `localCeilings` is set when local processing is enabled (display only). */
+export interface ServeConfig extends Base { fresh?: { baseUrl: string; email: string }; karakeepEnabled: boolean; localProcessingEnabled: boolean; localCeilings?: LocalCeilings }
 
 function value(env: NodeJS.ProcessEnv, name: string, fallback?: string): string {
   const v = env[name] ?? fallback;
@@ -17,6 +30,16 @@ function value(env: NodeJS.ProcessEnv, name: string, fallback?: string): string 
 function flag(env: NodeJS.ProcessEnv, name: string): boolean {
   if (env[name] !== undefined && !['true', 'false'].includes(env[name])) throw new Error(`Invalid ${name}`);
   return env[name] === 'true';
+}
+/** Optional non-negative integer; unset and the empty string (Compose's `${VAR:-}`) mean no ceiling, anything else must be digits. */
+function optionalCap(env: NodeJS.ProcessEnv, name: string): number | null {
+  const v = env[name];
+  if (v === undefined || v === '') return null;
+  if (!/^\d+$/.test(v) || !Number.isSafeInteger(Number(v)) || Number(v) > 2147483647) throw new Error(`Invalid ${name}`);
+  return Number(v);
+}
+function parseCeilings(env: NodeJS.ProcessEnv): LocalCeilings {
+  return { classifierConcurrency: optionalCap(env, 'LOCAL_CLASSIFIER_CONCURRENCY'), automaticDaily: optionalCap(env, 'LOCAL_AUTOMATIC_DAILY'), automaticConcurrency: optionalCap(env, 'LOCAL_AUTOMATIC_CONCURRENCY') };
 }
 function parseBase(env: NodeJS.ProcessEnv): Base {
   const databaseUrl = value(env, 'DATABASE_URL');
@@ -61,7 +84,7 @@ export function loadServeConfig(env: NodeJS.ProcessEnv): ServeConfig {
   const fresh = parseFreshEndpoint(env);
   const karakeepEnabled = flag(env, 'KARAKEEP_ENABLED');
   const localProcessingEnabled = flag(env, 'LOCAL_PROCESSING_ENABLED');
-  return { ...parseBase(env), ...(fresh ? { fresh } : {}), karakeepEnabled, localProcessingEnabled };
+  return { ...parseBase(env), ...(fresh ? { fresh } : {}), karakeepEnabled, localProcessingEnabled, ...(localProcessingEnabled ? { localCeilings: parseCeilings(env) } : {}) };
 }
 
 /** Worker process: full validation, including every secret it executes with. */
@@ -84,7 +107,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   let localProcessing: AppConfig['localProcessing'];
   if (flag(env, 'LOCAL_PROCESSING_ENABLED')) {
     for (const name of ['LOCAL_EXCLUSIVE_DB_ACK', 'LOCAL_UNVERIFIED_SIZING_ACK', 'LOCAL_CODEX_COST_ACK']) if (env[name] !== 'true') throw new Error(`Required acknowledgement: ${name}`);
-    const cap = (name: string) => { const v = value(env, name); if (!/^\d+$/.test(v) || !Number.isSafeInteger(Number(v)) || Number(v) > 2147483647) throw new Error(`Invalid ${name}`); return Number(v); };
     const path = value(env, 'TYPESAFE_API_KEY_FILE');
     if (!isAbsolute(path)) throw new Error('Invalid TypeSafe secret file');
     const secretStat = lstatSync(path);
@@ -93,7 +115,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     if (!/^[\x21-\x7e]+$/.test(typesafeKey)) throw new Error('Invalid TypeSafe secret file');
     // JEV has no daily request cap by product decision; usage is still recorded.
     if (env.LOCAL_CLASSIFIER_DAILY?.trim()) console.error('LOCAL_CLASSIFIER_DAILY is no longer applied: TypeSafe/JEV has no daily request cap. Remove it from the environment.');
-    localProcessing = { classifierConcurrency: cap('LOCAL_CLASSIFIER_CONCURRENCY'), automaticDaily: cap('LOCAL_AUTOMATIC_DAILY'), automaticConcurrency: cap('LOCAL_AUTOMATIC_CONCURRENCY'), typesafeKey };
+    localProcessing = { ...parseCeilings(env), typesafeKey };
   }
   return { ...base, ...(fresh ? { fresh } : {}), ...(karakeep ? { karakeep } : {}), ...(localProcessing ? { localProcessing } : {}) };
 }

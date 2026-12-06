@@ -24,6 +24,10 @@ services:
       PORT: "3000"
       # Web only accepts processing requests when this is true; the worker executes them.
       LOCAL_PROCESSING_ENABLED: ${LOCAL_PROCESSING_ENABLED:-false}
+      # Optional ceilings, shown read-only in Settings > Verarbeitung. Give app and worker the same values (they enforce nothing here).
+      LOCAL_CLASSIFIER_CONCURRENCY: ${LOCAL_CLASSIFIER_CONCURRENCY:-}
+      LOCAL_AUTOMATIC_DAILY: ${LOCAL_AUTOMATIC_DAILY:-}
+      LOCAL_AUTOMATIC_CONCURRENCY: ${LOCAL_AUTOMATIC_CONCURRENCY:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -45,7 +49,8 @@ services:
     environment:
       DATABASE_URL: postgresql://feedrafter:${LOCAL_DB_PASSWORD:?Set LOCAL_DB_PASSWORD in .env.local}@postgres:5432/feedrafter
       APP_ORIGIN: http://127.0.0.1:${LOCAL_APP_PORT:-3000}
-      # Optional local inference; all acknowledgements and caps must be explicitly set. Only the worker holds these.
+      # Optional local inference; all acknowledgements must be explicitly set. The caps below are optional emergency ceilings: leave them
+      # empty and the limits saved in Settings > Verarbeitung alone decide. The worker enforces them.
       LOCAL_PROCESSING_ENABLED: ${LOCAL_PROCESSING_ENABLED:-false}
       LOCAL_EXCLUSIVE_DB_ACK: ${LOCAL_EXCLUSIVE_DB_ACK:-false}
       LOCAL_UNVERIFIED_SIZING_ACK: ${LOCAL_UNVERIFIED_SIZING_ACK:-false}
