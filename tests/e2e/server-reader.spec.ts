@@ -139,9 +139,18 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
       for (let step = 0; step < tabsToNextButton; step++) await page.keyboard.press('Tab');
       await expect(renamed.getByRole('button', { name: 'Archivieren', exact: true })).toBeFocused();
       await page.keyboard.press('Enter');
-      await expect(renamed.getByRole('button', { name: 'Archivieren', exact: true })).toHaveCount(0);
-      await expect(section.getByRole('button', { name: new RegExp(`^Renamed ${kind}`) })).toContainText('Archiviert');
-      await expect(renamed.getByLabel('Name', { exact: true })).toBeFocused();
+      if (kind === 'tag') {
+        // Archived tags are hidden by default: the row leaves the list, the editor closes and the focus moves to the heading.
+        await expect(section.getByRole('status').filter({ hasText: `Schlagwort „Renamed ${kind}“ archiviert.` })).toBeVisible();
+        await expect(section.getByRole('button', { name: new RegExp(`^Renamed ${kind}`) })).toHaveCount(0);
+        await expect(section.getByRole('heading', { name: 'Schlagwörter', exact: true })).toBeFocused();
+        await section.getByLabel('Archivierte Schlagwörter anzeigen').check();
+        await expect(section.getByRole('button', { name: new RegExp(`^Renamed ${kind}`) })).toContainText('Archiviert');
+      } else {
+        await expect(renamed.getByRole('button', { name: 'Archivieren', exact: true })).toHaveCount(0);
+        await expect(section.getByRole('button', { name: new RegExp(`^Renamed ${kind}`) })).toContainText('Archiviert');
+        await expect(renamed.getByLabel('Name', { exact: true })).toBeFocused();
+      }
     }
     for (const label of ['Collision first', 'Collision second']) {
       await categorySection.getByLabel('Neue Kategorie').fill(label);
