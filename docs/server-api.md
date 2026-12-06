@@ -44,7 +44,7 @@ Items include original metadata and the stored article content where available. 
 
 ## Source defaults
 
-`PUT /api/v1/sources/:id/defaults` replaces a source's default category and default tags. The category step then uses the default category without calling the classifier (task result `categoryOrigin: "source_default"`), and attaches the default tags idempotently in the same publication, before score handoff. A category the user already assigned is kept (`categoryOrigin: "existing_assignment"`); a manual change during the step supersedes it. Default tags are additive: AI tags are added beside them, and a tag-step failure never removes them. Archived defaults are ignored at capture time. Tag merges move default tags to the target.
+`PUT /api/v1/sources/:id/defaults` replaces a source's default category and default tags. The category step then uses the default category without calling the classifier (task result `categoryOrigin: "source_default"`), and attaches the default tags idempotently in the same publication, before score handoff. A category the user already assigned is kept (`categoryOrigin: "existing_assignment"`); a manual change during the step supersedes it. The fallback category “Nicht zugeordnet” cannot be a default (400). Default tags are additive: AI tags are added beside them, and a tag-step failure never removes them. Archived defaults are ignored at capture time. Tag merges move default tags to the target.
 
 A defaults change applies only to category steps that capture their basis after it commits.
 
