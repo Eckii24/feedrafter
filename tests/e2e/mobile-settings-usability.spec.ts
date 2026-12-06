@@ -52,7 +52,7 @@ test('long tag lists and source rows stay inside 320px', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
   const source = page.getByRole('region', { name: 'Quellen' });
-  await expect(source.getByRole('heading', { name: /Readable News/ })).toBeVisible();
+  await expect(source.getByRole('button', { name: /Readable News/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.getByRole('tab', { name: 'Präferenzen' }).click();
   await expect(page.getByLabel('Manueller Offset für Item 0').first()).toBeVisible();

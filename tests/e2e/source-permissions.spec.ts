@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { mockSettingsApi } from '../helpers/settings-api';
 
-const SOURCE_LABEL = 'News (feed-42, Kontext context)';
 
 test('manages source fallback permission and exact-host rules with retry, refresh and offline protection', async ({ page, context }) => {
   const source = { id: 'source/1', contextId: 'context', externalFeedId: 'feed-42', title: 'News', override: null as boolean | null };
@@ -50,10 +49,10 @@ test('manages source fallback permission and exact-host rules with retry, refres
     const section = page.getByRole('region', { name: 'Quellen' });
     await expect(section.getByRole('alert')).toContainText('Read failed');
     await section.getByRole('button', { name: 'Erneut laden' }).click();
-    await expect(section.getByRole('heading', { name: 'News' })).toBeVisible();
+    await section.getByRole('button', { name: /^News/ }).click();
     await expect(section.getByText('youtube.com')).toBeVisible();
-    const select = section.getByLabel(`Fallback-Freigabe für ${SOURCE_LABEL}`);
-    const save = section.getByRole('button', { name: `Speichern für ${SOURCE_LABEL}` });
+    const select = section.getByLabel('Fallback-Freigabe', { exact: true });
+    const save = section.getByRole('button', { name: 'Speichern', exact: true });
     await select.selectOption('allow');
     await save.click();
     await expect(section.getByRole('alert')).toContainText('Write failed');
@@ -71,7 +70,7 @@ test('manages source fallback permission and exact-host rules with retry, refres
     await expect(select).toHaveValue('allow');
     await select.selectOption('deny');
     await save.click();
-    await expect(section.getByRole('status').filter({ hasText: 'Gespeichert: Fallback-Freigabe.' })).toBeVisible();
+    await expect(section.getByRole('status').filter({ hasText: 'News: gespeichert (Fallback-Freigabe).' })).toBeVisible();
     await select.selectOption('inherit');
     await save.click();
     await expect(select).toHaveValue('inherit');
@@ -99,7 +98,7 @@ test('manages source fallback permission and exact-host rules with retry, refres
   } finally { releaseWrite(); }
 });
 
-test('distinguishes identical feeds in different contexts and saves the selected source', async ({ page }) => {
+test('numbers sources that share a title, shows no technical IDs and saves the selected one', async ({ page }) => {
   const sources = [
     { id: '11111111-1111-4111-8111-111111111111', contextId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', externalFeedId: 'feed/42', title: 'News', override: null as boolean | null },
     { id: '22222222-2222-4222-8222-222222222222', contextId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', externalFeedId: 'feed/42', title: 'News', override: null as boolean | null },
@@ -128,15 +127,20 @@ test('distinguishes identical feeds in different contexts and saves the selected
   await page.goto('/');
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
   const section = page.getByRole('region', { name: 'Quellen' });
-  const labels = sources.map(source => `News (feed/42, Kontext ${source.contextId})`);
-  for (const label of labels) {
-    await expect(section.getByLabel(`Fallback-Freigabe für ${label}`, { exact: true })).toHaveValue('inherit');
-    await expect(section.getByRole('button', { name: `Speichern für ${label}`, exact: true })).toBeDisabled();
-  }
-  await section.getByLabel(`Fallback-Freigabe für ${labels[1]}`, { exact: true }).selectOption('allow');
-  await section.getByRole('button', { name: `Speichern für ${labels[1]}`, exact: true }).click();
-  await expect(section.getByRole('status').filter({ hasText: 'Gespeichert: Fallback-Freigabe.' })).toBeVisible();
-  await expect(section.getByLabel(`Fallback-Freigabe für ${labels[1]}`, { exact: true })).toHaveValue('allow');
-  await expect(section.getByLabel(`Fallback-Freigabe für ${labels[0]}`, { exact: true })).toHaveValue('inherit');
+  await expect(section.getByRole('button', { name: /^News \(1\)/ })).toBeVisible();
+  await expect(section.getByRole('button', { name: /^News \(2\)/ })).toBeVisible();
+  await expect(section.getByText(/feed\/42|aaaaaaaa|11111111|22222222/)).toHaveCount(0);
+  await section.getByRole('button', { name: /^News \(2\)/ }).click();
+  const select = section.getByLabel('Fallback-Freigabe', { exact: true });
+  const save = section.getByRole('button', { name: 'Speichern', exact: true });
+  await expect(select).toHaveValue('inherit');
+  await expect(save).toBeDisabled();
+  await select.selectOption('allow');
+  await save.click();
+  await expect(section.getByRole('status').filter({ hasText: 'News (2): gespeichert (Fallback-Freigabe).' })).toBeVisible();
+  await expect(select).toHaveValue('allow');
+  await section.getByRole('button', { name: /^News \(2\)/ }).click();
+  await section.getByRole('button', { name: /^News \(1\)/ }).click();
+  await expect(section.getByLabel('Fallback-Freigabe', { exact: true })).toHaveValue('inherit');
   expect(writes).toEqual([{ method: 'PATCH', path: `/api/v1/sources/${sources[1].id}/fallback-permission`, body: { override: true } }]);
 });

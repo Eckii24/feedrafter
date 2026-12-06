@@ -1,8 +1,7 @@
 import { mkdirSync } from 'node:fs';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mockSettingsApi } from '../helpers/settings-api';
 
-const WHO = 'News (feed-1, Kontext ctx-1)';
 const sourceId = '50000000-0000-4000-8000-000000000001';
 const ids = {
   tech: '30000000-0000-4000-8000-000000000001',
@@ -70,25 +69,35 @@ const openSources = async (page: Page) => {
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
   return page.getByRole('region', { name: 'Quellen' });
 };
+/** One compact row per source; the editor opens inline below it. */
+const sourceRow = (section: Locator) => section.getByRole('button', { name: /^News/ });
+const openEditor = async (section: Locator) => {
+  await sourceRow(section).click();
+  await expect(section.getByRole('button', { name: 'Speichern', exact: true })).toBeVisible();
+};
 
-test('saves default category and default tags per source, add existing, create new and remove', async ({ page }) => {
+test('the row shows the read-only summary; the inline editor saves default category and tags', async ({ page }) => {
   const state = await mockDefaults(page, { tags: [{ id: ids.alpha, label: 'Alpha', archivedAt: null }] });
   const section = await openSources(page);
-  await expect(section.getByRole('heading', { name: 'News' })).toBeVisible();
-  await expect(section.getByText('Stimmen +3 / −1, Gewicht 0.75')).toBeVisible();
-  const category = section.getByLabel(`Kategorie für ${WHO}`, { exact: true });
-  const save = section.getByRole('button', { name: `Speichern für ${WHO}`, exact: true });
+  await expect(sourceRow(section)).toContainText('KI entscheidet');
+  await expect(sourceRow(section)).toContainText('Effektives Gewicht 0,75 (Stimmen +3 / −1)');
+  await expect(sourceRow(section)).toContainText('Alpha');
+  await expect(sourceRow(section)).toHaveAttribute('aria-expanded', 'false');
+  await openEditor(section);
+  const category = section.getByLabel('Kategorie', { exact: true });
+  const save = section.getByRole('button', { name: 'Speichern', exact: true });
   await expect(category).toHaveValue('');
   await expect(save).toBeDisabled();
   await category.selectOption(ids.tech);
   await expect(section.getByText('Ungespeicherte Änderungen')).toBeVisible();
   await save.click();
-  await expect(section.getByRole('status').filter({ hasText: 'Gespeichert: Standardwerte.' })).toBeVisible();
+  await expect(section.getByRole('status').filter({ hasText: 'News: gespeichert (Standardwerte).' })).toBeVisible();
   expect(state.putBodies).toEqual([{ categoryId: ids.tech, tagIds: [ids.alpha] }]);
   await expect(category).toHaveValue(ids.tech);
+  await expect(sourceRow(section)).toContainText('Kategorie: Technik');
   await section.getByRole('button', { name: 'Schlagwort Alpha entfernen' }).click();
   await expect(section.getByRole('button', { name: 'Schlagwort Alpha entfernen' })).toHaveCount(0);
-  const picker = section.getByRole('textbox', { name: `Schlagwort hinzufügen für ${WHO}`, exact: true });
+  const picker = section.getByRole('textbox', { name: 'Schlagwort hinzufügen', exact: true });
   await picker.fill('bet');
   await section.getByRole('button', { name: 'Beta', exact: true }).click();
   await expect(section.getByRole('button', { name: 'Schlagwort Beta entfernen' })).toBeVisible();
@@ -97,24 +106,45 @@ test('saves default category and default tags per source, add existing, create n
   await expect(section.getByRole('button', { name: 'Schlagwort Neu entfernen' })).toBeVisible();
   expect(state.tagPosts).toEqual([{ label: 'Neu' }]);
   await save.click();
-  await expect(section.getByRole('status').filter({ hasText: 'Gespeichert: Standardwerte.' })).toBeVisible();
+  await expect(section.getByRole('status').filter({ hasText: 'News: gespeichert (Standardwerte).' })).toBeVisible();
   expect(state.putBodies[1]).toEqual({ categoryId: ids.tech, tagIds: [ids.beta, ids.created] });
+});
+
+test('Enter and Hinzufügen add a default tag without submitting the page or losing other drafts', async ({ page }) => {
+  const state = await mockDefaults(page);
+  const section = await openSources(page);
+  await openEditor(section);
+  const weight = section.getByLabel('Manueller Ausgleich', { exact: true });
+  await weight.fill('1.5');
+  const picker = section.getByRole('textbox', { name: 'Schlagwort hinzufügen', exact: true });
+  await picker.fill('Alp');
+  await picker.press('Enter');
+  await expect(section.getByRole('button', { name: 'Schlagwort Alpha entfernen' })).toBeVisible();
+  await expect(weight).toHaveValue('1.5');
+  expect(new URL(page.url()).search).toBe('');
+  await picker.fill('Bet');
+  await section.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
+  await expect(section.getByRole('button', { name: 'Schlagwort Beta entfernen' })).toBeVisible();
+  await expect(weight).toHaveValue('1.5');
+  expect(new URL(page.url()).search).toBe('');
+  expect(state.putBodies).toEqual([]);
 });
 
 test('failed sections keep the selection and report what was not saved', async ({ page }) => {
   const state = await mockDefaults(page);
   const section = await openSources(page);
-  const category = section.getByLabel(`Kategorie für ${WHO}`, { exact: true });
-  const weight = section.getByLabel(`Gewicht (manueller Offset) für ${WHO}`, { exact: true });
-  const save = section.getByRole('button', { name: `Speichern für ${WHO}`, exact: true });
+  await openEditor(section);
+  const category = section.getByLabel('Kategorie', { exact: true });
+  const weight = section.getByLabel('Manueller Ausgleich', { exact: true });
+  const save = section.getByRole('button', { name: 'Speichern', exact: true });
   await category.selectOption(ids.tech);
-  await section.getByRole('textbox', { name: `Schlagwort hinzufügen für ${WHO}`, exact: true }).fill('Alp');
+  await section.getByRole('textbox', { name: 'Schlagwort hinzufügen', exact: true }).fill('Alp');
   await section.getByRole('button', { name: 'Alpha', exact: true }).click();
   await weight.fill('2.5');
   state.failPut = 400;
   state.failPatch = true;
   await save.click();
-  await expect(section.getByRole('alert')).toContainText('Nicht gespeichert – Standardwerte: Ungültige Eingabe; Gewicht: Offset failed');
+  await expect(section.getByRole('alert')).toContainText('nicht gespeichert – Standardwerte: Ungültige Eingabe; Ausgleich: Offset failed');
   await expect(section.getByRole('alert')).toContainText('Deine Auswahl bleibt erhalten.');
   expect(state.putBodies).toHaveLength(1);
   expect(state.patchBodies).toEqual([{ manualOffset: 2.5 }]);
@@ -123,7 +153,7 @@ test('failed sections keep the selection and report what was not saved', async (
   await expect(weight).toHaveValue('2.5');
   state.failPatch = false;
   await save.click();
-  await expect(section.getByRole('status').filter({ hasText: 'Gespeichert: Standardwerte, Gewicht.' })).toBeVisible();
+  await expect(section.getByRole('status').filter({ hasText: 'News: gespeichert (Standardwerte, Ausgleich).' })).toBeVisible();
   expect(state.putBodies).toHaveLength(2);
   expect(state.patchBodies).toHaveLength(2);
   await expect(weight).toHaveValue('2.5');
@@ -132,26 +162,32 @@ test('failed sections keep the selection and report what was not saved', async (
 test('choosing KI entscheidet clears the default category; archived defaults stay visible and removable', async ({ page }) => {
   const state = await mockDefaults(page, { category: { id: ids.tech, label: 'Technik', archivedAt: null }, tags: [{ id: ids.archived, label: 'Ruhend', archivedAt: '2026-01-01T00:00:00.000Z' }] });
   const section = await openSources(page);
-  const category = section.getByLabel(`Kategorie für ${WHO}`, { exact: true });
-  await expect(section.getByText('Ruhend (archiviert)')).toBeVisible();
+  await expect(sourceRow(section)).toContainText('Ruhend (archiviert)');
+  await openEditor(section);
+  const category = section.getByLabel('Kategorie', { exact: true });
   await category.selectOption('');
   await section.getByRole('button', { name: 'Schlagwort Ruhend entfernen' }).click();
-  await section.getByRole('button', { name: `Speichern für ${WHO}`, exact: true }).click();
-  await expect(section.getByRole('status').filter({ hasText: 'Gespeichert: Standardwerte.' })).toBeVisible();
+  await section.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(section.getByRole('status').filter({ hasText: 'News: gespeichert (Standardwerte).' })).toBeVisible();
   expect(state.putBodies).toEqual([{ categoryId: null, tagIds: [] }]);
   await expect(category).toHaveValue('');
   await expect(section.getByText('Keine Standard-Schlagwörter.')).toBeVisible();
 });
 
-test('quellen tab fits 320px and 390px and is captured for review', async ({ page }) => {
+test('the list fits 320px and 390px; the list and an open editor are captured for review', async ({ page }) => {
   await mockDefaults(page, { category: { id: ids.tech, label: 'Technik', archivedAt: null }, tags: [{ id: ids.alpha, label: 'Alpha', archivedAt: null }, { id: ids.beta, label: 'Beta', archivedAt: null }] });
   mkdirSync('test-results/c2', { recursive: true });
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
-    await openSources(page);
-    await expect(page.getByRole('heading', { name: 'News' })).toBeVisible();
+    const section = await openSources(page);
+    await expect(sourceRow(section)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    if (width !== 320) await page.screenshot({ path: `test-results/c2/sources-${width}.png`, fullPage: true });
+    if (width !== 320) {
+      await page.screenshot({ path: `test-results/c2/sources-${width}.png`, fullPage: true });
+      await openEditor(section);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: `test-results/c2/sources-${width}-editor.png`, fullPage: true });
+    }
     await page.goto('about:blank');
   }
 });

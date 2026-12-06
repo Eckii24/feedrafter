@@ -10,8 +10,9 @@ type Weight = { positive: number; negative: number; weight: number };
 type Loaded = { sources: SourceRow[]; permissions: Permissions; weights: Record<string, Weight>; categories: TagRef[]; tags: TagRef[] };
 type Note = { tone: 'ok' | 'error'; text: string };
 
-const sectionLabel: Record<Section, string> = { defaults: 'Standardwerte', weight: 'Gewicht', permission: 'Fallback-Freigabe' };
+const sectionLabel: Record<Section, string> = { defaults: 'Standardwerte', weight: 'Ausgleich', permission: 'Fallback-Freigabe' };
 const errorText = (e: unknown) => e instanceof HttpError && e.status === 400 ? 'Ungültige Eingabe' : e instanceof HttpError && e.status === 404 ? 'Quelle nicht gefunden' : e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
+const decimal = (value: number) => value.toLocaleString('de-DE', { maximumFractionDigits: 2 });
 
 async function loadWeights(): Promise<Record<string, Weight>> {
   const weights: Record<string, Weight> = {};
@@ -27,11 +28,32 @@ async function loadWeights(): Promise<Record<string, Weight>> {
   return weights;
 }
 
-/** Source defaults, weight (manual offset) and fallback permission per source; host rules below. Saves per source. */
+/** Human names only: the title, numbered when several sources share it. Technical IDs never appear. */
+function displayNames(rows: SourceRow[]): Map<string, string> {
+  const title = (row: SourceRow) => row.title?.trim() || 'Unbenannte Quelle';
+  const counts = new Map<string, number>();
+  for (const row of rows) counts.set(title(row), (counts.get(title(row)) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  const names = new Map<string, string>();
+  for (const row of rows) {
+    const base = title(row);
+    if ((counts.get(base) ?? 0) < 2) { names.set(row.id, base); continue; }
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    names.set(row.id, `${base} (${n})`);
+  }
+  return names;
+}
+
+/**
+ * Sources as a compact list: one row per source with its defaults; a row opens one inline editor
+ * (category, default tags, manual offset, fallback permission). Each source saves on its own.
+ */
 export function SourceSettings({ online }: { online: boolean }) {
   const [data, setData] = useState<Loaded | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [notes, setNotes] = useState<Record<string, Note>>({});
+  const [openId, setOpenId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [stale, setStale] = useState(true);
   const [writing, setWriting] = useState(false);
@@ -82,7 +104,7 @@ export function SourceSettings({ online }: { online: boolean }) {
     }
     if (section === 'weight') {
       const value = parseOffset(draft.offset ?? '');
-      if (value === null) throw new Error('Gewicht ist keine Zahl');
+      if (value === null) throw new Error('Manueller Ausgleich ist keine Zahl');
       await request(`${path}/preference`, mutation('PATCH', { manualOffset: value }));
       return onSource({ manualOffset: value });
     }
@@ -91,7 +113,7 @@ export function SourceSettings({ online }: { online: boolean }) {
     return (current: Loaded): Loaded => ({ ...current, permissions: { ...current.permissions, sources: current.permissions.sources.map(item => item.id === row.id ? { ...item, override } : item) } });
   }
 
-  async function save(row: SourceRow, event: FormEvent) {
+  async function save(row: SourceRow, name: string, event: FormEvent) {
     event.preventDefault();
     if (locked || writes.current || !data) return;
     const draft = drafts[row.id] ?? {};
@@ -106,8 +128,8 @@ export function SourceSettings({ online }: { online: boolean }) {
     }
     setDrafts(current => clearSaved(current, row.id, saved));
     setNotes(current => ({ ...current, [row.id]: failed.length
-      ? { tone: 'error', text: `Nicht gespeichert – ${failed.join('; ')}. Deine Auswahl bleibt erhalten.` }
-      : { tone: 'ok', text: `Gespeichert: ${saved.map(section => sectionLabel[section]).join(', ')}.` } }));
+      ? { tone: 'error', text: `${name}: nicht gespeichert – ${failed.join('; ')}. Deine Auswahl bleibt erhalten.` }
+      : { tone: 'ok', text: `${name}: gespeichert (${saved.map(section => sectionLabel[section]).join(', ')}).` } }));
     await load();
     writes.current = false; setWriting(false);
   }
@@ -130,11 +152,15 @@ export function SourceSettings({ online }: { online: boolean }) {
     ? <p role="alert" className="text-sm text-red-800">{value.text}</p>
     : <p role="status" className="text-sm text-emerald-800">{value.text}</p>);
   const inputClass = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-500';
+  const primary = 'min-h-11 rounded-lg border border-brand-700 bg-brand-700 px-4 text-sm font-semibold text-white disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-600';
+  const chip = 'inline-flex max-w-full items-center rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-900 ring-1 ring-brand-100';
+
+  const names = data ? displayNames(data.sources) : new Map<string, string>();
 
   return <section aria-labelledby="sources-heading" className="space-y-4">
     <div>
       <h2 id="sources-heading" className="text-lg font-semibold text-slate-900">Quellen</h2>
-      <p className="mt-1 text-sm text-slate-600">Standard-Kategorie und Standard-Schlagwörter gelten für künftig klassifizierte Artikel der Quelle; „KI entscheidet“ lässt die Kategorie vom Klassifikator wählen. Bestehende Artikel werden nicht geändert. Gewicht ist ein manueller Offset zu den Stimmen.</p>
+      <p className="mt-1 text-sm text-slate-600">Standard-Kategorie und Standard-Schlagwörter gelten für künftig klassifizierte Artikel der Quelle; „KI entscheidet“ lässt die Kategorie vom Klassifikator wählen. Bestehende Artikel werden nicht geändert. Das effektive Gewicht ergibt sich aus den Stimmen und dem manuellen Ausgleich.</p>
     </div>
     {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Änderungen an Quellen sind nicht möglich.</p>}
     {loading && <p role="status" className="text-sm text-slate-600">Quellen werden geladen…</p>}
@@ -142,15 +168,14 @@ export function SourceSettings({ online }: { online: boolean }) {
       <button type="button" disabled={!online || !navigator.onLine || writing || loading} onClick={() => void load()} className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium">Erneut laden</button></div>}
     {data && <>
       {data.sources.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-slate-600">Keine Quellen.</p>}
-      <ul className="space-y-4">{data.sources.map((row, index) => {
+      <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">{data.sources.map(row => {
+        const name = names.get(row.id) ?? 'Unbenannte Quelle';
         const permission = data.permissions.sources.find(source => source.id === row.id);
         const weight = data.weights[row.id];
         const draft = drafts[row.id] ?? {};
-        const name = row.title?.trim() || 'Unbenannte Quelle';
-        const rowId = `source-${index}`;
-        const feed = permission?.externalFeedId ?? '–';
-        const context = permission?.contextId ?? '–';
-        const who = `${name} (${feed}, Kontext ${context})`;
+        const isOpen = openId === row.id;
+        const panelId = `source-panel-${row.id}`;
+        const dirty = changedSections(row, permission?.override ?? null, draft).length > 0;
         const category = draft.categoryId ?? row.defaultCategory?.id ?? '';
         const tags = draft.tags ?? row.defaultTags;
         const offset = draft.offset ?? String(row.manualOffset);
@@ -158,41 +183,52 @@ export function SourceSettings({ online }: { online: boolean }) {
         const active = data.categories.filter(item => !item.archivedAt && item.id !== fallbackCategoryId);
         const current = data.categories.find(item => item.id === category);
         const options = current && !active.some(item => item.id === current.id) ? [current, ...active] : active;
-        const dirty = changedSections(row, permission?.override ?? null, draft).length > 0;
         const blocked = locked || !permission;
-        return <li key={row.id} className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-            <h3 className="min-w-0 wrap-anywhere text-base font-semibold text-slate-900">{name}</h3>
-            <p className="text-sm text-slate-600">{row.articleCount} Artikel · {row.unreadCount} ungelesen</p>
-          </div>
-          <p className="mt-1 wrap-anywhere text-xs text-slate-500">Stimmen {weight ? `+${weight.positive} / −${weight.negative}, Gewicht ${weight.weight}` : 'nicht verfügbar'} · Feed {feed} · Kontext {context}</p>
-          <form className="mt-4 space-y-4" onSubmit={event => void save(row, event)}>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${rowId}-category`} className="text-sm font-medium text-slate-700">Kategorie<span className="sr-only"> für {who}</span></label>
-                <select id={`${rowId}-category`} value={category} disabled={blocked} onChange={event => setDraft(row.id, { categoryId: event.target.value })} className={inputClass}>
-                  <option value="">KI entscheidet</option>
-                  {options.map(item => <option key={item.id} value={item.id} disabled={!!item.archivedAt}>{item.label}{item.archivedAt ? ' (archiviert)' : ''}</option>)}
-                </select></div>
-              <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${rowId}-weight`} className="text-sm font-medium text-slate-700">Gewicht (manueller Offset)<span className="sr-only"> für {who}</span></label>
-                <input id={`${rowId}-weight`} type="number" step="any" inputMode="decimal" value={offset} disabled={blocked} onChange={event => setDraft(row.id, { offset: event.target.value })} className={inputClass} /></div>
-              <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${rowId}-permission`} className="text-sm font-medium text-slate-700">Fallback-Freigabe<span className="sr-only"> für {who}</span></label>
-                <select id={`${rowId}-permission`} value={choice} disabled={blocked} onChange={event => setDraft(row.id, { permission: event.target.value as Choice })} className={inputClass}>
-                  <option value="inherit">Standardregel</option><option value="allow">Erlauben</option><option value="deny">Verbieten</option>
-                </select></div>
-            </div>
-            <fieldset className="min-w-0 space-y-2">
-              <legend className="mb-2 text-sm font-medium text-slate-700">Standard-Schlagwörter<span className="sr-only"> für {who}</span></legend>
-              <TagChips tags={tags} disabled={blocked} empty="Keine Standard-Schlagwörter." onRemove={tag => setDraft(row.id, { tags: tags.filter(item => item.id !== tag.id) })} />
-              <TagPicker label={`Schlagwort hinzufügen für ${who}`} options={data.tags} attached={new Set(tags.map(tag => tag.id))} disabled={blocked}
-                onPick={async tag => { setDraft(row.id, { tags: [...tags, tag] }); return true; }}
-                onCreate={async label => { const tag = await createTag(label); setDraft(row.id, { tags: [...tags, tag] }); await load(); return true; }} />
-            </fieldset>
-            <div className="flex flex-wrap items-center gap-3">
-              <button type="submit" disabled={blocked || !dirty || writing} className="min-h-11 rounded-lg border border-brand-700 bg-brand-700 px-4 text-sm font-semibold text-white disabled:opacity-40">Speichern<span className="sr-only"> für {who}</span></button>
-              {dirty && !writing && <span className="text-sm text-slate-600">Ungespeicherte Änderungen</span>}
-              {note(notes[row.id])}
-            </div>
-          </form>
+        const defaultCategoryText = row.defaultCategory ? `${row.defaultCategory.label}${row.defaultCategory.archivedAt ? ' (archiviert)' : ''}` : 'KI entscheidet';
+        return <li key={row.id}>
+          <button type="button" aria-expanded={isOpen} aria-controls={panelId} onClick={() => setOpenId(isOpen ? null : row.id)}
+            className="grid min-h-11 w-full gap-1.5 px-4 py-3 text-left hover:bg-slate-50 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.6fr)] sm:items-center sm:gap-4">
+            <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+              <span className="min-w-0 wrap-anywhere font-semibold text-slate-900">{name}</span>
+              {dirty && <span className="text-xs font-medium text-amber-800">ungespeichert</span>}
+            </span>
+            <span className="text-sm text-slate-600">{row.articleCount} Artikel · {row.unreadCount} ungelesen · Kategorie: {defaultCategoryText}</span>
+            <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {tags.length === 0 ? <span className="text-sm text-slate-500">Keine Standard-Schlagwörter</span>
+                : tags.map(tag => <span key={tag.id} className={chip}><span className="wrap-anywhere">{tag.label}{tag.archivedAt ? ' (archiviert)' : ''}</span></span>)}
+              <span className="basis-full text-sm text-slate-700">{weight ? `Effektives Gewicht ${decimal(weight.weight)} (Stimmen +${weight.positive} / −${weight.negative})` : 'Gewicht nicht verfügbar'}</span>
+            </span>
+          </button>
+          {isOpen && <div id={panelId} className="border-t border-slate-200 bg-slate-50 px-4 py-4">
+            <form className="space-y-4" onSubmit={event => void save(row, name, event)}>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-category`} className="text-sm font-medium text-slate-700">Kategorie</label>
+                  <select id={`${panelId}-category`} value={category} disabled={blocked} onChange={event => setDraft(row.id, { categoryId: event.target.value })} className={inputClass}>
+                    <option value="">KI entscheidet</option>
+                    {options.map(item => <option key={item.id} value={item.id} disabled={!!item.archivedAt}>{item.label}{item.archivedAt ? ' (archiviert)' : ''}</option>)}
+                  </select></div>
+                <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-offset`} className="text-sm font-medium text-slate-700">Manueller Ausgleich</label>
+                  <input id={`${panelId}-offset`} type="number" step="any" inputMode="decimal" aria-describedby={`${panelId}-offset-hint`} value={offset} disabled={blocked} onChange={event => setDraft(row.id, { offset: event.target.value })} className={inputClass} />
+                  <span id={`${panelId}-offset-hint`} className="text-xs text-slate-600">Wird zu den abklingenden Stimmen addiert.</span></div>
+                <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-permission`} className="text-sm font-medium text-slate-700">Fallback-Freigabe</label>
+                  <select id={`${panelId}-permission`} value={choice} disabled={blocked} onChange={event => setDraft(row.id, { permission: event.target.value as Choice })} className={inputClass}>
+                    <option value="inherit">Standardregel</option><option value="allow">Erlauben</option><option value="deny">Verbieten</option>
+                  </select></div>
+              </div>
+              <fieldset className="min-w-0 space-y-2">
+                <legend className="mb-2 text-sm font-medium text-slate-700">Standard-Schlagwörter</legend>
+                <TagChips tags={tags} disabled={blocked} empty="Keine Standard-Schlagwörter." onRemove={tag => setDraft(row.id, { tags: tags.filter(item => item.id !== tag.id) })} />
+                <TagPicker label="Schlagwort hinzufügen" options={data.tags} attached={new Set(tags.map(tag => tag.id))} disabled={blocked}
+                  onPick={async tag => { setDraft(row.id, { tags: [...tags, tag] }); return true; }}
+                  onCreate={async label => { const tag = await createTag(label); setDraft(row.id, { tags: [...tags, tag] }); await load(); return true; }} />
+              </fieldset>
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="submit" disabled={blocked || !dirty || writing} className={primary}>Speichern</button>
+                {dirty && !writing && <span className="text-sm text-slate-700">Ungespeicherte Änderungen</span>}
+                {note(notes[row.id])}
+              </div>
+            </form>
+          </div>}
         </li>;
       })}</ul>
 
@@ -205,7 +241,7 @@ export function SourceSettings({ online }: { online: boolean }) {
         <form className="grid gap-3 sm:grid-cols-[1fr_12rem_auto] sm:items-end" onSubmit={event => void saveHost(event)}>
           <label className="flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-700">Exakter Host<input required maxLength={1024} value={host} disabled={locked} onChange={event => setHost(event.target.value)} className={inputClass} /></label>
           <div className="flex min-w-0 flex-col gap-1"><label htmlFor="host-permission" className="text-sm font-medium text-slate-700">Freigabe</label><select id="host-permission" value={hostAllowed} disabled={locked} onChange={event => setHostAllowed(event.target.value as 'allow' | 'deny')} className={inputClass}><option value="allow">Erlauben</option><option value="deny">Verbieten</option></select></div>
-          <button type="submit" disabled={locked || !host.trim()} className="min-h-11 rounded-lg border border-brand-700 bg-brand-700 px-4 text-sm font-semibold text-white disabled:opacity-40">Host-Regel speichern</button>
+          <button type="submit" disabled={locked || !host.trim()} className={primary}>Host-Regel speichern</button>
         </form>
         {note(hostNote)}
       </section>
