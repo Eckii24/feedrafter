@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
 import { runImport } from '../../src/server/adapters/postgres/import-jobs.js';
-import { ICON_FAILURE_TTL_MS, ICON_TTL_MS, SourceIcons } from '../../src/server/adapters/postgres/source-icon-store.js';
+import { ICON_TTL_MS, SourceIcons } from '../../src/server/adapters/postgres/source-icon-store.js';
 import { ICON_MAX_BYTES } from '../../src/server/adapters/freshrss/icons.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import type { FreshRssEntry, FreshRssPort, FreshRssSubscription } from '../../src/server/ports/freshrss.js';
@@ -94,17 +94,18 @@ describe('favicons', () => {
     expect(fetched).toEqual([]);
   });
 
-  it('rejects types outside the allowlist and oversized bodies, and negative-caches the failure for a day', async () => {
+  it('rejects types outside the allowlist and oversized bodies, and retries the failure after 15 minutes', async () => {
     for (const bad of [ok('text/html', '<script>1</script>'), ok('application/octet-stream'), ok('image/png', new Uint8Array(ICON_MAX_BYTES + 1)), () => new Response('x', { status: 500 }), () => { throw new Error('offline'); }]) {
       reset(); responder = bad;
       const id = await source('Failing', '0a1b2c3d');
       const response = await icon(id);
       expect(response.statusCode).toBe(404);
+      expect(response.headers['cache-control']).toBe('no-store');
       expect(response.headers['content-type']).toMatch(/json/);
       expect(response.json().error.code).toBe('NOT_FOUND');
       expect((await icon(id)).statusCode).toBe(404);
       expect(fetched).toHaveLength(1);
-      clock = new Date(clock.getTime() + ICON_FAILURE_TTL_MS - 60_000);
+      clock = new Date(clock.getTime() + 14 * 60_000);
       expect((await icon(id)).statusCode).toBe(404);
       expect(fetched).toHaveLength(1);
       clock = new Date(clock.getTime() + 120_000);

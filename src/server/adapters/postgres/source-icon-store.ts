@@ -2,7 +2,7 @@ import type pg from 'pg';
 import { fetchFreshRssIcon, ICON_CONTENT_TYPES, isIconKey, type FetchedIcon } from '../freshrss/icons.js';
 
 export const ICON_TTL_MS = 7 * 86_400_000;
-export const ICON_FAILURE_TTL_MS = 86_400_000;
+const ICON_FAILURE_TTL_MS = 15 * 60_000;
 
 export const sourceIconUrl = (id: string, iconKey: string | null) => iconKey === null ? null : `/api/v1/sources/${id}/icon`;
 

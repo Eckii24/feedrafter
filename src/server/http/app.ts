@@ -275,7 +275,7 @@ export async function buildHttpApp(deps: HttpDependencies) {
   // Cached FreshRSS favicon; the advertised icon URL is never requested, only the configured FreshRSS host.
   app.get<{ Params: { id: string } }>('/api/v1/sources/:id/icon', { schema: { params: idParams, response: { 400: errorSchema, 403: errorSchema, 404: errorSchema, 500: errorSchema } } }, async (request, reply) => {
     const icon = await deps.icons?.get(request.params.id);
-    if (!icon) return reply.code(404).send(notFound(request.id));
+    if (!icon) return reply.header('cache-control', 'no-store').code(404).send(notFound(request.id));
     return reply.type(icon.contentType).header('x-content-type-options', 'nosniff').header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox").header('cache-control', 'private, max-age=86400').send(icon.bytes);
   });
   // AC8: a summary is generated only on this explicit request, never on import.
