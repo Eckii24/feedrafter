@@ -1,4 +1,5 @@
 import { automaticTagSlots } from '../../../shared/tag-policy.js';
+import { readTagPolicy } from './tag-policy-store.js';
 import { isProcessableContentQuality } from '../../domain/content-quality.js';
 import type pg from 'pg';
 import { copyRequestModel, validateRequestModel, type RequestModel } from '../../application/score-context-request.js';
@@ -76,7 +77,9 @@ export class TagTaskInputStore {
       // Bound the legacy catalog during catch-up. Exact mentions rank ahead of general options.
       const options = await client.query<{ label: string; active_count: number }>(`select label, count(*) over()::int as active_count from tags
         where archived_at is null order by (strpos(lower($1), key) > 0) desc, label, id limit 300`, [`${a.title ?? ''}\n${d.label}\n${selected.text.slice(0, 16000)}`]);
-      const input: TagTaskInput = { existingTags: options.rows.map(tag => tag.label), newTagLimit: automaticTagSlots(options.rows[0]?.active_count ?? 0), basis: { taskId: t.id, executionToken: t.execution_token!, articleId: a.id, generation: t.generation, prerequisiteTaskId: t.prerequisite_id, prerequisiteGeneration: p.generation, categoryPrerequisiteId: p.prerequisite_id, title: a.title, categoryId: a.category_id, contentRevision: a.content_revision, contentText: selected.text, assignmentRevision: a.assignment_revision, catalogEpoch: epoch.rows[0].revision, articleInputHash: hash, prerequisiteReceipt: receipt, ...(chain && root ? { chainRoot: root, chainConsumer: chain } : {}) }, title: a.title, category: d.label, content: selected.text, generator };
+      // The share lock on the epoch above fences policy changes, so this policy belongs to the revision in the basis.
+      const policy = await readTagPolicy(client);
+      const input: TagTaskInput = { existingTags: options.rows.map(tag => tag.label), newTagLimit: automaticTagSlots(options.rows[0]?.active_count ?? 0, policy), basis: { taskId: t.id, executionToken: t.execution_token!, articleId: a.id, generation: t.generation, prerequisiteTaskId: t.prerequisite_id, prerequisiteGeneration: p.generation, categoryPrerequisiteId: p.prerequisite_id, title: a.title, categoryId: a.category_id, contentRevision: a.content_revision, contentText: selected.text, assignmentRevision: a.assignment_revision, catalogEpoch: epoch.rows[0].revision, articleInputHash: hash, prerequisiteReceipt: receipt, ...(chain && root ? { chainRoot: root, chainConsumer: chain } : {}) }, title: a.title, category: d.label, content: selected.text, generator };
       await client.query('commit');
       return { kind: 'loaded', input };
     } catch (error) { await client.query('rollback'); throw error; }

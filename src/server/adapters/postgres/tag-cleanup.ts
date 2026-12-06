@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { AUTOMATIC_TAG_CATALOG_LIMIT, TAG_CLEANUP_TARGET } from '../../../shared/tag-policy.js';
+import { readTagPolicy } from './tag-policy-store.js';
 
 type Tag = { id: string; key: string };
 type TagRef = { id: string; label: string };
@@ -41,16 +41,18 @@ export async function refreshTagCleanup(pool: pg.Pool, previousRevision?: number
     const revision = (await client.query<{ revision: number }>('select revision from catalog_epoch where id=1 for share')).rows[0]?.revision;
     if (revision === undefined) throw new Error('Missing catalog epoch');
     if (revision !== previousRevision) {
+      // Policy changes advance the epoch under an exclusive lock, so this policy matches the revision read above.
+      const { catalogLimit, cleanupTarget } = await readTagPolicy(client);
       const active = (await client.query<{ n: number }>('select count(*)::int as n from tags where archived_at is null')).rows[0]!.n;
-      if (active >= AUTOMATIC_TAG_CATALOG_LIMIT) {
+      if (active >= catalogLimit) {
         const options = await client.query<Tag>(`select id, key from tags t where archived_at is null
           order by (select count(*) from article_tags at where at.tag_id=t.id) desc, length(label), key, id limit 400`);
-        const suggestions = propose(options.rows, Math.min(60, active - TAG_CLEANUP_TARGET));
+        const suggestions = propose(options.rows, Math.min(60, active - cleanupTarget));
         await client.query('delete from tag_merge_suggestions');
         if (suggestions.length) await client.query(`insert into tag_merge_suggestions (source_tag_id,target_tag_id,source_key,target_key)
           select source_tag_id,target_tag_id,source_key,target_key
           from jsonb_to_recordset($1::jsonb) as p(source_tag_id uuid,target_tag_id uuid,source_key text,target_key text)`, [JSON.stringify(suggestions)]);
-      } else if (active <= TAG_CLEANUP_TARGET) await client.query('delete from tag_merge_suggestions');
+      } else if (active <= cleanupTarget) await client.query('delete from tag_merge_suggestions');
       // Now between high and low watermarks: keep valid suggestions from the last run.
     }
     await client.query('commit');

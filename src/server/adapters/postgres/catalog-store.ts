@@ -1,4 +1,4 @@
-import { AUTOMATIC_TAG_CATALOG_LIMIT, automaticTagSlots } from '../../../shared/tag-policy.js';
+import { automaticTagSlots, DEFAULT_TAG_POLICY } from '../../../shared/tag-policy.js';
 import { isProcessableContentQuality } from "../../domain/content-quality.js";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { validateModelRoleSettings, type ModelRoleSettings } from "../../../shared/settings.js";
@@ -7,7 +7,7 @@ import { fallbackCategoryId, normalizeTagLabel } from "../../../shared/taxonomy.
 import { articleFingerprint, decodeHandoffReceiptV1, readHandoffReceipt, type ChainMetadataV1, type HandoffReceiptV1 } from "../../domain/article-handoff.js";
 import type { Database } from "./client.js";
 import { articleContents, articleTags, catalogEpoch, categories, modelRoles, scoreCategoryPrompts, scoreDefinitions, tags } from "./schema/enrichment.js";
-import { articles } from "./schema/import.js";
+import { appSettings, articles } from "./schema/import.js";
 import { processingTasks } from "./schema/processing.js";
 
 /** How the category was chosen; recorded in the task result. Manual or earlier assignments are kept, never replaced. */
@@ -256,6 +256,14 @@ export class CatalogStore {
     }
   }
 
+  /** New automatic tags still allowed in this run. Callers hold the exclusive epoch lock, which also serializes policy changes. */
+  private async automaticSlots(tx: Transaction): Promise<number> {
+    const [settings] = await tx.select({ catalogLimit: appSettings.tagCatalogLimit, newTagsPerArticle: appSettings.tagNewPerArticle }).from(appSettings).where(eq(appSettings.id, 1));
+    const policy = settings ?? DEFAULT_TAG_POLICY;
+    const active = await tx.select({ id: tags.id }).from(tags).where(isNull(tags.archivedAt)).limit(policy.catalogLimit);
+    return automaticTagSlots(active.length, policy);
+  }
+
   // RejectTagCandidate must escape the transaction before being translated to null.
   async publishTagCandidateInTransaction(tx: Transaction, candidate: TagCandidate, at: Date): Promise<TagPublication | null> {
     return this.publishTagCandidateInternal(tx, candidate, at, false);
@@ -300,7 +308,8 @@ export class CatalogStore {
           let [tag] = await tx.select().from(tags).where(keyMatch);
           if (!tag) {
             // Under the exclusive epoch lock, including concurrent manual catalog changes.
-            newSlots ??= automaticTagSlots((await tx.select({ id: tags.id }).from(tags).where(isNull(tags.archivedAt)).limit(AUTOMATIC_TAG_CATALOG_LIMIT)).length);
+            // The stored policy is read here, under the same lock that fences policy changes.
+            newSlots ??= await this.automaticSlots(tx);
             if (newSlots === 0) continue; // Safe to publish other valid existing tags.
             const [inserted] = await tx.insert(tags).values({ label, key: '' }).onConflictDoNothing({ target: tags.key }).returning();
             if (inserted) { created = true; newSlots--; tag = inserted; }

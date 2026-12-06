@@ -18,6 +18,8 @@ import type { ScoreDefinitionInput } from '../../shared/scores.js';
 import { PreferenceStore, type FeedbackTarget } from '../adapters/postgres/preference-store.js';
 import { tagCleanupGroups } from '../adapters/postgres/tag-cleanup.js';
 import { TagMergeStore } from '../adapters/postgres/tag-merge-store.js';
+import { TagPolicyStore } from '../adapters/postgres/tag-policy-store.js';
+import { TAG_POLICY_BOUNDS, type TagPolicy } from '../../shared/tag-policy.js';
 import { PreferenceAdminStore, type PreferenceKind, type PreferenceQuery } from '../adapters/postgres/preference-admin-store.js';
 import { ReaderSettingsStore, type ReaderSettings } from '../adapters/postgres/reader-settings-store.js';
 import { sourceIconUrl, type SourceIcons } from '../adapters/postgres/source-icon-store.js';
@@ -155,6 +157,10 @@ export async function buildHttpApp(deps: HttpDependencies) {
       const body = request.body as Record<string, unknown>;
       const key = request.routeOptions.url === '/api/v1/settings/preferences' ? 'halfLifeDays' : /^\/api\/v1\/(tags|sources|categories)\/:id\/preference$/.test(request.routeOptions.url ?? '') ? 'manualOffset' : null;
       if (key && (typeof body[key] !== 'number' || !Number.isFinite(body[key]) || (key === 'halfLifeDays' && body[key] <= 0))) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
+    }
+    // Fastify coerces strings and booleans to integers; a policy value must really be a JSON number.
+    if (request.method === 'PATCH' && request.routeOptions.url === '/api/v1/settings/tag-policy' && request.body && typeof request.body === 'object' && !Array.isArray(request.body)) {
+      if (Object.values(request.body).some(value => typeof value !== 'number')) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
     }
     if (request.method === 'POST' && request.routeOptions.url === '/api/v1/tags/merge' && request.body && typeof request.body === 'object' && !Array.isArray(request.body)) {
       const body = request.body as Record<string, unknown>;
@@ -443,6 +449,20 @@ export async function buildHttpApp(deps: HttpDependencies) {
   });
   app.get('/api/v1/settings/preferences', { schema: { response: { 200: preferenceSettings, ...commonResponses } } }, async () => preferenceAdmin.settings());
   app.patch<{ Body: { halfLifeDays: number } }>('/api/v1/settings/preferences', { schema: { body: { ...preferenceSettings, additionalProperties: false }, response: { 200: preferenceSettings, ...commonResponses } } }, async request => preferenceAdmin.setHalfLife(request.body.halfLifeDays));
+  const tagPolicyStore = new TagPolicyStore(deps.pool);
+  const tagPolicyProperties = {
+    catalogLimit: { type: 'integer', minimum: TAG_POLICY_BOUNDS.catalogLimit.min, maximum: TAG_POLICY_BOUNDS.catalogLimit.max },
+    newTagsPerArticle: { type: 'integer', minimum: TAG_POLICY_BOUNDS.newTagsPerArticle.min, maximum: TAG_POLICY_BOUNDS.newTagsPerArticle.max },
+    cleanupTarget: { type: 'integer', minimum: 1, maximum: TAG_POLICY_BOUNDS.catalogLimit.max - 1 },
+  } as const;
+  const tagPolicySchema = { type: 'object', additionalProperties: false, required: ['catalogLimit', 'newTagsPerArticle', 'cleanupTarget'], properties: tagPolicyProperties } as const;
+  app.get('/api/v1/settings/tag-policy', { schema: { response: { 200: tagPolicySchema, ...commonResponses } } }, async () => tagPolicyStore.get());
+  app.patch<{ Body: Partial<TagPolicy> }>('/api/v1/settings/tag-policy', { schema: { body: { type: 'object', additionalProperties: false, minProperties: 1, properties: tagPolicyProperties }, response: { 200: tagPolicySchema, ...commonResponses } } }, async (request, reply) => {
+    const result = await tagPolicyStore.patch(request.body);
+    if (result.kind === 'invalid') return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: result.message, requestId: request.id } });
+    broadcast('settings.changed', 'tag-policy');
+    return result.policy;
+  });
   const readerSettingsSchema = { type: 'object', additionalProperties: false, required: ['read', 'sort', 'scoreId', 'direction'], properties: { read: { enum: ['unread', 'all', 'read', 'favorites'] }, sort: { enum: ['date', 'title', 'score'] }, scoreId: { type: ['string', 'null'], format: 'uuid' }, direction: { enum: ['desc', 'asc'] } } } as const;
   const readerSettings = new ReaderSettingsStore(deps.pool);
   app.get('/api/v1/settings/reader', { schema: { response: { 200: readerSettingsSchema, ...commonResponses } } }, async () => readerSettings.get());
