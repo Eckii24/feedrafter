@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 
-export type Changes = { all: boolean; ids: Set<string>; activity: boolean };
+/**
+ * `all`: reload the list (unscoped or unknown change). `visible`: refresh every row on screen (a truncated batch).
+ * `ids`: refresh these articles' rows, scores and open detail. Row refreshes never reload the list, so a row
+ * marked as read keeps its place until the user navigates or reloads.
+ */
+export type Changes = { all: boolean; visible: boolean; ids: Set<string>; activity: boolean };
 export type LiveState = 'connecting' | 'open' | 'closed';
 
-/** The server truncates articleIds at 100; a full batch means "anything may have changed". */
+/** The server truncates articleIds at 100. */
 const FULL_BATCH = 100;
 /** Trailing throttle: at most one flush per second, however many messages arrive. */
 const FLUSH_MS = 1000;
 
-const emptyChanges = (): Changes => ({ all: false, ids: new Set(), activity: false });
+const emptyChanges = (): Changes => ({ all: false, visible: false, ids: new Set(), activity: false });
 
 /**
  * Subscribes to /api/v1/events and coalesces messages. `onChanges` runs at most once per second.
@@ -34,19 +39,24 @@ export function useLiveUpdates(onChanges: (changes: Changes) => void): LiveState
       setState('open');
       if (!opened) { opened = true; return; }
       // Reconnect: messages may have been missed, so reload everything once (in place).
-      pending = { all: true, ids: new Set(), activity: true };
+      pending = { all: true, visible: true, ids: new Set(), activity: true };
       if (timer !== undefined) window.clearTimeout(timer);
       flush();
     };
     events.onerror = () => setState(events.readyState === EventSource.CLOSED ? 'closed' : 'connecting');
     events.onmessage = (event: MessageEvent<string>) => {
-      let data: { type?: unknown; articleIds?: unknown };
+      let data: { type?: unknown; articleIds?: unknown; entityId?: unknown };
       try { data = JSON.parse(event.data) as typeof data; } catch { pending.all = true; schedule(); return; }
+      // An article was read, mailed, tagged or categorised: refresh that article only.
+      if (data.type === 'article.changed') {
+        if (typeof data.entityId === 'string') pending.ids.add(data.entityId); else pending.all = true;
+        schedule(); return;
+      }
       if (data.type !== 'activity.changed') { pending.all = true; schedule(); return; }
       pending.activity = true;
-      const ids = Array.isArray(data.articleIds) ? data.articleIds.filter((id): id is string => typeof id === 'string') : [];
-      if (!Array.isArray(data.articleIds) || ids.length >= FULL_BATCH) pending.all = true;
-      for (const id of ids) pending.ids.add(id);
+      if (!Array.isArray(data.articleIds)) { pending.all = true; schedule(); return; }
+      for (const id of data.articleIds) if (typeof id === 'string') pending.ids.add(id);
+      if (data.articleIds.length >= FULL_BATCH) pending.visible = true;
       schedule();
     };
     return () => {

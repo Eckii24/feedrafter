@@ -50,11 +50,16 @@ export default function App() {
   const visibleRef = useRef(new Set<string>());
   visibleRef.current = new Set(ids);
 
-  // Events only mark what changed; the list and the open article reload at most once per second.
+  // Events mark what changed, applied at most once per second. Unscoped changes reload the list; article changes
+  // refresh only their rows in place, so a row marked as read keeps its place until navigation or reload.
   const live = useLiveUpdates((changes: Changes) => {
     if (!readerRef.current) return;
     if (changes.activity) setPulse(n => n + 1);
-    if (changes.all || [...changes.ids].some(id => visibleRef.current.has(id))) setReload(n => n + 1);
+    if (changes.all) setReload(n => n + 1);
+    else {
+      const rows = changes.visible ? [...visibleRef.current] : [...changes.ids].filter(id => visibleRef.current.has(id));
+      if (rows.length) void refreshRows(rows);
+    }
     const open = expandedRef.current;
     if (open && (changes.all || changes.ids.has(open))) setToken(n => n + 1);
   });
@@ -87,6 +92,17 @@ export default function App() {
     setFilters(current => ({ ...current, ...next }));
     setCursors([]);
     setNotice('');
+  }
+  /** Refreshes read state, mail state and scores of these rows in place; the list is neither reloaded nor reordered. */
+  async function refreshRows(rowIds: string[]) {
+    listScores.refresh(rowIds);
+    const fresh = await Promise.all(rowIds.map(id => request<Article>(`/api/v1/articles/${encodeURIComponent(id)}`).catch(() => null)));
+    const byId = new Map(fresh.flatMap(article => article ? [[article.id, article] as const] : []));
+    if (byId.size === 0) return;
+    list.setPage(current => current && { ...current, items: current.items.map(item => {
+      const next = byId.get(item.id);
+      return next ? { ...item, isRead: next.isRead, mailState: next.mailState } : item;
+    }) });
   }
   function patchArticle(id: string, patch: Partial<Article>) {
     list.setPage(current => current && { ...current, items: current.items.map(item => item.id === id ? { ...item, ...patch } : item) });

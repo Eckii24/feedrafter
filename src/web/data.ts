@@ -56,7 +56,14 @@ export function useListScores(ids: string[], online: boolean, reload: number) {
       .catch(e => { if (!isAbort(e)) setFailed(true); });
     return () => controller.abort();
   }, [key, online, reload]);
-  return { scores, failed };
+  /** Merges fresh scores for these articles only; the rest of the page keeps its values. */
+  const refresh = (changed: string[]) => {
+    if (!online || changed.length === 0) return;
+    request<{ items: { articleId: string; scores: ListScoreResult[] }[] }>(`/api/v1/article-scores?ids=${encodeURIComponent(changed.join(','))}`)
+      .then(result => { setScores(current => ({ ...current, ...Object.fromEntries(result.items.map(item => [item.articleId, item.scores])) })); setFailed(false); })
+      .catch(() => { setFailed(true); });
+  };
+  return { scores, failed, refresh };
 }
 
 /** Polls the worker state every 15 s and whenever `pulse` changes (live events). */

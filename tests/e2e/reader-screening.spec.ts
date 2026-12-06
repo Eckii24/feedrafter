@@ -200,6 +200,56 @@ test.describe('reader screening core paths', () => {
     });
   }
 
+  test('tags added with Enter or Hinzufügen in an expanded article stay on the page', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    await rowButton(page, /Erster Artikel/).click();
+    const tags = page.getByRole('region', { name: 'Kategorie und Schlagwörter' });
+    const picker = tags.getByRole('textbox', { name: 'Schlagwort hinzufügen' });
+    await picker.fill('Sicher');
+    await picker.press('Enter');
+    await expect(tags.getByRole('listitem').filter({ hasText: 'Sicherheit' })).toBeVisible();
+    await picker.fill('Neues Enter');
+    await picker.press('Enter');
+    await expect(tags.getByRole('listitem').filter({ hasText: 'Neues Enter' })).toBeVisible();
+    await picker.fill('Kuber');
+    await tags.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
+    await expect(tags.getByRole('listitem').filter({ hasText: 'Kubernetes' })).toBeVisible();
+    expect(new URL(page.url()).search).toBe('');
+    expect(state.calls).toContain('POST /api/v1/tags');
+    expect(state.calls).toContain(`PUT /api/v1/articles/${uuid(1)}/tags/${uuid(201)}`);
+  });
+
+  test('a row marked as read stays in place when the server echoes the change', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    const first = row(page, 1);
+    await first.getByRole('button', { name: 'Als gelesen', exact: true }).click();
+    await expect(first.getByRole('button', { name: '✓ Gelesen' })).toBeVisible();
+    state.calls.length = 0;
+    await page.evaluate(id => window.__feed.emit({ type: 'article.changed', entityId: id }), uuid(1));
+    await page.waitForTimeout(1500);
+    await expect(first.getByRole('button', { name: '✓ Gelesen' })).toBeVisible();
+    expect(count(state, 'GET /api/v1/articles')).toBe(0);
+  });
+
+  test('bulk read keeps the marked rows in place when the server echoes them', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Seite als gelesen markieren (3)' }).click();
+    await expect(page.getByRole('status').filter({ hasText: '3 Artikel als gelesen markiert.' })).toBeVisible();
+    state.calls.length = 0;
+    await page.evaluate(ids => { for (const id of ids) window.__feed.emit({ type: 'article.changed', entityId: id }); }, [uuid(1), uuid(2), uuid(3)]);
+    await page.waitForTimeout(1500);
+    await expect(row(page, 1).getByRole('button', { name: '✓ Gelesen' })).toBeVisible();
+    await expect(row(page, 2)).toBeVisible();
+    await expect(row(page, 3)).toBeVisible();
+    expect(count(state, 'GET /api/v1/articles')).toBe(0);
+  });
+
   test('screenshots of the list and an expanded article', async ({ page }) => {
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
