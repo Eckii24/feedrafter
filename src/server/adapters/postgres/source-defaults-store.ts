@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { fallbackCategoryId } from '../../../shared/taxonomy.js';
 
 export const MAX_SOURCE_DEFAULT_TAGS = 20;
 
@@ -33,6 +34,8 @@ export class SourceDefaultsStore {
       const reject = async (kind: 'not_found' | 'invalid_category' | 'invalid_tag'): Promise<SourceDefaultsResult> => { await client.query('rollback'); return { kind }; };
       if (!source.rowCount) return reject('not_found');
       if (categoryId !== null) {
+        // Fallback is processing's own category for unassigned articles; manual assignment rejects it too.
+        if (categoryId.toLowerCase() === fallbackCategoryId) return reject('invalid_category');
         const category = await client.query<{ archived_at: Date | null }>('select archived_at from categories where id=$1 for share', [categoryId]);
         if (!category.rows[0] || category.rows[0].archived_at) return reject('invalid_category');
       }

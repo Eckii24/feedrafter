@@ -48,6 +48,8 @@ it('lists sources with counts and defaults, then validates and saves defaults', 
     { categoryId: null, tagIds: [tag, tag] },
     { categoryId: null, tagIds: Array.from({ length: 21 }, () => randomUUID()) },
     { categoryId: randomUUID(), tagIds: [] },
+    { categoryId: fallbackCategoryId, tagIds: [] },
+    { categoryId: fallbackCategoryId.toUpperCase(), tagIds: [] },
     { categoryId: null, tagIds: [randomUUID()] },
   ]) expect((await inject('PUT', url, payload)).statusCode).toBe(400);
   expect((await inject('PUT', `/api/v1/sources/bad/defaults`, { categoryId: null, tagIds: [] })).statusCode).toBe(400);

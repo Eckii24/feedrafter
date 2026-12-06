@@ -164,6 +164,7 @@ it('persists defaults with validation, leaves existing articles untouched and mo
 
   expect(await store.setDefaults(randomUUID(), null, [])).toEqual({ kind: 'not_found' });
   expect(await store.setDefaults(feed, randomUUID(), [])).toEqual({ kind: 'invalid_category' });
+  expect(await store.setDefaults(feed, fallbackCategoryId, [])).toEqual({ kind: 'invalid_category' });
   expect(await store.setDefaults(feed, retired, [])).toEqual({ kind: 'invalid_category' });
   expect(await store.setDefaults(feed, live, [randomUUID()])).toEqual({ kind: 'invalid_tag' });
   expect(await store.setDefaults(feed, live, [alpha, alpha.toUpperCase()])).toEqual({ kind: 'invalid_tag' });
