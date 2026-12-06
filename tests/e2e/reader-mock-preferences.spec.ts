@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { article, mockReader, uuid } from '../helpers/reader-mock';
+import { article, fallbackCategory, mockReader, uuid } from '../helpers/reader-mock';
 
 type Target = { type: string; id: string; detached: boolean; value: number | null; weight: number };
-type Body = { targets: Target[]; hasFeedback: boolean; truncated: boolean; items: { articleId: string; value: number; weight: number; contribution: number }[] };
+type Body = { targets: Target[]; hasFeedback: boolean; truncated: boolean; items: { id: string; articleId: string; value: number; weight: number; contribution: number }[] };
 
 /** Self-test of the shared reader mock's feedback, preference-list and vote-list endpoints (the UI builds on them). */
 const call = (page: Page, method: string, path: string, body?: unknown) => page.evaluate(async ([m, p, b]) => {
@@ -12,12 +12,18 @@ const call = (page: Page, method: string, path: string, body?: unknown) => page.
 
 test('the mock lists category targets, keeps votes and weights consistent and serves vote lists', async ({ page }) => {
   const first = uuid(1);
-  const state = await mockReader(page, [article(1, { title: 'Erster' }), article(2, { title: 'Zweiter' }), article(3, { title: 'Ohne Kategorie', category: null })]);
+  const state = await mockReader(page, [article(1, { title: 'Erster' }), article(2, { title: 'Zweiter' }), article(3, { title: 'Ohne Kategorie', category: null }), article(4, { title: 'Auffangkategorie', category: fallbackCategory })]);
   await page.goto('/');
   const technik = uuid(301);
   const targets = async (id = first) => (await call(page, 'GET', `/api/v1/articles/${id}/feedback`)).body.targets;
   expect((await targets()).map(t => [t.type, t.detached, t.value])).toEqual([['category', false, null], ['source', false, null]]);
   expect((await targets(uuid(3))).map(t => t.type)).toEqual(['source']);
+  // The fallback category is never a target, has no preference entry and takes no offset or votes.
+  expect((await targets(uuid(4))).map(t => t.type)).toEqual(['source']);
+  state.categories.unshift({ id: fallbackCategory.id, label: fallbackCategory.label, archivedAt: null });
+  expect((await call(page, 'GET', '/api/v1/preferences/categories')).body.items.map(item => item.id)).not.toContain(fallbackCategory.id);
+  expect((await call(page, 'PATCH', `/api/v1/categories/${fallbackCategory.id}/preference`, { manualOffset: 1 })).status).toBe(404);
+  expect((await call(page, 'GET', `/api/v1/preferences/categories/${fallbackCategory.id}/votes`)).status).toBe(404);
 
   const voted = await call(page, 'POST', `/api/v1/articles/${first}/feedback`, { value: 1, targets: [{ type: 'category', id: technik }] });
   expect(voted.status).toBe(200);

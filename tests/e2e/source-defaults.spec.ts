@@ -118,6 +118,7 @@ test('Enter and Hinzufügen add a default tag without submitting the page or los
   const state = await mockDefaults(page);
   const section = await openSources(page);
   await openEditor(section);
+  await section.getByRole('button', { name: 'Ausgleich bearbeiten' }).click();
   const weight = section.getByLabel('Manueller Ausgleich', { exact: true });
   await weight.fill('1.5');
   const picker = section.getByRole('textbox', { name: 'Schlagwort hinzufügen', exact: true });
@@ -139,6 +140,7 @@ test('failed sections keep the selection and report what was not saved', async (
   const section = await openSources(page);
   await openEditor(section);
   const category = section.getByLabel('Kategorie', { exact: true });
+  await section.getByRole('button', { name: 'Ausgleich bearbeiten' }).click();
   const weight = section.getByLabel('Manueller Ausgleich', { exact: true });
   const save = section.getByRole('button', { name: 'Speichern', exact: true });
   await category.selectOption(ids.tech);
@@ -184,6 +186,7 @@ test('the bottom bar appears with unsaved changes, discards them and saves throu
   const bar = page.getByRole('region', { name: 'Ungespeicherte Änderungen' });
   await openEditor(section);
   await expect(bar).toHaveCount(0);
+  await section.getByRole('button', { name: 'Ausgleich bearbeiten' }).click();
   const weight = section.getByLabel('Manueller Ausgleich', { exact: true });
   await weight.fill('4');
   await expect(bar).toBeVisible();

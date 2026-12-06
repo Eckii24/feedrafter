@@ -127,6 +127,10 @@ test('the tag list is compact: label, archived badge, weight and votes; the edit
   await expect(alpha).toHaveAttribute('aria-expanded', 'true');
   const editor = tags.getByRole('group', { name: 'Alpha bearbeiten' });
   await expect(editor.getByLabel('Name', { exact: true })).toHaveValue('Alpha');
+  // The weighting area is calm by default: the offset field and the votes stay behind their buttons.
+  await expect(editor.getByLabel('Manueller Ausgleich')).toHaveCount(0);
+  await expect(editor.getByRole('button', { name: 'Stimmen anzeigen (4)' })).toHaveAttribute('aria-expanded', 'false');
+  await editor.getByRole('button', { name: 'Ausgleich bearbeiten' }).click();
   await expect(editor.getByLabel('Manueller Ausgleich')).toHaveValue('0');
   await expect(bar).toHaveCount(0);
   // Only one editor is open at a time.
@@ -141,6 +145,7 @@ test('the tag editor renames and sets the offset; the bottom bar saves or discar
   await tags.getByRole('button', { name: /^Alpha/ }).click();
   const editor = tags.getByRole('group', { name: 'Alpha bearbeiten' });
   const name = editor.getByLabel('Name', { exact: true });
+  await editor.getByRole('button', { name: 'Ausgleich bearbeiten' }).click();
   const offset = editor.getByLabel('Manueller Ausgleich');
   await expect(bar).toHaveCount(0);
   await name.fill('Alpha neu');
@@ -195,6 +200,7 @@ test('an empty offset is refused by the form before any request', async ({ page 
   await tags.getByRole('button', { name: /^Alpha/ }).click();
   const editor = tags.getByRole('group', { name: 'Alpha bearbeiten' });
   // type=number only accepts numbers; a cleared field fails native validation, so nothing is sent.
+  await editor.getByRole('button', { name: 'Ausgleich bearbeiten' }).click();
   await editor.getByLabel('Manueller Ausgleich').fill('');
   await expect(bar).toBeVisible();
   await bar.getByRole('button', { name: 'Speichern' }).click();
@@ -265,6 +271,7 @@ test('a failed offset save names the field, keeps the input and does not block a
   const { tags, bar } = await openCatalog(page);
   await tags.getByRole('button', { name: /^Alpha/ }).click();
   const editor = tags.getByRole('group', { name: 'Alpha bearbeiten' });
+  await editor.getByRole('button', { name: 'Ausgleich bearbeiten' }).click();
   const offset = editor.getByLabel('Manueller Ausgleich');
   await offset.fill('1.25');
   await bar.getByRole('button', { name: 'Speichern' }).click();

@@ -7,6 +7,8 @@ import type { SavedSummary } from '../../src/web/api.js';
  * fake: `window.__feed.emit(message)` delivers exactly the messages a test chooses.
  */
 export const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+/** Category for articles without a classification: it is never listed as a vote target. */
+export const fallbackCategory = { id: uuid(1), label: 'Nicht zugeordnet' };
 
 export const scoreDefinitions = [
   { id: uuid(101), name: 'Facts', active: true, deletedAt: null },
@@ -135,7 +137,8 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
     const catalog = {
       tags: { type: 'tag' as const, items: () => state.tags },
       sources: { type: 'source' as const, items: () => state.sources.map(source => ({ id: source.id, label: source.title, archivedAt: null })) },
-      categories: { type: 'category' as const, items: () => state.categories },
+      // The server lists, votes on and weighs every category except the fallback.
+      categories: { type: 'category' as const, items: () => state.categories.filter(category => category.id !== fallbackCategory.id) },
     };
     const preferenceMatch = /^\/api\/v1\/preferences\/(tags|sources|categories)(?:\/([^/]+)\/votes)?$/.exec(path);
     if (method === 'GET' && preferenceMatch) {
@@ -168,6 +171,9 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
     }
     if (method === 'GET' && path === '/api/v1/scores') return json({ items: scoreDefinitions });
     if (method === 'GET' && path === '/api/v1/sources') return json({ items: state.sources });
+    // Source settings: one row per source, no defaults and no permission rules.
+    if (method === 'GET' && path === '/api/v1/settings/sources') return json({ items: state.sources.map(source => ({ id: source.id, title: source.title, articleCount: state.articles.filter(item => item.sourceId === source.id).length, unreadCount: 0, defaultCategory: null, defaultTags: [], manualOffset: state.offsets[source.id] ?? 0 })) });
+    if (method === 'GET' && path === '/api/v1/settings/source-permissions') return json({ sources: state.sources.map(source => ({ id: source.id, contextId: 'c', externalFeedId: source.id, title: source.title, override: null })), hostRules: [] });
     if (method === 'GET' && path === '/api/v1/settings/reader') return json(state.readerSettings);
     const icon = /^\/api\/v1\/sources\/([^/]+)\/icon$/.exec(path);
     if (method === 'GET' && icon) {
@@ -226,7 +232,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
           return { type, id: targetId, label, detached, value: vote?.value ?? null, votedAt: vote?.votedAt ?? null, weight: weightOf(type, targetId) };
         };
         const tagIds = [...new Set([...(state.attached[id] ?? []), ...own.filter(v => v.type === 'tag').map(v => v.targetId)])];
-        const categoryIds = [...new Set([...(item.category ? [item.category.id] : []), ...own.filter(v => v.type === 'category').map(v => v.targetId)])];
+        const categoryIds = [...new Set([...(item.category && item.category.id !== fallbackCategory.id ? [item.category.id] : []), ...own.filter(v => v.type === 'category').map(v => v.targetId)])];
         const source = state.sources.find(entry => entry.id === item.sourceId);
         return [
           ...categoryIds.map(categoryId => target('category', categoryId, state.categories.find(c => c.id === categoryId)?.label ?? '', categoryId !== item.category?.id)),

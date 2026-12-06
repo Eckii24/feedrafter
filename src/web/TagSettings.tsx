@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { HttpError, mutation, request } from './api';
+import { mutation, request } from './api';
 import { AUTOMATIC_TAG_CATALOG_LIMIT, NEW_TAGS_PER_ARTICLE, TAG_CLEANUP_TARGET } from '../shared/tag-policy';
 import type { SectionProps } from './CatalogSettings';
 import { changedParts, clearParts, parseOffset, type CatalogDraft } from './settings-logic';
-import { archivedBadge, catalogError, CreateForm, decimal, field, input, NoteText, primary, SaveBar, secondary, SettingHelp, useCatalogWrites } from './settings-ui';
+import { archivedBadge, catalogError, CreateForm, decimal, field, input, NoteText, offsetError, primary, SaveBar, secondary, SettingHelp, useCatalogWrites } from './settings-ui';
 import type { TagRef } from './TagPicker';
+import { OffsetToggle, Votes } from './Weighting';
 
 type MergeTag = Pick<TagRef, 'id' | 'label'>;
 type MergeGroup = { target: MergeTag; sources: MergeTag[] };
@@ -13,7 +14,6 @@ type Tag = TagRef & { positive: number; negative: number; weight: number; manual
 type TagPage = { items: Tag[]; nextCursor: string | null; asOf: string; halfLifeDays: number };
 
 const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
-const offsetError = (e: unknown) => e instanceof HttpError && e.status === 400 ? 'Ungültige Eingabe' : e instanceof HttpError && e.status === 404 ? 'Schlagwort nicht gefunden' : message(e);
 
 /**
  * Tags: searchable, sortable and paginated compact list. A row opens one inline editor with every
@@ -106,7 +106,7 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot }: Secti
             saved.push('Ausgleich');
           }
           setDrafts(current => clearParts(current, tag.id, [part]));
-        } catch (e) { failed.push(`${part === 'label' ? 'Name' : 'Ausgleich'}: ${part === 'label' ? catalogError(e) : offsetError(e)}`); }
+        } catch (e) { failed.push(`${part === 'label' ? 'Name' : 'Ausgleich'}: ${part === 'label' ? catalogError(e) : offsetError(e, 'Schlagwort')}`); }
       }
       if (saved.length) await reload();
       if (failed.length) throw new Error(`${tag.label}: nicht gespeichert – ${failed.join('; ')}. Deine Eingabe bleibt erhalten.`);
@@ -196,21 +196,20 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot }: Secti
           </button>
           {isOpen && <div id={panelId} role="group" aria-label={`${tag.label} bearbeiten`} className="space-y-5 border-t border-slate-200 bg-slate-50 px-4 py-4">
             <form id={`tag-form-${tag.id}`} className="space-y-4" onSubmit={event => save(tag, event)}>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className={field}>Name
-                  <input id={nameField(tag.id)} required maxLength={200} value={draft.label ?? tag.label} disabled={locked}
-                    onChange={event => setDrafts(current => ({ ...current, [tag.id]: { ...current[tag.id], label: event.target.value } }))} className={input} /></label>
-                <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-offset`} className="text-sm font-medium text-slate-700">Manueller Ausgleich</label>
+              <label className={`${field} max-w-md`}>Name
+                <input id={nameField(tag.id)} required maxLength={200} value={draft.label ?? tag.label} disabled={locked}
+                  onChange={event => setDrafts(current => ({ ...current, [tag.id]: { ...current[tag.id], label: event.target.value } }))} className={input} /></label>
+              <OffsetToggle dirty={draft.offset !== undefined && draft.offset !== String(tag.manualOffset)}
+                field={<div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-offset`} className="text-sm font-medium text-slate-700">Manueller Ausgleich</label>
                   <input id={`${panelId}-offset`} type="number" step="any" inputMode="decimal" aria-describedby={`${panelId}-offset-hint`} required value={draft.offset ?? String(tag.manualOffset)} disabled={locked}
                     onChange={event => setDrafts(current => ({ ...current, [tag.id]: { ...current[tag.id], offset: event.target.value } }))} className={input} />
-                  <span id={`${panelId}-offset-hint`} className="text-xs text-slate-600">Wird zu den abklingenden Stimmen addiert.</span></div>
-              </div>
-              <p className="text-sm text-slate-700">Positive Stimmen: {tag.positive}; negative Stimmen: {tag.negative}; Gewicht: {decimal(tag.weight)}</p>
+                  <span id={`${panelId}-offset-hint`} className="text-xs text-slate-600">Wird zu den abklingenden Stimmen addiert.</span></div>} />
               <div className="flex flex-wrap items-center gap-3">
                 <button type="submit" disabled={locked || !dirty} className={primary}>Speichern</button>
                 <NoteText note={notes[tag.id]} />
               </div>
             </form>
+            <div className="border-t border-slate-200 pt-4"><Votes kind="tags" id={tag.id} name={tag.label} votes={tag.positive + tag.negative} online={online} disabled={locked} onChanged={reload} /></div>
             <div className="space-y-4 border-t border-slate-200 pt-4">
               {tag.archivedAt ? <p className="text-sm text-slate-700">Archiviert: wird nicht mehr vergeben und kann nicht zusammengeführt werden.</p> : <>
                 <div className="flex flex-wrap items-center gap-3 text-sm text-slate-700">

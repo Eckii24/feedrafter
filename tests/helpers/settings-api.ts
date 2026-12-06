@@ -16,6 +16,7 @@ export async function mockSettingsApi(page: Page, custom: (route: Route, path: s
       '/api/v1/settings/reader': { read: 'unread', sort: 'date', scoreId: null, direction: 'desc' },
       '/api/v1/preferences/tags': page,
       '/api/v1/preferences/sources': page,
+      '/api/v1/preferences/categories': page,
       '/api/v1/settings/sources': { items: [] },
       '/api/v1/settings/source-permissions': { sources: [], hostRules: [] },
       '/api/v1/settings/summary': { prompt: 'Basis', defaultPrompt: 'Basis' },

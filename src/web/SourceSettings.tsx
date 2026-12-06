@@ -2,31 +2,19 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { fallbackCategoryId } from '../shared/taxonomy';
 import { HttpError, mutation, request } from './api';
 import { changedSections, choiceOf, clearSaved, overrideOf, parseOffset, without, type Choice, type Draft, type Section } from './settings-logic';
+import { loadPreferences, type Preference } from './preferences';
 import { decimal, SaveBar, SettingHelp, useFocusRestore } from './settings-ui';
 import { createTag, TagChips, TagPicker, type TagRef } from './TagPicker';
+import { OffsetToggle, Votes } from './Weighting';
 
 type SourceRow = { id: string; title: string | null; articleCount: number; unreadCount: number; defaultCategory: TagRef | null; defaultTags: TagRef[]; manualOffset: number };
 type Permissions = { sources: { id: string; contextId: string; externalFeedId: string; title: string | null; override: boolean | null }[]; hostRules: { host: string; allowed: boolean }[] };
-type Weight = { positive: number; negative: number; weight: number };
+type Weight = Pick<Preference, 'positive' | 'negative' | 'weight'>;
 type Loaded = { sources: SourceRow[]; permissions: Permissions; weights: Record<string, Weight>; categories: TagRef[]; tags: TagRef[] };
 type Note = { tone: 'ok' | 'error'; text: string };
 
 const sectionLabel: Record<Section, string> = { defaults: 'Standardwerte', weight: 'Ausgleich', permission: 'Fallback-Freigabe' };
 const errorText = (e: unknown) => e instanceof HttpError && e.status === 400 ? 'Ungültige Eingabe' : e instanceof HttpError && e.status === 404 ? 'Quelle nicht gefunden' : e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
-
-async function loadWeights(): Promise<Record<string, Weight>> {
-  const weights: Record<string, Weight> = {};
-  let cursor: string | null = null;
-  for (let page = 0; page < 100; page++) {
-    const params = new URLSearchParams({ sort: 'name', direction: 'asc', limit: '100' });
-    if (cursor) params.set('cursor', cursor);
-    const result = await request<{ items: { id: string; positive: number; negative: number; weight: number }[]; nextCursor: string | null }>(`/api/v1/preferences/sources?${params}`);
-    for (const item of result.items) weights[item.id] = { positive: item.positive, negative: item.negative, weight: item.weight };
-    cursor = result.nextCursor;
-    if (!cursor) break;
-  }
-  return weights;
-}
 
 /** Human names only: the title, numbered when several sources share it. Technical IDs never appear. */
 function displayNames(rows: SourceRow[]): Map<string, string> {
@@ -73,7 +61,7 @@ export function SourceSettings({ online }: { online: boolean }) {
       const [sources, permissions, weights, categories, tags] = await Promise.all([
         request<{ items: SourceRow[] }>('/api/v1/settings/sources'),
         request<Permissions>('/api/v1/settings/source-permissions'),
-        loadWeights(),
+        loadPreferences('sources'),
         request<{ items: TagRef[] }>('/api/v1/categories'),
         request<{ items: TagRef[] }>('/api/v1/tags'),
       ]);
@@ -207,7 +195,7 @@ export function SourceSettings({ online }: { online: boolean }) {
             </button>
             {isOpen && <div id={panelId} className="border-t border-slate-200 bg-slate-50 px-4 py-4">
               <form id={`source-form-${row.id}`} className="space-y-4" onSubmit={event => void save(row, name, event)}>
-                <div className="grid gap-4 sm:grid-cols-3">
+                <div className="grid gap-4 sm:grid-cols-2">
                   <div className="flex min-w-0 flex-col gap-1">
                     <SettingHelp topic="Standard-Kategorie" beside={<label htmlFor={`${panelId}-category`} className="text-sm font-medium text-slate-700">Kategorie</label>}>
                       Gibt bei der künftigen Klassifizierung die Kategorie vor. „KI entscheidet“ lässt sie automatisch wählen. Das Speichern ändert keine bestehenden Artikel.
@@ -216,12 +204,6 @@ export function SourceSettings({ online }: { online: boolean }) {
                       <option value="">KI entscheidet</option>
                       {options.map(item => <option key={item.id} value={item.id} disabled={!!item.archivedAt}>{item.label}{item.archivedAt ? ' (archiviert)' : ''}</option>)}
                     </select></div>
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <SettingHelp topic="Manueller Ausgleich der Quelle" beside={<label htmlFor={`${panelId}-offset`} className="text-sm font-medium text-slate-700">Manueller Ausgleich</label>}>
-                      Fester Zuschlag oder Abzug auf das Quellengewicht aus den Stimmen. Der Ausgleich nimmt nicht mit der Zeit ab. Bei 0 zählen nur die Stimmen.
-                    </SettingHelp>
-                    <input id={`${panelId}-offset`} type="number" step="any" inputMode="decimal" value={offset} disabled={blocked} onChange={event => setDraft(row.id, { offset: event.target.value })} className={inputClass} />
-                  </div>
                   <div className="flex min-w-0 flex-col gap-1">
                     <SettingHelp topic="Fallback-Freigabe" beside={<label htmlFor={`${panelId}-permission`} className="text-sm font-medium text-slate-700">Fallback-Freigabe</label>}>
                       Gilt für den erweiterten Abruf am Original-Host. „Standardregel“ nutzt die Host-Regel; „Erlauben“ und „Verbieten“ haben dort Vorrang. Andere Hosts brauchen eine eigene Regel.
@@ -239,11 +221,19 @@ export function SourceSettings({ online }: { online: boolean }) {
                     onPick={async tag => { setDraft(row.id, { tags: [...tags, tag] }); return true; }}
                     onCreate={async label => { const tag = await createTag(label); setDraft(row.id, { tags: [...tags, tag] }); await load(); return true; }} />
                 </fieldset>
+                <OffsetToggle dirty={draft.offset !== undefined && draft.offset !== String(row.manualOffset)}
+                  field={<div className="flex min-w-0 flex-col gap-1">
+                    <SettingHelp topic="Manueller Ausgleich der Quelle" beside={<label htmlFor={`${panelId}-offset`} className="text-sm font-medium text-slate-700">Manueller Ausgleich</label>}>
+                      Fester Zuschlag oder Abzug auf das Quellengewicht aus den Stimmen. Der Ausgleich nimmt nicht mit der Zeit ab. Bei 0 zählen nur die Stimmen.
+                    </SettingHelp>
+                    <input id={`${panelId}-offset`} type="number" step="any" inputMode="decimal" value={offset} disabled={blocked} onChange={event => setDraft(row.id, { offset: event.target.value })} className={inputClass} />
+                  </div>} />
                 <div className="flex flex-wrap items-center gap-3">
                   <button type="submit" disabled={blocked || !dirty || writing} className={primary}>Speichern</button>
                   {note(notes[row.id])}
                 </div>
               </form>
+              <div className="mt-4 border-t border-slate-200 pt-4"><Votes kind="sources" id={row.id} name={name} votes={weight ? weight.positive + weight.negative : 0} online={online} disabled={blocked} onChanged={load} /></div>
             </div>}
           </li>;
         })}</ul>

@@ -101,6 +101,7 @@ test('long tag lists, source rows and the bottom bar stay inside 320px', async (
   await expect(source.getByRole('button', { name: /Readable News/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await source.getByRole('button', { name: /Readable News/ }).click();
+  await source.getByRole('button', { name: 'Ausgleich bearbeiten' }).click();
   await source.getByLabel('Manueller Ausgleich', { exact: true }).fill('3');
   const bar = page.getByRole('region', { name: 'Ungespeicherte Änderungen' });
   await expect(bar).toBeVisible();

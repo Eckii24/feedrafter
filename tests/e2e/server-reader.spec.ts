@@ -128,8 +128,8 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
       const nameField = editor.getByLabel('Name', { exact: true });
       await nameField.fill(`Renamed ${kind}`);
       await nameField.focus();
-      // Tag editors have the offset field between the name and the save button; the disabled save button is skipped after saving.
-      const tabsToNextButton = kind === 'tag' ? 2 : 1;
+      // The "Ausgleich bearbeiten" button sits between the name and the save button; the disabled save button is skipped after saving.
+      const tabsToNextButton = 2;
       for (let step = 0; step < tabsToNextButton; step++) await page.keyboard.press('Tab');
       await expect(editor.getByRole('button', { name: 'Speichern' })).toBeFocused();
       await page.keyboard.press('Enter');
@@ -168,6 +168,8 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     const firstRename = firstEditor.getByLabel('Name', { exact: true });
     await firstRename.fill('Collision second');
     await firstRename.focus();
+    // Name, then "Ausgleich bearbeiten", then the save button.
+    await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     const saveFirst = firstEditor.getByRole('button', { name: 'Speichern' });
     await expect(saveFirst).toBeFocused();

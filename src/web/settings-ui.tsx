@@ -71,6 +71,13 @@ export function catalogError(e: unknown): string {
   return e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
 }
 
+/** Error text for a manual offset write; `subject` names the entry kind for a 404 ("Schlagwort nicht gefunden"). */
+export function offsetError(e: unknown, subject: string): string {
+  if (e instanceof HttpError && e.status === 400) return 'Ungültige Eingabe';
+  if (e instanceof HttpError && e.status === 404) return `${subject} nicht gefunden`;
+  return e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
+}
+
 type WriteOptions = {
   /** Entry whose editor shows a failure; without it a failure goes to the section status. */
   id?: string;

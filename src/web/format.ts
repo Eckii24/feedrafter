@@ -16,3 +16,12 @@ export function relativeTime(value: string | null, now = Date.now()): string {
   const [unit, size] = units.find(([, size]) => Math.abs(seconds) >= size) ?? ['minute', 60];
   return relative.format(Math.round(seconds / size), unit);
 }
+
+const weightFormat = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1, signDisplay: 'exceptZero' });
+const contributionFormat = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' });
+const minus = (text: string) => text.replace('-', '\u2212');
+
+/** Total weight of a vote target as a small signed German decimal: "+1,8", "−0,5", "0". */
+export const signedWeight = (value: number): string => minus(weightFormat.format(value));
+/** Contribution of one vote to a weight, two decimals: "+0,50", "−0,25", "0,00". */
+export const signedContribution = (value: number): string => minus(contributionFormat.format(value));
