@@ -330,6 +330,12 @@ describe('unwired Responses input-token counter', () => {
     expect((await db.pool.query("select distinct task_id from usage_ledger where task_id in ('parity-generation', 'parity-preflight') and bucket='interactive' and status='succeeded'")).rows).toHaveLength(2);
     expect(accepted - before).toBe(2);
   });
+  it('counts in the automatic bucket for an automatically queued summary', async () => {
+    const capability = await counter(); const attempt = capability.count(request, { ...scope(), taskId: 'auto-count' }); const received = await next();
+    expect(received.path).toBe('/v1/responses/input_tokens'); json(received.response, { object: 'response.input_tokens', input_tokens: 7 });
+    expect(await attempt).toEqual({ kind: 'completed', value: { inputTokens: 7 } });
+    expect((await db.pool.query("select bucket, role, status from usage_ledger where task_id='auto-count'")).rows).toEqual([{ bucket: 'automatic', role: 'summary', status: 'succeeded' }]);
+  });
   it('rejects unsupported requests before reservation or wire', async () => {
     const capability = await counter(); const before = accepted; const rows = (await ledger()).length;
     for (const invalid of [
@@ -337,7 +343,7 @@ describe('unwired Responses input-token counter', () => {
       { ...request, system: '' }, { ...request, user: '\ud800' }, { ...request, user: 'x'.repeat(1024 * 1024 + 1) },
       { ...request, instructions: 'not supported' }, { ...request, model: { ...request.model, extra: true } },
     ]) await expect(capability.count(invalid, interactive())).rejects.toThrow();
-    await expect(capability.count(request, scope())).rejects.toThrow();
+    await expect(capability.count(request, { bucket: 'classifier', signal: new AbortController().signal })).rejects.toThrow();
     const aborted = new AbortController(); aborted.abort(); await expect(capability.count(request, { bucket: 'interactive', signal: aborted.signal })).rejects.toThrow();
     const original = ModelRuntime.prototype.getPhysicalModel;
     const spy = vi.spyOn(ModelRuntime.prototype, 'getPhysicalModel').mockImplementation(function (this: ModelRuntime, ...args) { const model = original.apply(this, args); return model ? { ...model, baseUrl: 'https://other.invalid/v1' } : model; });

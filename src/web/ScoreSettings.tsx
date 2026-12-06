@@ -198,7 +198,7 @@ function ScoreForm({ initial, title, submitLabel, disabled, save, remove, regist
               if (e.target.checked && !valid) setThreshold(String(defaultAutoSummaryScore));
               setDraft({ ...draft, autoSummaryMinScore: !e.target.checked ? null : valid ? value : defaultAutoSummaryScore });
             }} />Automatisch zusammenfassen</label>}>
-          Erreicht ein neues Ergebnis dieser Bewertung mindestens den Wert „ab Score“, wird automatisch eine Zusammenfassung angefordert, sofern der Artikel noch keine hat. Das verbraucht Kontingent wie eine manuelle Anforderung. Vorhandene Ergebnisse werden nicht nachträglich zusammengefasst.
+          Erreicht ein neues Ergebnis dieser Bewertung mindestens den Wert „ab Score“, wird automatisch eine Zusammenfassung angefordert, sofern der Artikel noch keine hat. Das verbraucht das automatische Kontingent (Tageslimit und Parallelität), nicht das der manuellen Anforderungen; ist es aufgebraucht, bleibt die Zusammenfassung aus. Vorhandene Ergebnisse werden nicht nachträglich zusammengefasst.
         </SettingHelp>
         {draft.autoSummaryMinScore !== null && <label className={`${field} sm:max-w-48`}>ab Score
           <input type="number" required min={0} max={100} step="any" inputMode="decimal" value={threshold} className={input}

@@ -5,7 +5,7 @@ import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
 import { CatalogStore } from '../../src/server/adapters/postgres/catalog-store.js';
 import { ScoreStore } from '../../src/server/adapters/postgres/score-store.js';
 import { ScoreTaskInputStore } from '../../src/server/adapters/postgres/score-task-input-store.js';
-import { SummaryRequests } from '../../src/server/adapters/postgres/summary-jobs.js';
+import { SummaryJobs, SummaryRequests } from '../../src/server/adapters/postgres/summary-jobs.js';
 import { runStoredScoreTask } from '../../src/server/application/run-stored-score-task.js';
 import type { AiPort } from '../../src/server/ports/ai.js';
 import type { ScoreDefinitionInput } from '../../src/shared/scores.js';
@@ -14,6 +14,7 @@ let db: Awaited<ReturnType<typeof createUsageDatabase>>;
 let context: string;
 const at = new Date('2026-01-02T03:04:05Z');
 const classifier = { model: { provider: 'fake', model: 'classifier' }, limits: { contextTokens: 10000, outputTokens: 100, framingTokens: 1 }, countTokens: () => 1 };
+const summaryGenerator = { kind: 'unverified' as const, model: { provider: 'openai-codex', model: 'gpt-6-luna' }, limits: { contextTokens: 40000, outputTokens: 4096, framingTokens: 1024, maxRequestBytes: 30000 } };
 const models = { classifier, generator: { ...classifier, model: { provider: 'fake', model: 'generator' } } };
 const definition = (name: string, autoSummaryMinScore: number | null): ScoreDefinitionInput => ({ name, description: 'Description', prompt: 'Rate it', active: true, includeTitle: true, includeContent: true, includeCategory: false, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false, autoSummaryMinScore });
 
@@ -29,6 +30,14 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 const create = async (name: string, threshold: number | null) => (await new CatalogStore(db.db).createScoreDefinition(definition(name, threshold))).id;
 const summaryTasks = async (article: string) => (await db.pool.query("select generation, state, error_code from processing_tasks where article_id=$1 and action='summary' order by generation", [article])).rows as { generation: number; state: string; error_code: string | null }[];
+const summaryOrigins = async (article: string) => (await db.pool.query("select result from processing_tasks where article_id=$1 and action='summary' order by generation", [article])).rows.map(row => row.result as unknown);
+const queuedSummary = async (article: string) => (await db.pool.query("select id from processing_tasks where article_id=$1 and action='summary' and state='queued'", [article])).rows[0]?.id as string;
+/** Runs the worker side for one queued summary task with a fake provider; returns the scope the generation was admitted with. */
+async function executeSummary(taskId: string, outcome: Awaited<ReturnType<AiPort['generate']>> = { kind: 'completed', value: { text: 'Summary text.', usage: null } }) {
+  const generate = vi.fn<AiPort['generate']>().mockResolvedValue(outcome);
+  const state = await new SummaryJobs(db.db, { generate }, () => summaryGenerator).execute(taskId);
+  return { state, buckets: generate.mock.calls.map(([, scope]) => scope.bucket) };
+}
 const storedScore = async (article: string, score: string) => (await db.pool.query('select value from article_scores where article_id=$1 and score_id=$2', [article, score])).rows.map(row => row.value as number);
 
 /** Runs one stored score task on a fresh article. A model level of n stores 25 * n. */
@@ -48,6 +57,7 @@ it('queues one summary when a result reaches the threshold, including exactly at
   expect(result).toEqual({ kind: 'published' });
   expect(await storedScore(f.article, score)).toEqual([75]);
   expect(await summaryTasks(f.article)).toEqual([{ generation: 1, state: 'queued', error_code: null }]);
+  expect(await summaryOrigins(f.article)).toEqual([{ origin: 'automatic' }]);
   const above = await scored(await create('Above threshold', 60), 4);
   expect(await storedScore(above.f.article, above.f.score.scoreTargetId!)).toEqual([100]);
   expect(await summaryTasks(above.f.article)).toHaveLength(1);
@@ -110,11 +120,52 @@ it('never confirms a retry after an uncertain attempt, but requests again after 
   expect(await summaryTasks(ordinary.f.article)).toEqual([{ generation: 1, state: 'failed', error_code: 'provider_failure' }, { generation: 2, state: 'queued', error_code: null }]);
 });
 
+it('executes an automatic summary in the automatic bucket and a manual one in the interactive bucket', async () => {
+  const auto = await scored(await create('Auto bucket', 10), 4);
+  expect(await executeSummary(await queuedSummary(auto.f.article))).toEqual({ state: 'succeeded', buckets: ['automatic'] });
+  expect((await db.pool.query('select text from article_summaries where article_id=$1', [auto.f.article])).rows).toEqual([{ text: 'Summary text.' }]);
+  // Manual requests carry no origin and stay interactive, also for an article that scored above a threshold.
+  const manual = await scored(await create('Manual bucket', null), 4);
+  const requests = new SummaryRequests(db.db);
+  const started = await requests.request(manual.f.article);
+  expect(started).toMatchObject({ kind: 'started' });
+  expect(await summaryOrigins(manual.f.article)).toEqual([null]);
+  expect(await executeSummary(await queuedSummary(manual.f.article))).toEqual({ state: 'succeeded', buckets: ['interactive'] });
+});
+
+it('lets a budget-paused automatic summary be requested again, automatically or by a person, without confirmation', async () => {
+  const requests = new SummaryRequests(db.db);
+  const paused = await scored(await create('Paused', 10), 4);
+  expect(await executeSummary(await queuedSummary(paused.f.article), { kind: 'paused_budget', reason: 'daily_limit' })).toEqual({ state: 'daily_limit', buckets: ['automatic'] });
+  expect(await summaryTasks(paused.f.article)).toEqual([{ generation: 1, state: 'failed', error_code: 'daily_limit' }]);
+  // A later automatic request queues a new attempt in the automatic bucket again.
+  expect(await requests.request(paused.f.article, { onlyIfNoSummary: true, automatic: true })).toMatchObject({ kind: 'started' });
+  expect(await summaryOrigins(paused.f.article)).toEqual([{ origin: 'automatic' }, { origin: 'automatic' }]);
+  expect(await executeSummary(await queuedSummary(paused.f.article), { kind: 'paused_budget', reason: 'concurrency_limit' })).toMatchObject({ buckets: ['automatic'] });
+  // A person asking afterwards needs no confirmation and runs interactive.
+  expect(await requests.request(paused.f.article)).toMatchObject({ kind: 'started' });
+  expect(await summaryOrigins(paused.f.article)).toEqual([{ origin: 'automatic' }, { origin: 'automatic' }, null]);
+  expect(await executeSummary(await queuedSummary(paused.f.article))).toEqual({ state: 'succeeded', buckets: ['interactive'] });
+});
+
+it('turns a queued automatic summary into an interactive one when a person asks for it', async () => {
+  const requests = new SummaryRequests(db.db);
+  const queued = await scored(await create('Takeover', 10), 4);
+  const taskId = await queuedSummary(queued.f.article);
+  expect(await requests.request(queued.f.article)).toEqual({ kind: 'already_running', taskId });
+  expect(await summaryOrigins(queued.f.article)).toEqual([null]);
+  expect(await executeSummary(taskId)).toEqual({ state: 'succeeded', buckets: ['interactive'] });
+  // An automatic request never changes an active request's origin.
+  const other = await scored(await create('No takeover', 10), 4);
+  expect(await requests.request(other.f.article, { onlyIfNoSummary: true, automatic: true })).toMatchObject({ kind: 'already_running' });
+  expect(await summaryOrigins(other.f.article)).toEqual([{ origin: 'automatic' }]);
+});
+
 it('keeps the score when the summary request fails', async () => {
   const request = vi.fn().mockRejectedValue(new Error('database unavailable'));
   const { f, result } = await scored(await create('Request fails', 10), 4, { scores: new ScoreStore(db.db, { request }) });
   expect(result).toEqual({ kind: 'published' });
-  expect(request).toHaveBeenCalledExactlyOnceWith(f.article, { onlyIfNoSummary: true });
+  expect(request).toHaveBeenCalledExactlyOnceWith(f.article, { onlyIfNoSummary: true, automatic: true });
   expect(await storedScore(f.article, f.score.scoreTargetId!)).toEqual([100]);
   expect((await db.pool.query('select state from processing_tasks where id=$1', [f.score.id])).rows).toEqual([{ state: 'succeeded' }]);
   expect(await summaryTasks(f.article)).toEqual([]);

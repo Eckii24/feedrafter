@@ -4,7 +4,7 @@ import type { AiPort } from '../../src/server/ports/ai.js';
 import type { VerifiedModel } from '../../src/server/application/score-context-request.js';
 
 function fixture(): SummaryInput & { generator: VerifiedModel } {
-  return { articleId: 'article', taskId: 'task', executionToken: 'token', generation: 3, contentRevision: 2, title: 'title', content: 'full article', quality: 'usable', limitation: null, prompt: 'Summarize faithfully', signal: new AbortController().signal,
+  return { articleId: 'article', taskId: 'task', executionToken: 'token', generation: 3, contentRevision: 2, title: 'title', content: 'full article', quality: 'usable', limitation: null, prompt: 'Summarize faithfully', bucket: 'interactive', signal: new AbortController().signal,
     generator: { model: { provider: 'fixture', model: 'fixture' }, limits: { contextTokens: 10000, outputTokens: 100, framingTokens: 10 }, countTokens: value => Buffer.byteLength(value) } };
 }
 function fake() {
@@ -12,7 +12,7 @@ function fake() {
 }
 
 describe('direct summary candidate', () => {
-  it('counts the exact dispatched request and uses interactive admission', async () => {
+  it('counts the exact dispatched request and admits in the given bucket', async () => {
     const input = fixture(), ai = fake();
     const count = vi.fn(input.generator.countTokens);
     input.generator = { ...input.generator, countTokens: count };
@@ -26,6 +26,16 @@ describe('direct summary candidate', () => {
     expect(request.system).toContain('6000 Zeichen');
     expect(request.system).not.toContain('Klartext');
     expect(scope).toEqual({ bucket: 'interactive', taskId: input.taskId, signal: input.signal });
+  });
+  it.each(['automatic', 'interactive'] as const)('admits in the %s bucket it is given', async bucket => {
+    const ai = fake();
+    expect(await summarizeArticle({ ...fixture(), bucket }, ai)).toMatchObject({ kind: 'completed' });
+    expect(ai.generate.mock.calls[0]![1]).toEqual({ bucket, taskId: 'task', signal: expect.any(AbortSignal) });
+  });
+  it.each([undefined, '', 'classifier', 'Automatic'])('rejects bucket %j before generation', async bucket => {
+    const ai = fake();
+    await expect(summarizeArticle({ ...fixture(), bucket: bucket as never }, ai)).rejects.toThrow(/summary input/);
+    expect(ai.generate).not.toHaveBeenCalled();
   });
   it('requires a real execution identity and preserves the limitation in the candidate', async () => {
     const ai = fake(), input = { ...fixture(), limitation: 'fallback' };

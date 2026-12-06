@@ -24,6 +24,9 @@ export type SummaryRequestResult =
   /** Only with `onlyIfNoSummary`: a saved summary exists, so nothing was queued. */
   | { kind: 'summary_exists' };
 
+/** Usage bucket a summary task runs in: `automatic` only when the request recorded that origin. */
+const summaryBucket = (result: Record<string, unknown> | null): 'automatic' | 'interactive' => (result?.origin === 'automatic' ? 'automatic' : 'interactive');
+
 /** Base prompt in settings: editable, durable, never applied without an explicit request. */
 export class SummarySettings {
   constructor(private readonly db: Database) {}
@@ -40,15 +43,17 @@ export class SummarySettings {
 }
 
 /**
- * Explicit, user-initiated summaries (AC8). One request per article at a time.
- * A request whose previous attempt may have reached the provider needs `confirmRetry`,
- * because repeating it can cost again. Nothing here runs on import.
- * Web side: records the request as `queued`; the worker executes it.
+ * Summary requests, one per article at a time. A person asks explicitly (AC8) and runs in the
+ * `interactive` usage bucket; a score threshold may ask automatically (`automatic`), recorded as
+ * `result.origin` on the task, and runs in the `automatic` bucket with its daily and concurrency caps.
+ * Import itself never requests one. A request whose previous attempt may have reached the provider
+ * needs `confirmRetry`, because repeating it can cost again. Records the request as `queued`;
+ * the worker executes it.
  */
 export class SummaryRequests {
   constructor(private readonly db: Database) {}
 
-  async request(articleId: string, options: { confirmRetry?: boolean; onlyIfNoSummary?: boolean } = {}, now = new Date()): Promise<SummaryRequestResult> {
+  async request(articleId: string, options: { confirmRetry?: boolean; onlyIfNoSummary?: boolean; automatic?: boolean } = {}, now = new Date()): Promise<SummaryRequestResult> {
     if (!uuid.test(articleId)) return { kind: 'not_found' };
     return this.db.transaction(async tx => {
       const [article] = await tx.select({ id: articles.id, revision: articles.contentRevision }).from(articles).where(eq(articles.id, articleId)).for('update');
@@ -59,12 +64,18 @@ export class SummaryRequests {
       if (options.onlyIfNoSummary && (await tx.select({ id: articleSummaries.articleId }).from(articleSummaries).where(eq(articleSummaries.articleId, article.id))).length) return { kind: 'summary_exists' as const };
       const history = await tx.select().from(processingTasks).where(and(eq(processingTasks.articleId, article.id), eq(processingTasks.action, 'summary'))).orderBy(desc(processingTasks.generation));
       const active = history.find(task => unfinished.includes(task.state));
-      if (active) return { kind: 'already_running' as const, taskId: active.id };
+      if (active) {
+        // A person asking for a summary the automatic path queued but the worker has not claimed takes it over: it then runs as interactive.
+        if (!options.automatic && active.state === 'queued' && summaryBucket(active.result) === 'automatic')
+          await tx.update(processingTasks).set({ result: null }).where(and(eq(processingTasks.id, active.id), eq(processingTasks.state, 'queued')));
+        return { kind: 'already_running' as const, taskId: active.id };
+      }
       const last = history[0];
       if (last && last.state === 'failed' && uncertainSummaryCodes.includes(last.errorCode ?? '') && !options.confirmRetry) return { kind: 'confirmation_required' as const, taskId: last.id };
       const generation = (last?.generation ?? 0) + 1;
+      const result = { ...(last && options.confirmRetry && uncertainSummaryCodes.includes(last.errorCode ?? '') ? { confirmedRetryOf: last.id } : {}), ...(options.automatic ? { origin: 'automatic' } : {}) };
       const [task] = await tx.insert(processingTasks).values({ articleId: article.id, action: 'summary', generation, state: 'queued', createdAt: now, updatedAt: now,
-        ...(last && options.confirmRetry && uncertainSummaryCodes.includes(last.errorCode ?? '') ? { result: { confirmedRetryOf: last.id } } : {}) }).returning({ id: processingTasks.id });
+        ...(Object.keys(result).length ? { result } : {}) }).returning({ id: processingTasks.id });
       return { kind: 'started' as const, taskId: task!.id };
     });
   }
@@ -83,7 +94,7 @@ export class SummaryJobs {
       .where(and(eq(processingTasks.id, taskId), eq(processingTasks.action, 'summary'), eq(processingTasks.state, 'queued'))).returning();
     if (!claimed) return 'not_claimed';
     const settle = async (state: 'failed' | 'needs_input' | 'paused_auth' | 'paused_budget' | 'superseded', errorCode: string) => {
-      // Pauses end an interactive request too (the error code says why): the person decides when to ask again.
+      // Pauses end a request too (the error code says why), automatic or not; a later request starts a new attempt.
       const final = state === 'paused_auth' || state === 'paused_budget' ? 'failed' : state;
       await this.db.update(processingTasks).set({ state: final, errorCode, updatedAt: at(), endedAt: at() })
         .where(and(eq(processingTasks.id, taskId), eq(processingTasks.executionToken, token), eq(processingTasks.state, 'running')));
@@ -96,7 +107,7 @@ export class SummaryJobs {
     let outcome: Awaited<ReturnType<typeof summarizeArticle>>;
     try {
       outcome = await summarizeArticle({ articleId: claimed.articleId, taskId, executionToken: token, generation: claimed.generation, contentRevision: content.revision,
-        title: article.title, content: content.text, quality: content.quality, limitation: content.limitation, prompt, generator: this.generator(), signal: this.controller.signal }, this.ai);
+        title: article.title, content: content.text, quality: content.quality, limitation: content.limitation, prompt, bucket: summaryBucket(claimed.result), generator: this.generator(), signal: this.controller.signal }, this.ai);
     } catch (error) {
       if (error instanceof UsageAbortError) return settle('failed', 'cancelled_before_dispatch');
       if (error instanceof UsageAttemptError) {

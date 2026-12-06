@@ -331,7 +331,7 @@ export async function createPiInputTokenCounter(usage: UsageService, mappings: r
       // Pi omits an empty system message. Restrict this capability to the exact
       // two-message shape and reject text that Pi would sanitize differently.
       if (Buffer.from(request.system, 'utf8').toString('utf8') !== request.system || Buffer.from(request.user, 'utf8').toString('utf8') !== request.user) throw new RangeError('Invalid counting input');
-      if (!record(request.model) || !sameKeys(request.model, { provider: 0, model: 0 }) || request.role !== 'summary' || scope?.bucket !== 'interactive') throw new RangeError('Unsupported counting scope or model');
+      if (!record(request.model) || !sameKeys(request.model, { provider: 0, model: 0 }) || request.role !== 'summary' || (scope?.bucket !== 'interactive' && scope?.bucket !== 'automatic')) throw new RangeError('Unsupported counting scope or model');
       const selection = selectPhysicalModel(runtime, roles, request.model, request.role, scope, 'generation');
       if (selection.kind !== 'generation') throw new RangeError('Unsupported counting model');
       const model = selection.model;

@@ -90,12 +90,13 @@ export class ScoreStore {
   }
 
   /**
-   * After the score committed: queue a summary like a manual request would, but only for an article
-   * without a saved summary and never with `confirmRetry`. A failure here must not touch the score.
+   * After the score committed: queue a summary request marked automatic (it runs in the automatic usage
+   * bucket), but only for an article without a saved summary and never with `confirmRetry`. A failure
+   * here must not touch the score.
    */
   private async requestSummary(articleId: string): Promise<void> {
     if (!this.summaries) return;
-    try { await this.summaries.request(articleId, { onlyIfNoSummary: true }); }
+    try { await this.summaries.request(articleId, { onlyIfNoSummary: true, automatic: true }); }
     catch (error) { console.error('Automatic summary request failed; the score was saved', error instanceof Error ? error.message : ''); }
   }
 
