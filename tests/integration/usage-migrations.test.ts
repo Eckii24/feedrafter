@@ -70,6 +70,9 @@ describe('usage migration', () => {
       expect(migratedScores.every(row => row.auto_summary_min_score === null)).toBe(true);
       // 0019 adds the optional category weight; existing definitions keep it off.
       expect(migratedScores.every(row => row.include_category_weight === false)).toBe(true);
+      // 0020 adds the tag policy with the previously fixed values; existing settings rows keep behaving as before.
+      const migratedSettings = (await database.pool.query('select tag_catalog_limit, tag_new_per_article, tag_cleanup_target from app_settings')).rows;
+      expect(migratedSettings.every(row => row.tag_catalog_limit === 100 && row.tag_new_per_article === 3 && row.tag_cleanup_target === 80)).toBe(true);
       expect((await database.pool.query('select * from processing_tasks order by id')).rows).toEqual(tasks);
       expect((await database.pool.query('select * from processing_runs order by id')).rows).toEqual(runs);
       expect((await database.pool.query('select * from request_counters order by day_utc, bucket')).rows).toEqual(counters);
@@ -109,14 +112,29 @@ describe('usage migration', () => {
     }
   });
 
+  it('enforces the tag policy constraints in the database', async () => {
+    await database.pool.query('insert into app_settings (id) values (1) on conflict (id) do nothing');
+    const defaults = (await database.pool.query('select tag_catalog_limit, tag_new_per_article, tag_cleanup_target from app_settings where id=1')).rows[0];
+    expect(defaults).toEqual({ tag_catalog_limit: 100, tag_new_per_article: 3, tag_cleanup_target: 80 });
+    const update = (set: string) => database.pool.query(`update app_settings set ${set} where id=1`);
+    for (const set of [
+      'tag_catalog_limit=9, tag_cleanup_target=5', 'tag_catalog_limit=1001', 'tag_new_per_article=-1', 'tag_new_per_article=11',
+      'tag_cleanup_target=0', 'tag_cleanup_target=100', 'tag_cleanup_target=101', 'tag_catalog_limit=80', 'tag_catalog_limit=50, tag_cleanup_target=50',
+    ]) await expect(update(set)).rejects.toThrow(/settings_tag_/);
+    await update('tag_catalog_limit=1000, tag_new_per_article=0, tag_cleanup_target=999');
+    await update('tag_catalog_limit=10, tag_new_per_article=10, tag_cleanup_target=1');
+    await update('tag_catalog_limit=100, tag_new_per_article=3, tag_cleanup_target=80');
+    expect((await database.pool.query('select tag_catalog_limit, tag_new_per_article, tag_cleanup_target from app_settings where id=1')).rows[0]).toEqual(defaults);
+  });
+
   it('migrates an empty database from scratch', async () => {
     const other = await createUsageDatabase();
     try {
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(20);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(21);
       expect((await other.pool.query("select column_name from information_schema.columns where table_name='usage_ledger' and column_name='owner_token'")).rowCount).toBe(1);
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(20);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(21);
     } finally { await other.dispose(); }
   }, 30000);
 });

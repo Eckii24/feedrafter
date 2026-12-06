@@ -120,9 +120,9 @@ Back up the database before applying it; it runs only through `migrate`. Readine
 
 Back up the database before applying it via `migrate`; readiness reports 503 until migration 0017 is applied. The migration only adds `tag_merge_suggestions`. It does not merge, delete or backfill catalog tags or votes.
 
-The worker checks the catalog at startup and once a minute, recomputing suggestions when the catalog revision changes at or above 100 active tags. Candidates are based on spelling and word overlap, not on model inference. They target 80 where the candidates suffice and remain available below 100 until used, invalidated, or the target is reached. Only the existing explicitly confirmed merge action moves article associations, votes and source defaults and removes source tags.
+The worker checks the catalog at startup and once a minute, recomputing suggestions when the catalog revision changes at or above the configured catalog limit (default 100, see Migration 0020). Candidates are based on spelling and word overlap, not on model inference. They aim for the configured cleanup target (default 80) where the candidates suffice and remain available below the limit until used, invalidated, or the target is reached. Only the existing explicitly confirmed merge action moves article associations, votes and source defaults and removes source tags.
 
-Automatic tagging receives a bounded shortlist of active tags, prioritizing mentions in the article. Its publisher adds at most 3 new tags per tagging run and stops new automatic tags at 100 active tags. Existing tags can still be assigned. Manual tag creation is unchanged; existing data is not forcibly reduced to the cap.
+Automatic tagging receives a bounded shortlist of active tags, prioritizing mentions in the article. Its publisher adds at most the configured number of new tags per tagging run (default 3) and stops new automatic tags at the configured catalog limit (default 100 active tags). Existing tags can still be assigned. Manual tag creation is unchanged; existing data is not forcibly reduced to the cap.
 
 ## Migration 0018 (automatic summaries)
 
@@ -135,6 +135,25 @@ With a threshold, the worker queues a summary after publishing a result at or ab
 Back up the database before applying it via `migrate`; readiness reports 503 until migration 0019 is applied. The migration is additive: it creates `category_votes` (per-article votes -1/0/1 on a category, same shape as `source_votes`, cascade on article delete), adds `categories.manual_offset` (double precision, default 0, finite check) and `score_definitions.include_category_weight` (boolean, default false). It backfills nothing: every category starts with offset 0 and no votes, and no score definition changes until "Kategorie-Gewicht einbeziehen" is enabled for it. Categories are never deleted, only archived, so their votes are kept.
 
 Category weight uses the same formula and half-life as tag and source weights. The fallback category (“Nicht zugeordnet”) cannot be voted on, is not listed under `/api/v1/preferences/categories`, and contributes no weight to a score prompt. Rollback, after stopping `app` and `worker`: `drop table category_votes; alter table categories drop constraint category_offset_finite, drop column manual_offset; alter table score_definitions drop column include_category_weight;`.
+
+## Migration 0020 (configurable tag policy)
+
+Back up the database before applying it via `migrate`; readiness reports 503 until migration 0020 is applied. The migration is additive: it adds three `NOT NULL` integer columns to `app_settings` and nothing else. Existing rows receive the previously fixed values, so behavior does not change until someone edits them.
+
+| Column | Default | Check | Meaning |
+| --- | --- | --- | --- |
+| `tag_catalog_limit` | 100 | 10–1000 | Automatic tagging creates no new tags once this many active tags exist. |
+| `tag_new_per_article` | 3 | 0–10 | At most this many new tags per automatic tagging run; 0 allows only existing tags. |
+| `tag_cleanup_target` | 80 | ≥ 1 and < `tag_catalog_limit` | Count the worker's merge suggestions aim for once the limit is reached. |
+
+The policy is edited in Einstellungen → Kategorien & Schlagwörter → “Regeln für automatische Schlagwörter”, or via `GET/PATCH /api/v1/settings/tag-policy` (see `docs/api.md`). The server validates the merged result, and the cross-column check makes the database reject any other combination. The shared constants in `src/shared/tag-policy.ts` are only the defaults for a missing settings row.
+
+- **Lowering the limit deletes nothing.** Tags above the new limit stay active and assignable; automatic tagging merely stops creating new ones until the count falls below it. Manual tag creation is never limited.
+- **Cleanup only proposes.** With the active count at or above the limit, the worker computes merge suggestions toward the target within a minute. Tags are only merged after an explicit confirmation in the reader.
+- **In-flight work.** Saving a changed policy advances the catalog revision. Tagging tasks prompted under the old values are therefore discarded at publication and rerun with the new ones; unchanged saves advance nothing. Publication reads the stored policy under the same exclusive catalog lock as before, so concurrent tagging jobs stay serialized and cannot exceed the limit.
+- **Not configurable:** the model's maximum of 10 labels per article stays a code constant shared by the prompt, the answer validation and the publisher.
+
+Rollback, after stopping `app` and `worker`: `alter table app_settings drop constraint settings_tag_cleanup_target, drop constraint settings_tag_new_per_article, drop constraint settings_tag_catalog_limit, drop column tag_cleanup_target, drop column tag_new_per_article, drop column tag_catalog_limit; delete from drizzle.__drizzle_migrations where created_at = 1796585373092;`. This returns to the fixed 100/3/80 behavior of the previous release.
 
 ## Recovery after a stop or crash
 

@@ -109,12 +109,19 @@ export const appSettings = pgTable("app_settings", {
   defaultSort: text("default_sort").notNull().default("date"),
   defaultScoreId: uuid("default_score_id").references(() => scoreDefinitions.id),
   defaultDirection: text("default_direction").notNull().default("desc"),
+  /** Automatic tag policy. Defaults mirror src/shared/tag-policy.ts; the cleanup target must stay below the limit. */
+  tagCatalogLimit: integer("tag_catalog_limit").notNull().default(100),
+  tagNewPerArticle: integer("tag_new_per_article").notNull().default(3),
+  tagCleanupTarget: integer("tag_cleanup_target").notNull().default(80),
 }, (t) => [
   check("settings_default_read_filter", sql`${t.defaultReadFilter} in ('unread', 'all', 'read', 'favorites')`),
   check("settings_default_sort", sql`${t.defaultSort} in ('date', 'title', 'score') and (${t.defaultSort} = 'score') = (${t.defaultScoreId} is not null)`),
   check("settings_default_direction", sql`${t.defaultDirection} in ('asc', 'desc')`),
   check("settings_summary_prompt", sql`length(trim(${t.summaryPrompt})) > 0 and length(${t.summaryPrompt}) <= 8000`),
   check("settings_preference_half_life", sql`${t.preferenceHalfLifeDays} > 0 and ${t.preferenceHalfLifeDays} < 'Infinity'::float8`),
+  check("settings_tag_catalog_limit", sql`${t.tagCatalogLimit} between 10 and 1000`),
+  check("settings_tag_new_per_article", sql`${t.tagNewPerArticle} between 0 and 10`),
+  check("settings_tag_cleanup_target", sql`${t.tagCleanupTarget} >= 1 and ${t.tagCleanupTarget} < ${t.tagCatalogLimit}`),
   check("settings_singleton", sql`${t.id} = 1`),
   check("settings_interval", sql`${t.importIntervalSeconds} > 0`),
 ]);
