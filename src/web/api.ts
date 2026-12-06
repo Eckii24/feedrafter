@@ -43,7 +43,4 @@ export function mutation(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body: unkn
 export function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
 }
-export function safeLink(value: string | null): string | null {
-  if (!value) return null;
-  try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) ? url.href : null; } catch { return null; }
-}
+export { safeLink } from './safe-link';
