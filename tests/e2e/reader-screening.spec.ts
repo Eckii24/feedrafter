@@ -133,11 +133,13 @@ test.describe('reader screening core paths', () => {
     const state = await mockReader(page, articles());
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
-    await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toContainText('Noch keine Zusammenfassung');
+    const summary = page.getByRole('region', { name: 'Zusammenfassung' });
+    await expect(summary).toContainText('Noch keine Zusammenfassung');
+    await expect(summary.getByRole('button', { name: 'Zusammenfassung anfordern', exact: true })).toBeEnabled();
     state.summaries[uuid(1)] = { status: 'current', text: 'Kurzfassung vom Worker', contentRevision: 1, limitation: null, completedAt: '2026-12-05T10:00:00Z' };
     await page.evaluate((id) => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), uuid(1));
     await expect(rowButton(page, /Erster Artikel/).getByText('Zusammenfassung', { exact: true })).toBeVisible();
-    const summary = page.getByRole('region', { name: 'Zusammenfassung' });
+    await expect(summary.getByRole('button', { name: /Zusammenfassung (neu )?anfordern/ })).toHaveCount(0);
     await summary.getByRole('button', { name: 'Zusammenfassung', exact: true }).click();
     await expect(summary.getByText('Kurzfassung vom Worker', { exact: true })).toBeVisible();
   });

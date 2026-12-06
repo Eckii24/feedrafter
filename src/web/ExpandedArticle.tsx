@@ -6,7 +6,7 @@ import { ArticleProcessing } from './ArticleProcessing';
 import { FeedbackPicker } from './FeedbackPicker';
 import { ScoreReevaluation } from './ScoreReevaluation';
 import { ScoreResults } from './ScoreResults';
-import { Summary, useSummary } from './Summary';
+import { Summary, SummaryRequestAction, useSummary } from './Summary';
 import { karakeepStatus, suitableKarakeepUrl, type useKarakeep } from './useKarakeep';
 
 const section = 'border-t border-slate-200 pt-4 mt-4 first:mt-0 first:border-t-0 first:pt-0';
@@ -24,7 +24,7 @@ type Props = {
  * this view holds what needs room: summary, scores, category and tags, feedback, processing and rare actions.
  */
 export function ExpandedArticle({ article, online, token, scores, karakeep, onCategoryChanged }: Props) {
-  const summary = useSummary(article.id, online, token);
+  const summary = useSummary(article.id, online, token, article.hasSummary);
   const [rawOpen, setRawOpen] = useState(false);
   const karakeepAvailable = karakeep.available && suitableKarakeepUrl(article.url) && !karakeep.entry?.invalid;
   return <div className="space-y-4">
@@ -40,10 +40,11 @@ export function ExpandedArticle({ article, online, token, scores, karakeep, onCa
     <details className={`${section} group`}>
       <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-brand-700">Weitere Aktionen</summary>
       <div className="mt-3 space-y-4">
+        {summary.hasSavedSummary && <SummaryRequestAction state={summary} online={online} />}
         <ScoreReevaluation articleId={article.id} online={online} token={token} />
         {karakeepAvailable
           ? <button type="button" className={button} disabled={!online || karakeep.submitting || !!karakeep.entry?.taskId} onClick={() => void karakeep.save(article.id)}>In Karakeep speichern</button>
-          : <p className="text-sm text-slate-500">Keine weiteren Aktionen für diesen Artikel verfügbar.</p>}
+          : !summary.hasSavedSummary && <p className="text-sm text-slate-500">Keine weiteren Aktionen für diesen Artikel verfügbar.</p>}
         <p role="status" aria-live="polite" className="text-sm text-slate-700">{karakeepStatus(karakeep.entry)}{karakeep.entry?.error && <span> {karakeep.entry.error}</span>}</p>
       </div>
     </details>

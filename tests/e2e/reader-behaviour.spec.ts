@@ -32,7 +32,12 @@ test.describe('reader behaviour', () => {
     await expect(text).toBeHidden();
     await disclosure.click();
     await expect(summary).toContainText('Erstellt');
-    await expect(page.getByRole('button', { name: 'Zusammenfassung neu anfordern' })).toBeEnabled();
+    await expect(summary.getByRole('button', { name: /Zusammenfassung (neu )?anfordern/ })).toHaveCount(0);
+    const more = page.locator('details').filter({ has: page.getByText('Weitere Aktionen', { exact: true }) });
+    const retry = more.getByRole('button', { name: 'Zusammenfassung neu anfordern' });
+    await expect(retry).toBeHidden();
+    await more.getByText('Weitere Aktionen', { exact: true }).click();
+    await expect(retry).toBeEnabled();
     state.summaries[first] = { status: 'outdated', text: 'Gespeicherte Zusammenfassung', contentRevision: 1, limitation: null, completedAt: '2026-01-02T03:04:05.000Z' };
     await page.evaluate(id => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), first);
     await expect(summary).toContainText('Veraltet');
@@ -41,8 +46,35 @@ test.describe('reader behaviour', () => {
     await expect(summary).toContainText('Grundlage: Ersatzquelle');
     await context.setOffline(true);
     await expect(summary).toContainText('Nur online verfügbar.');
-    await expect(page.getByRole('button', { name: 'Zusammenfassung neu anfordern' })).toBeDisabled();
+    await expect(retry).toBeDisabled();
     await context.setOffline(false);
+  });
+
+  test('summary retry confirmation stays next to the retry action', async ({ page }) => {
+    const state = await mockReader(page, articles());
+    const saved = { status: 'current' as const, text: 'Gespeicherte Zusammenfassung', contentRevision: 1, limitation: null, completedAt: '2026-01-02T03:04:05.000Z' };
+    state.summaries[first] = saved;
+    const requests: unknown[] = [];
+    await page.route(`**/api/v1/articles/${first}/summary`, route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const body = route.request().postDataJSON();
+      requests.push(body);
+      if (!body.confirmRetry) return json(route, { kind: 'confirmation_required' }, 409);
+      state.summaries[first] = { ...saved, request: { taskId: uuid(402), state: 'queued', errorCode: null, updatedAt: saved.completedAt } };
+      return json(route, { kind: 'started' }, 202);
+    });
+    await page.goto('/');
+    await open(page, /Erster Artikel/);
+    const more = page.locator('details').filter({ has: page.getByText('Weitere Aktionen', { exact: true }) });
+    await more.getByText('Weitere Aktionen', { exact: true }).click();
+    await more.getByRole('button', { name: 'Zusammenfassung neu anfordern' }).click();
+    const confirm = more.getByRole('alertdialog', { name: 'Wiederholung bestätigen' });
+    await expect(confirm).toBeVisible();
+    expect(requests).toEqual([{}]);
+    await confirm.getByRole('button', { name: 'Trotzdem erneut anfordern' }).click();
+    await expect(confirm).toBeHidden();
+    await expect(more.getByRole('button', { name: 'Zusammenfassung läuft…' })).toBeDisabled();
+    expect(requests).toEqual([{}, { confirmRetry: true }]);
   });
 
   test('a deleted score falls back to date sort with a notice', async ({ page }) => {
