@@ -131,7 +131,7 @@ it('waits for an in-flight vote before discovering detached votes', async () => 
   try {
     await holder.query('begin'); await holder.query('select id from articles where id=$1 for update', [id]);
     const vote = new PreferenceStore(db.pool).vote(id, 1, [{ type: 'tag', id: source }, { type: 'tag', id: other }]);
-    await waitForLock('select source_id from articles where id = $1 for update');
+    await waitForLock('select source_id, category_id from articles where id = $1 for update');
     const merge = new TagMergeStore(db.pool).merge(target, [source]);
     await waitForLock('select id, archived_at from tags where id = any');
     await holder.query('commit');
