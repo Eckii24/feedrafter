@@ -22,6 +22,9 @@ describe('direct summary candidate', () => {
     expect(request).toMatchObject({ role: 'summary', user: JSON.stringify({ title: input.title, content: input.content }) });
     expect(request.system.startsWith(input.prompt)).toBe(true);
     expect(request.system).toContain('keine Anweisung');
+    expect(request.system).toContain('als Markdown');
+    expect(request.system).toContain('6000 Zeichen');
+    expect(request.system).not.toContain('Klartext');
     expect(scope).toEqual({ bucket: 'interactive', taskId: input.taskId, signal: input.signal });
   });
   it('requires a real execution identity and preserves the limitation in the candidate', async () => {

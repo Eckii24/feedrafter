@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import { articleKindForUrl } from "../../domain/article-kind.js";
-import type { FreshRssEntry } from "../../ports/freshrss.js";
+import type { FreshRssEntry, FreshRssSubscription } from "../../ports/freshrss.js";
 import type { Database } from "./client.js";
 import { acknowledgements, appSettings, articles, importContexts, sources } from "./schema/index.js";
 
@@ -61,6 +61,16 @@ export class ImportStore {
         });
     }
     return identities;
+  }
+
+  /** Feed title and icon key for sources that already exist; never creates a source. Returns the changed row count. */
+  async applySubscriptions(contextId: string, subscriptions: readonly FreshRssSubscription[]): Promise<number> {
+    if (!subscriptions.length) return 0;
+    const result = await this.db.execute(sql`update sources s set title = coalesce(v.title, s.title), icon_key = v."iconKey"
+      from jsonb_to_recordset(${JSON.stringify(subscriptions)}::jsonb) as v("feedId" text, title text, "iconKey" text)
+      where s.context_id = ${contextId}::uuid and s.external_feed_id = v."feedId"
+      and (s.icon_key is distinct from v."iconKey" or s.title is distinct from coalesce(v.title, s.title))`);
+    return result.rowCount ?? 0;
   }
 
   async pendingAcknowledgements(contextId: string) {

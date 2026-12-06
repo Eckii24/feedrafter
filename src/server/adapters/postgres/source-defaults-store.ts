@@ -1,17 +1,18 @@
 import type pg from 'pg';
 import { fallbackCategoryId } from '../../../shared/taxonomy.js';
+import { sourceIconUrl } from './source-icon-store.js';
 
 export const MAX_SOURCE_DEFAULT_TAGS = 20;
 
 export type CatalogRef = { id: string; label: string; archivedAt: string | null };
 export type SourceDefaults = {
-  id: string; title: string | null; articleCount: number; unreadCount: number;
+  id: string; title: string | null; iconUrl: string | null; articleCount: number; unreadCount: number;
   defaultCategory: CatalogRef | null; defaultTags: CatalogRef[]; manualOffset: number;
 };
 export type SourceDefaultsResult = { kind: 'ok'; item: SourceDefaults } | { kind: 'not_found' | 'invalid_category' | 'invalid_tag' };
 
 type Queryable = Pick<pg.PoolClient, 'query'>;
-type SourceRow = { id: string; title: string | null; manual_offset: number; article_count: number; unread_count: number; category_id: string | null; category_label: string | null; category_archived_at: Date | null };
+type SourceRow = { id: string; title: string | null; icon_key: string | null; manual_offset: number; article_count: number; unread_count: number; category_id: string | null; category_label: string | null; category_archived_at: Date | null };
 type TagRow = { source_id: string; id: string; label: string; archived_at: Date | null };
 
 const ref = (id: string, label: string, archivedAt: Date | null): CatalogRef => ({ id, label, archivedAt: archivedAt?.toISOString() ?? null });
@@ -57,7 +58,7 @@ export class SourceDefaultsStore {
 
   private async read(db: Queryable, sourceId: string | null): Promise<SourceDefaults[]> {
     const params = sourceId ? [sourceId] : [];
-    const sources = await db.query<SourceRow>(`select s.id, s.title, s.manual_offset, c.id as category_id, c.label as category_label, c.archived_at as category_archived_at,
+    const sources = await db.query<SourceRow>(`select s.id, s.title, s.icon_key, s.manual_offset, c.id as category_id, c.label as category_label, c.archived_at as category_archived_at,
         (select count(*)::int from articles a where a.source_id=s.id) as article_count,
         (select count(*)::int from articles a where a.source_id=s.id and not a.is_read) as unread_count
         from sources s left join categories c on c.id=s.default_category_id ${sourceId ? 'where s.id=$1' : ''}
@@ -67,7 +68,7 @@ export class SourceDefaultsStore {
     const bySource = new Map<string, CatalogRef[]>();
     for (const tag of tags.rows) bySource.set(tag.source_id, [...(bySource.get(tag.source_id) ?? []), ref(tag.id, tag.label, tag.archived_at)]);
     return sources.rows.map(row => ({
-      id: row.id, title: row.title, articleCount: row.article_count, unreadCount: row.unread_count, manualOffset: row.manual_offset,
+      id: row.id, title: row.title, iconUrl: sourceIconUrl(row.id, row.icon_key), articleCount: row.article_count, unreadCount: row.unread_count, manualOffset: row.manual_offset,
       defaultCategory: row.category_id && row.category_label !== null ? ref(row.category_id, row.category_label, row.category_archived_at) : null,
       defaultTags: bySource.get(row.id) ?? [],
     }));

@@ -1,6 +1,6 @@
-import type { FreshRssEntry, FreshRssPage, FreshRssPort } from '../../ports/freshrss.js';
+import type { FreshRssEntry, FreshRssPage, FreshRssPort, FreshRssSubscription } from '../../ports/freshrss.js';
 import { sendExactReadAcknowledgement } from './acknowledgement-protocol.js';
-import { idForm, isValidContinuation, parseReadStates } from './schemas.js';
+import { idForm, isValidContinuation, parseReadStates, parseSubscriptions } from './schemas.js';
 
 const MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
 
@@ -132,6 +132,14 @@ export class FreshRssClient implements FreshRssPort {
     const next = data.continuation;
     if (next !== undefined && (!isValidContinuation(next) || next === continuation)) throw new Error('Invalid FreshRSS continuation');
     return { items: data.items.map(parseItem), continuation: next === undefined ? null : next as string };
+  }
+
+  async listSubscriptions(signal?: AbortSignal): Promise<FreshRssSubscription[]> {
+    const token = await this.authenticate(signal);
+    const text = await this.request('/reader/api/0/subscription/list?output=json', {
+      method: 'GET', headers: { Authorization: `GoogleLogin auth=${token}` },
+    }, signal);
+    return parseSubscriptions(text);
   }
 
   async getReadState(ids: readonly string[], signal: AbortSignal): Promise<ReadonlyMap<string, boolean>> {

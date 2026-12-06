@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, doublePrecision, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
-import { categories } from "./enrichment.js";
+import { boolean, check, customType, doublePrecision, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { categories, scoreDefinitions } from "./enrichment.js";
 import { defaultSummaryPrompt } from "../../../../shared/summaries.js";
 
 const time = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 export const importContexts = pgTable("import_contexts", {
   id: uuid().defaultRandom().primaryKey(),
@@ -20,11 +21,27 @@ export const sources = pgTable("sources", {
   permissionOverride: boolean("permission_override"),
   /** Category used by the category step instead of the classifier; null lets the classifier decide. */
   defaultCategoryId: uuid("default_category_id").references(() => categories.id),
+  /** FreshRSS favicon hash (`f.php?h=`), validated on write; null when FreshRSS advertises none. */
+  iconKey: text("icon_key"),
 }, (t) => [
+  check("source_icon_key_format", sql`${t.iconKey} is null or ${t.iconKey} ~ '^[0-9A-Fa-f]{6,64}$'`),
   check("source_offset_finite", sql`${t.manualOffset} > '-Infinity'::float8 and ${t.manualOffset} < 'Infinity'::float8`),
   unique().on(t.contextId, t.externalFeedId),
   unique().on(t.contextId, t.id),
   check("source_external_id_nonempty", sql`length(${t.externalFeedId}) > 0`),
+]);
+
+/** Server-side favicon cache. A row for another `iconKey` than the source's is stale. */
+export const sourceIcons = pgTable("source_icons", {
+  sourceId: uuid("source_id").primaryKey().references(() => sources.id, { onDelete: "cascade" }),
+  iconKey: text("icon_key").notNull(),
+  contentType: text("content_type"),
+  bytes: bytea(),
+  failed: boolean().notNull(),
+  fetchedAt: time("fetched_at").notNull(),
+}, (t) => [
+  check("source_icon_outcome", sql`(${t.failed} = (${t.bytes} is null)) and ((${t.bytes} is null) = (${t.contentType} is null))`),
+  check("source_icon_size", sql`${t.bytes} is null or octet_length(${t.bytes}) <= 262144`),
 ]);
 
 export const articles = pgTable("articles", {
@@ -40,6 +57,8 @@ export const articles = pgTable("articles", {
   importedAt: time("imported_at").notNull(),
   kind: text().notNull().default("article"),
   isRead: boolean("is_read").notNull().default(false),
+  /** Local only; never written to FreshRSS. */
+  isFavorite: boolean("is_favorite").notNull().default(false),
   mailState: text("mail_state").notNull().default("not_selected"),
   mailSelectedAt: time("mail_selected_at"),
   assignmentRevision: integer("assignment_revision").notNull().default(0),
@@ -54,6 +73,7 @@ export const articles = pgTable("articles", {
   index("articles_mail_queue_idx").on(t.mailSelectedAt, t.id).where(sql`${t.mailState} = 'selected'`),
   check("article_revisions", sql`${t.assignmentRevision} >= 0 and ${t.contentRevision} >= 0`),
   index("articles_reader_date_idx").on(t.isRead, sql`coalesce(${t.publishedAt}, ${t.importedAt}) desc`, t.id),
+  index("articles_favorite_idx").on(sql`coalesce(${t.publishedAt}, ${t.importedAt}) desc`, t.id).where(sql`${t.isFavorite}`),
   index("articles_source_idx").on(t.sourceId),
   index("articles_category_idx").on(t.categoryId),
 ]);
@@ -84,7 +104,15 @@ export const appSettings = pgTable("app_settings", {
   nextImportAt: time("next_import_at"),
   preferenceHalfLifeDays: doublePrecision("preference_half_life_days").notNull().default(90),
   summaryPrompt: text("summary_prompt").notNull().default(defaultSummaryPrompt),
+  /** Reader defaults applied on app load. `default_score_id` is set exactly when the sort is `score`. */
+  defaultReadFilter: text("default_read_filter").notNull().default("unread"),
+  defaultSort: text("default_sort").notNull().default("date"),
+  defaultScoreId: uuid("default_score_id").references(() => scoreDefinitions.id),
+  defaultDirection: text("default_direction").notNull().default("desc"),
 }, (t) => [
+  check("settings_default_read_filter", sql`${t.defaultReadFilter} in ('unread', 'all', 'read', 'favorites')`),
+  check("settings_default_sort", sql`${t.defaultSort} in ('date', 'title', 'score') and (${t.defaultSort} = 'score') = (${t.defaultScoreId} is not null)`),
+  check("settings_default_direction", sql`${t.defaultDirection} in ('asc', 'desc')`),
   check("settings_summary_prompt", sql`length(trim(${t.summaryPrompt})) > 0 and length(${t.summaryPrompt}) <= 8000`),
   check("settings_preference_half_life", sql`${t.preferenceHalfLifeDays} > 0 and ${t.preferenceHalfLifeDays} < 'Infinity'::float8`),
   check("settings_singleton", sql`${t.id} = 1`),

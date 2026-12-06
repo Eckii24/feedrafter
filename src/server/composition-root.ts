@@ -7,6 +7,7 @@ import { ImportJobs } from './adapters/postgres/import-jobs.js';
 import { ImportStore } from './adapters/postgres/import-store.js';
 import { KarakeepJobs } from './adapters/postgres/karakeep-jobs.js';
 import { ScoreAdmission } from './adapters/postgres/score-admission.js';
+import { SourceIcons } from './adapters/postgres/source-icon-store.js';
 import { SummaryRequests } from './adapters/postgres/summary-jobs.js';
 import { buildHttpApp, type HttpDependencies } from './http/app.js';
 import type { ServeConfig } from './config.js';
@@ -54,7 +55,8 @@ const reason = (error: unknown) => { const code = (error as { code?: unknown } |
  */
 export async function buildApplication(config: ServeConfig) {
   const database = createDatabase(config.databaseUrl);
-  const deps: HttpDependencies = { db: database.db, pool: database.pool, origin: config.origin, trustedProxies: config.trustedProxies };
+  // Icons need only the FreshRSS root URL (no secret); without FreshRSS the icon route answers 404.
+  const deps: HttpDependencies = { db: database.db, pool: database.pool, origin: config.origin, trustedProxies: config.trustedProxies, ...(config.fresh ? { icons: new SourceIcons(database.pool, config.fresh.baseUrl) } : {}) };
   const app = await buildHttpApp(deps).catch(async (error: unknown) => { await database.close(); throw error; });
   let boss: PgBoss | undefined;
   let closing = false;
