@@ -34,11 +34,13 @@ test.describe('reader screening core paths', () => {
     const state = await mockReader(page, articles());
     await page.goto('/');
     const item = row(page, 1);
-    await item.getByRole('button', { name: 'Als gelesen', exact: true }).click();
-    await expect(item.getByRole('button', { name: '✓ Gelesen' })).toHaveAttribute('aria-pressed', 'true');
+    const read = item.getByRole('button', { name: 'Als gelesen markieren', exact: true });
+    await expect(read).toHaveAttribute('aria-pressed', 'false');
+    await read.click();
+    await expect(read).toHaveAttribute('aria-pressed', 'true');
     await expect(rowButton(page, /Erster Artikel/)).toHaveCSS('font-weight', '400');
     await item.getByRole('button', { name: 'Für Mail', exact: true }).click();
-    await expect(item.getByRole('button', { name: '✉ Für Mail' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(item.getByRole('button', { name: 'Für Mail', exact: true })).toHaveAttribute('aria-pressed', 'true');
     expect(state.calls).toContain(`PATCH /api/v1/articles/${uuid(1)}`);
     expect(state.calls).toContain(`PUT /api/v1/articles/${uuid(1)}/mail-selection`);
   });
@@ -50,7 +52,7 @@ test.describe('reader screening core paths', () => {
     await page.getByRole('button', { name: 'Seite als gelesen markieren (3)' }).click();
     await expect(page.getByRole('status').filter({ hasText: '3 Artikel als gelesen markiert.' })).toBeVisible();
     expect(state.calls.filter(call => call === 'POST /api/v1/articles/read-state')).toHaveLength(1);
-    await expect(row(page, 1).getByRole('button', { name: '✓ Gelesen' })).toBeVisible();
+    await expect(row(page, 1).getByRole('button', { name: 'Als gelesen markieren', exact: true })).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('expanding is inline and only one article is open at a time', async ({ page }) => {
@@ -191,9 +193,11 @@ test.describe('reader screening core paths', () => {
       await rowButton(page, /Erster Artikel/).click();
       await expect(page.getByRole('region', { name: 'Bewertungen' })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      for (const name of [/^Als gelesen$/, /^Für Mail$/]) {
-        const box = await row(page, 1).getByRole('button', { name }).boundingBox();
+      for (const target of [row(page, 1).getByRole('button', { name: 'Als gelesen markieren', exact: true }), row(page, 1).getByRole('button', { name: 'Favorit', exact: true }),
+        row(page, 1).getByRole('button', { name: 'Für Mail', exact: true }), row(page, 1).getByRole('link', { name: /^Original öffnen/ })]) {
+        const box = await target.boundingBox();
         expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+        expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
       }
       await page.getByRole('button', { name: 'Zusammenfassung anfordern' }).click();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -226,12 +230,12 @@ test.describe('reader screening core paths', () => {
     const state = await mockReader(page, articles());
     await page.goto('/');
     const first = row(page, 1);
-    await first.getByRole('button', { name: 'Als gelesen', exact: true }).click();
-    await expect(first.getByRole('button', { name: '✓ Gelesen' })).toBeVisible();
+    await first.getByRole('button', { name: 'Als gelesen markieren', exact: true }).click();
+    await expect(first.getByRole('button', { name: 'Als gelesen markieren', exact: true })).toHaveAttribute('aria-pressed', 'true');
     state.calls.length = 0;
     await page.evaluate(id => window.__feed.emit({ type: 'article.changed', entityId: id }), uuid(1));
     await page.waitForTimeout(1500);
-    await expect(first.getByRole('button', { name: '✓ Gelesen' })).toBeVisible();
+    await expect(first.getByRole('button', { name: 'Als gelesen markieren', exact: true })).toHaveAttribute('aria-pressed', 'true');
     expect(count(state, 'GET /api/v1/articles')).toBe(0);
   });
 
@@ -244,7 +248,7 @@ test.describe('reader screening core paths', () => {
     state.calls.length = 0;
     await page.evaluate(ids => { for (const id of ids) window.__feed.emit({ type: 'article.changed', entityId: id }); }, [uuid(1), uuid(2), uuid(3)]);
     await page.waitForTimeout(1500);
-    await expect(row(page, 1).getByRole('button', { name: '✓ Gelesen' })).toBeVisible();
+    await expect(row(page, 1).getByRole('button', { name: 'Als gelesen markieren', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(row(page, 2)).toBeVisible();
     await expect(row(page, 3)).toBeVisible();
     expect(count(state, 'GET /api/v1/articles')).toBe(0);
