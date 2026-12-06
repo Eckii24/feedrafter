@@ -15,7 +15,7 @@ let context: string;
 const at = new Date('2026-01-02T03:04:05Z');
 const classifier = { model: { provider: 'fake', model: 'classifier' }, limits: { contextTokens: 10000, outputTokens: 100, framingTokens: 1 }, countTokens: () => 1 };
 const models = { classifier, generator: { ...classifier, model: { provider: 'fake', model: 'generator' } } };
-const definition = (name: string, autoSummaryMinScore: number | null): ScoreDefinitionInput => ({ name, description: 'Description', prompt: 'Rate it', active: true, includeTitle: true, includeContent: true, includeCategory: false, includeTagWeights: false, includeSourceWeight: false, autoSummaryMinScore });
+const definition = (name: string, autoSummaryMinScore: number | null): ScoreDefinitionInput => ({ name, description: 'Description', prompt: 'Rate it', active: true, includeTitle: true, includeContent: true, includeCategory: false, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false, autoSummaryMinScore });
 
 beforeAll(async () => {
   db = await createUsageDatabase();

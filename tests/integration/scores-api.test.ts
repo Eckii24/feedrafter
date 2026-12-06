@@ -26,7 +26,7 @@ it('validates and soft-deletes score definitions without changing historical sco
   const app = await buildHttpApp({ db: database.db, pool: database.pool, origin: 'http://localhost:3000', trustedProxies: [] });
   const headers = { host: 'localhost:3000' };
   const call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, payload?: object) => app.inject({ method, url: `/api/v1/scores${path}`, headers, ...(payload === undefined ? {} : { payload }) });
-  const input = { name: 'Useful', description: 'Description', prompt: 'Prompt', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, autoSummaryMinScore: null };
+  const input = { name: 'Useful', description: 'Description', prompt: 'Prompt', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false, autoSummaryMinScore: null };
   try {
     await app.ready();
     const paths = app.swagger().paths!;
@@ -74,7 +74,7 @@ it('validates and soft-deletes score definitions without changing historical sco
 it('persists category prompt overrides and rejects invalid or unavailable targets atomically', async () => {
   const app = await buildHttpApp({ db: database.db, pool: database.pool, origin: 'http://localhost:3000', trustedProxies: [] });
   const store = new CatalogStore(database.db);
-  const score = await store.createScoreDefinition({ name: 'Overrides', description: 'Description', prompt: 'Global', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, autoSummaryMinScore: null });
+  const score = await store.createScoreDefinition({ name: 'Overrides', description: 'Description', prompt: 'Global', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false, autoSummaryMinScore: null });
   const category = await store.createCategory(`Override ${randomUUID()}`);
   const archived = await store.createCategory(`Archived ${randomUUID()}`);
   await store.archiveCategory(archived.id, new Date());
@@ -117,6 +117,36 @@ it('persists category prompt overrides and rejects invalid or unavailable target
     expect((await database.pool.query('select count(*)::int as n from processing_tasks')).rows[0].n).toBe(tasks);
   } finally { await app.close(); }
 }, 30000);
+
+it('defaults the category weight flag to off on creation, round-trips it and advances the epoch only when it changes', async () => {
+  const app = await buildHttpApp({ db: database.db, pool: database.pool, origin: 'http://localhost:3000', trustedProxies: [] });
+  const headers = { host: 'localhost:3000' };
+  const call = (method: 'GET' | 'POST' | 'PATCH', path: string, payload?: object) => app.inject({ method, url: `/api/v1/scores${path}`, headers, ...(payload === undefined ? {} : { payload }) });
+  const legacy = { name: 'Category weight', description: 'Description', prompt: 'Prompt', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false };
+  const epoch = async () => (await database.pool.query('select revision from catalog_epoch where id=1')).rows[0].revision as number;
+  try {
+    // Clients written before the flag existed still create definitions; it is off and always present in responses.
+    const plain = await call('POST', '', legacy);
+    expect(plain.statusCode, plain.body).toBe(201);
+    expect(plain.json().includeCategoryWeight).toBe(false);
+    for (const bad of ['yes', 1, null, []]) {
+      expect((await call('POST', '', { ...legacy, includeCategoryWeight: bad })).statusCode, JSON.stringify(bad)).toBe(400);
+      expect((await call('PATCH', `/${plain.json().id}`, { includeCategoryWeight: bad })).statusCode, JSON.stringify(bad)).toBe(400);
+    }
+    const on = await call('POST', '', { ...legacy, name: 'On', includeCategoryWeight: true });
+    expect(on.statusCode, on.body).toBe(201);
+    expect(on.json().includeCategoryWeight).toBe(true);
+    expect((await call('GET', '')).json().items).toContainEqual(expect.objectContaining({ id: on.json().id, includeCategoryWeight: true }));
+    expect((await database.pool.query('select include_category_weight from score_definitions where id=$1', [on.json().id])).rows[0].include_category_weight).toBe(true);
+    // The flag changes the score input, so it advances the catalog epoch; an unchanged value does not.
+    const id = plain.json().id as string;
+    const before = await epoch();
+    expect((await call('PATCH', `/${id}`, { includeCategoryWeight: false })).json().includeCategoryWeight).toBe(false);
+    expect(await epoch()).toBe(before);
+    expect((await call('PATCH', `/${id}`, { includeCategoryWeight: true })).json()).toMatchObject({ includeCategoryWeight: true, name: 'Category weight' });
+    expect(await epoch()).toBe(before + 1);
+  } finally { await app.close(); }
+});
 
 it('round-trips the automatic summary threshold, validates its range and leaves the catalog epoch alone', async () => {
   const app = await buildHttpApp({ db: database.db, pool: database.pool, origin: 'http://localhost:3000', trustedProxies: [] });

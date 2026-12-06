@@ -185,7 +185,7 @@ describe("D2 enrichment migration", () => {
     expect((await store.listArticleTags(articleId)).find(t => t.id === tag.id)?.archivedAt).not.toBeNull();
     expect((await database.pool.query('select count(*)::int n from article_tags where tag_id=$1', [tag.id])).rows[0].n).toBe(1);
     await expect(database.pool.query('delete from tags where id=$1', [tag.id])).rejects.toThrow();
-    const input = { name: 'Custom', description: '', prompt: 'starter', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, autoSummaryMinScore: null };
+    const input = { name: 'Custom', description: '', prompt: 'starter', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false, autoSummaryMinScore: null };
     const definition = await store.createScoreDefinition(input);
     await store.saveScoreDefinition(definition.id, { ...input, prompt: 'edited' });
     await store.saveScoreCategoryPrompt(definition.id, '00000000-0000-4000-8000-000000000003', 'override');
@@ -398,7 +398,7 @@ async function directCandidateFixture(setup?: (scoreId: string) => Promise<void>
     generate: async () => { throw new Error('unexpected generate'); },
     createRestrictedSession: async () => { throw new Error('unexpected session'); },
   };
-  const input: ScoreContextTask = { owner: { taskId: task.id, executionToken: token, assignmentRevision: 0, catalogEpoch: epoch }, scoreId: f.scoreId, prompt: 'relevance', article: { id: f.id, contentRevision: 1, title: 'title', content: 'original', category: '', tagWeights: [], sourceWeight: null }, fields: { includeTitle: true, includeContent: false, includeCategory: false, includeTagWeights: false, includeSourceWeight: false }, generation: 1, classifier: model, generator: model, signal: new AbortController().signal };
+  const input: ScoreContextTask = { owner: { taskId: task.id, executionToken: token, assignmentRevision: 0, catalogEpoch: epoch }, scoreId: f.scoreId, prompt: 'relevance', article: { id: f.id, contentRevision: 1, title: 'title', content: 'original', category: '', tagWeights: [], sourceWeight: null, categoryWeight: null }, fields: { includeTitle: true, includeContent: false, includeCategory: false, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false }, generation: 1, classifier: model, generator: model, signal: new AbortController().signal };
   const output = await processContextChunks(input, ai);
   if (output.kind !== 'completed') throw new Error('expected direct score');
   return { ...f, tasks, task, candidate: output.value, at, input, ai };
@@ -941,7 +941,7 @@ describe('direct score candidate publication', () => {
     });
     const beforeScore = await f.scores.get(f.id, f.scoreId), beforeTask = await f.tasks.getTask(f.task.id);
     const definition = (await catalog.listScoreDefinitions()).find(row => row.id === f.scoreId)!;
-    const input = { name: definition.name, description: definition.description, prompt: 'changed', active: definition.active, includeTitle: definition.includeTitle, includeContent: definition.includeContent, includeCategory: definition.includeCategory, includeTagWeights: definition.includeTagWeights, includeSourceWeight: definition.includeSourceWeight, autoSummaryMinScore: definition.autoSummaryMinScore };
+    const input = { name: definition.name, description: definition.description, prompt: 'changed', active: definition.active, includeTitle: definition.includeTitle, includeContent: definition.includeContent, includeCategory: definition.includeCategory, includeTagWeights: definition.includeTagWeights, includeSourceWeight: definition.includeSourceWeight, includeCategoryWeight: definition.includeCategoryWeight, autoSummaryMinScore: definition.autoSummaryMinScore };
     if (kind === 'create') await catalog.createScoreDefinition(input);
     if (kind === 'save') await catalog.saveScoreDefinition(f.scoreId, input);
     if (kind === 'update') await catalog.updateScoreDefinition(f.scoreId, { prompt: 'changed' });
@@ -965,7 +965,7 @@ describe('direct score candidate publication', () => {
     const duplicate = await catalog.createCategory(`collision-${randomUUID()}`);
     const tag = await catalog.createTag(`noop-${randomUUID()}`);
     const definition = (await catalog.listScoreDefinitions()).find(row => row.id === f.scoreId)!;
-    const input = { name: definition.name, description: definition.description, prompt: definition.prompt, active: definition.active, includeTitle: definition.includeTitle, includeContent: definition.includeContent, includeCategory: definition.includeCategory, includeTagWeights: definition.includeTagWeights, includeSourceWeight: definition.includeSourceWeight, autoSummaryMinScore: definition.autoSummaryMinScore };
+    const input = { name: definition.name, description: definition.description, prompt: definition.prompt, active: definition.active, includeTitle: definition.includeTitle, includeContent: definition.includeContent, includeCategory: definition.includeCategory, includeTagWeights: definition.includeTagWeights, includeSourceWeight: definition.includeSourceWeight, includeCategoryWeight: definition.includeCategoryWeight, autoSummaryMinScore: definition.autoSummaryMinScore };
     const role = { role: 'scores' as const, primary: { provider: 'fixture', model: randomUUID() }, fallback: null };
     await catalog.saveModelRole(role);
     await catalog.saveScoreCategoryPrompt(f.scoreId, category.id, 'same');

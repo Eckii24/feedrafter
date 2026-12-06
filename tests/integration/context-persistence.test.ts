@@ -17,7 +17,7 @@ const seed = async (database: Awaited<ReturnType<typeof createUsageDatabase>>) =
   await database.pool.query("insert into article_contents(article_id,revision,text,quality,captured_at) values ($1,1,$2,'usable',now())", [article, content]);
   const token = randomUUID();
   const task = (await database.pool.query("insert into processing_tasks(article_id,action,generation,execution_token,state,created_at,updated_at) values ($1,'scores',1,$2,'running',now(),now()) returning id", [article, token])).rows[0].id as string;
-  const input: ContextInput = { taskKind: 'scores', generation: 1, fields: { includeTitle: true, includeContent: true, includeCategory: false, includeTagWeights: false, includeSourceWeight: false }, article: { id: article, contentRevision: 1, title: 'title', content, category: null, tagWeights: [], sourceWeight: null }, prompt: 'score', questions: ['why'], tools: '{}', limits: { contextTokens: 180, outputTokens: 20, framingTokens: 10 } };
+  const input: ContextInput = { taskKind: 'scores', generation: 1, fields: { includeTitle: true, includeContent: true, includeCategory: false, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false }, article: { id: article, contentRevision: 1, title: 'title', content, category: null, tagWeights: [], sourceWeight: null, categoryWeight: null }, prompt: 'score', questions: ['why'], tools: '{}', limits: { contextTokens: 180, outputTokens: 20, framingTokens: 10 } };
   return { article, task, token, input, owner: { taskId: task, executionToken: token, assignmentRevision: 2 } };
 };
 

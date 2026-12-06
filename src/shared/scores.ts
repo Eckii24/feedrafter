@@ -1,4 +1,4 @@
-export type ScoreContext = { includeTitle: boolean; includeContent: boolean; includeCategory: boolean; includeTagWeights: boolean; includeSourceWeight: boolean };
+export type ScoreContext = { includeTitle: boolean; includeContent: boolean; includeCategory: boolean; includeTagWeights: boolean; includeSourceWeight: boolean; includeCategoryWeight: boolean };
 /** `autoSummaryMinScore`: a new result at or above it requests a summary when the article has none; null disables that. */
 export type ScoreDefinitionInput = ScoreContext & { name: string; description: string; prompt: string; active: boolean; autoSummaryMinScore: number | null };
 export type ScoreDefinition = ScoreDefinitionInput & { id: string; deletedAt: Date | null };
@@ -10,7 +10,7 @@ export function validateScore(value: unknown): number {
 }
 
 export function validateScoreDefinition(input: ScoreDefinitionInput): ScoreDefinitionInput {
-  if (!input || typeof input.name !== "string" || !input.name.trim() || typeof input.prompt !== "string" || !input.prompt.trim() || typeof input.description !== "string" || [input.active, input.includeTitle, input.includeContent, input.includeCategory, input.includeTagWeights, input.includeSourceWeight].some(value => typeof value !== "boolean")) throw new RangeError("invalid score definition");
+  if (!input || typeof input.name !== "string" || !input.name.trim() || typeof input.prompt !== "string" || !input.prompt.trim() || typeof input.description !== "string" || [input.active, input.includeTitle, input.includeContent, input.includeCategory, input.includeTagWeights, input.includeSourceWeight, input.includeCategoryWeight].some(value => typeof value !== "boolean")) throw new RangeError("invalid score definition");
   if (input.autoSummaryMinScore !== null) validateScore(input.autoSummaryMinScore);
   return input;
 }

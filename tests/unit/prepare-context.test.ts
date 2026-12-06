@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { prepareContext, type ContextInput } from '../../src/server/application/prepare-context.js';
 
 const base = (): ContextInput => ({
-  taskKind: 'scores', fields: { includeTitle: true, includeContent: true, includeCategory: false, includeTagWeights: false, includeSourceWeight: false },
-  article: { id: 'article', contentRevision: 1, title: 'Title', content: 'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.', category: 'SECRET CATEGORY', tagWeights: [{ tag: 'SECRET TAG', weight: 7 }], sourceWeight: 42 },
+  taskKind: 'scores', fields: { includeTitle: true, includeContent: true, includeCategory: false, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false },
+  article: { id: 'article', contentRevision: 1, title: 'Title', content: 'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.', category: 'SECRET CATEGORY', tagWeights: [{ tag: 'SECRET TAG', weight: 7 }], sourceWeight: 42, categoryWeight: null },
   generation: 2, prompt: 'Score this', questions: ['Why?'], tools: '{"tool":"schema"}', limits: { contextTokens: 10000, outputTokens: 20, framingTokens: 10 },
 });
 const modified = (x: ContextInput, changes: Partial<ContextInput>): ContextInput => ({ ...x, ...changes });
@@ -35,9 +35,23 @@ describe('prepareContext', () => {
       expect(chunk.request.context).toEqual({ title: 'Title', content: x.article.content.slice(chunk.start, chunk.end) });
       expect(chunk.serialized).not.toMatch(/SECRET|42/);
     }
-    const all = prepareContext(modified(base(), { fields: { includeTitle: false, includeContent: false, includeCategory: true, includeTagWeights: true, includeSourceWeight: true } }));
+    const all = prepareContext(modified(base(), { fields: { includeTitle: false, includeContent: false, includeCategory: true, includeTagWeights: true, includeSourceWeight: true, includeCategoryWeight: false } }));
     expect(all.kind).toBe('direct');
     if (all.kind === 'direct') expect(all.direct.request.context).toEqual({ category: 'SECRET CATEGORY', tagWeights: [{ tag: 'SECRET TAG', weight: 7 }], sourceWeight: 42 });
+  });
+  it('renders the category weight after the category only when selected, including an explicit null', () => {
+    const x = base();
+    const fields = { includeTitle: false, includeContent: false, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: true };
+    const weighted = prepareContext(modified(x, { fields, article: { ...x.article, categoryWeight: -1.25 } }));
+    if (weighted.kind !== 'direct') throw new Error('expected a direct plan');
+    expect(Object.keys(weighted.direct.request.context)).toEqual(['category', 'categoryWeight']);
+    expect(weighted.direct.request.context).toEqual({ category: 'SECRET CATEGORY', categoryWeight: -1.25 });
+    const fallback = prepareContext(modified(x, { fields, article: { ...x.article, categoryWeight: null } }));
+    if (fallback.kind === 'direct') expect(fallback.direct.request.context).toEqual({ category: 'SECRET CATEGORY', categoryWeight: null });
+    const off = prepareContext(modified(x, { fields: { ...fields, includeCategoryWeight: false }, article: { ...x.article, categoryWeight: 9 } }));
+    if (off.kind === 'direct') expect(off.direct.serialized).not.toContain('categoryWeight');
+    expect(() => prepareContext(modified(x, { article: { ...x.article, categoryWeight: Number.NaN } }))).toThrow('invalid article');
+    expect(() => prepareContext(modified(x, { fields: { ...fields, includeCategoryWeight: undefined as unknown as boolean } }))).toThrow('invalid context fields');
   });
   it('does not chunk or leak an unselected huge article', () => {
     const x = base();

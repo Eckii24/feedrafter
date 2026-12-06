@@ -7,7 +7,7 @@ import type { ScoreHandoff } from '../../src/server/adapters/postgres/score-hand
 
 const count = (s: string) => Buffer.byteLength(s, 'utf8');
 const model = { model: { provider: 'fixture', model: 'test' }, limits: { contextTokens: 2000, outputTokens: 20, framingTokens: 10 }, countTokens: count };
-const task = (): ScoreContextTask => ({ owner: { taskId: 'task', executionToken: 'token', assignmentRevision: 2, catalogEpoch: 7 }, scoreId: 'score-1', prompt: 'Score relevance', article: { id: 'article', contentRevision: 1, title: 'Title', content: 'secret content '.repeat(1000), category: 'secret category', tagWeights: [{ tag: 'secret tag', weight: 5 }], sourceWeight: 8 }, fields: { includeTitle: true, includeContent: false, includeCategory: false, includeTagWeights: false, includeSourceWeight: false }, generation: 3, classifier: model, generator: model, signal: new AbortController().signal });
+const task = (): ScoreContextTask => ({ owner: { taskId: 'task', executionToken: 'token', assignmentRevision: 2, catalogEpoch: 7 }, scoreId: 'score-1', prompt: 'Score relevance', article: { id: 'article', contentRevision: 1, title: 'Title', content: 'secret content '.repeat(1000), category: 'secret category', tagWeights: [{ tag: 'secret tag', weight: 5 }], sourceWeight: 8, categoryWeight: null }, fields: { includeTitle: true, includeContent: false, includeCategory: false, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false }, generation: 3, classifier: model, generator: model, signal: new AbortController().signal });
 const fake = (score = 1.5) => {
   const classify = vi.fn<AiPort['classify']>().mockResolvedValue({ kind: 'completed', value: { answers: { score: { type: 'score', score, confidence: 1, criteria: ['0', '25', '50', '75', '100'] } }, usage: null } });
   const generate = vi.fn<AiPort['generate']>();
@@ -102,7 +102,7 @@ describe('direct score candidate subset', () => {
       seen.push(serialized);
       return count(serialized) + (serialized.indexOf('"content"') < serialized.indexOf('"category"') ? 1 : 0);
     };
-    const input = { ...base, article: { ...base.article, content: 'short content' }, fields: { includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: true, includeSourceWeight: true }, classifier: { ...model, limits: { ...model.limits, contextTokens: 10000 }, countTokens: orderSensitive } };
+    const input = { ...base, article: { ...base.article, content: 'short content' }, fields: { includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: true, includeSourceWeight: true, includeCategoryWeight: false }, classifier: { ...model, limits: { ...model.limits, contextTokens: 10000 }, countTokens: orderSensitive } };
     expect(await processContextChunks(input, ai)).toMatchObject({ kind: 'completed' });
     expect(ai.classify).toHaveBeenCalledOnce();
     const request = ai.classify.mock.calls[0]![0];

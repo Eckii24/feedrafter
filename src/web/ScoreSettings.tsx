@@ -6,7 +6,7 @@ import { archivedBadge, SettingHelp } from './settings-ui';
 
 type Score = ScoreDefinitionInput & { id: string; deletedAt: string | null };
 type Category = { id: string; label: string; archivedAt: string | null };
-const empty: ScoreDefinitionInput = { name: '', description: '', prompt: '', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, autoSummaryMinScore: null };
+const empty: ScoreDefinitionInput = { name: '', description: '', prompt: '', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false, autoSummaryMinScore: null };
 const defaultAutoSummaryScore = 80;
 const flags = [
   ['active', 'Aktiv', 'Nur aktive Bewertungen können neu berechnet und für die Sortierung der Artikel gewählt werden. Deaktivieren löscht keine Ergebnisse.'],
@@ -15,6 +15,7 @@ const flags = [
   ['includeCategory', 'Kategorie einbeziehen', 'Gibt den Namen der zugeordneten Kategorie an das Modell weiter. Ein Kategorie-Prompt wird auch ohne diese Option ausgewählt.'],
   ['includeTagWeights', 'Schlagwort-Gewichte einbeziehen', 'Gibt die Schlagwörter des Artikels mit ihren Gewichten an das Modell weiter. Das Gewicht kombiniert abklingende Stimmen und manuellen Ausgleich.'],
   ['includeSourceWeight', 'Quellen-Gewicht einbeziehen', 'Gibt das Gewicht der Artikelquelle an das Modell weiter. Das Gewicht kombiniert abklingende Stimmen und manuellen Ausgleich.'],
+  ['includeCategoryWeight', 'Kategorie-Gewicht einbeziehen', 'Gibt das Gewicht der Artikelkategorie an das Modell weiter. Das Gewicht kombiniert abklingende Stimmen und manuellen Ausgleich. Die Kategorie „Nicht zugeordnet“ hat kein Gewicht.'],
 ] as const;
 const field = 'wrap-anywhere flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-700';
 const input = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900 disabled:bg-slate-100';
@@ -170,7 +171,7 @@ function CategoryPrompts({ score, categories, online, disabled }: { score: Score
 
 function ScoreForm({ initial, title, submitLabel, disabled, save, remove, register }: { initial: ScoreDefinitionInput; title: string; submitLabel: string; disabled: boolean; save: (value: ScoreDefinitionInput) => Promise<boolean>; remove?: () => Promise<boolean>; register: (action: string, node: HTMLButtonElement | null) => void }) {
   const promptId = useId();
-  const [draft, setDraft] = useState<ScoreDefinitionInput>(() => ({ name: initial.name, description: initial.description, prompt: initial.prompt, active: initial.active, includeTitle: initial.includeTitle, includeContent: initial.includeContent, includeCategory: initial.includeCategory, includeTagWeights: initial.includeTagWeights, includeSourceWeight: initial.includeSourceWeight, autoSummaryMinScore: initial.autoSummaryMinScore ?? null }));
+  const [draft, setDraft] = useState<ScoreDefinitionInput>(() => ({ name: initial.name, description: initial.description, prompt: initial.prompt, active: initial.active, includeTitle: initial.includeTitle, includeContent: initial.includeContent, includeCategory: initial.includeCategory, includeTagWeights: initial.includeTagWeights, includeSourceWeight: initial.includeSourceWeight, includeCategoryWeight: initial.includeCategoryWeight ?? false, autoSummaryMinScore: initial.autoSummaryMinScore ?? null }));
   // The threshold is typed as text so it can be cleared while editing; a valid number is copied into the draft.
   const [threshold, setThreshold] = useState(String(initial.autoSummaryMinScore ?? defaultAutoSummaryScore));
   const reset = () => { setDraft(empty); setThreshold(String(defaultAutoSummaryScore)); };

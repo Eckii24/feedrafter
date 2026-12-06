@@ -44,10 +44,10 @@ const catalogLabel = { type: 'string', description: 'After normalization, 1–20
 const catalogCreateBody = { type: 'object', additionalProperties: false, required: ['label'], properties: { label: catalogLabel } } as const;
 const catalogPatchBody = { oneOf: [catalogCreateBody, { type: 'object', additionalProperties: false, required: ['archived'], properties: { archived: { const: true } } }] } as const;
 const scoreTextFields = { name: 200, description: 2000, prompt: 10000 } as const;
-const scoreBooleanFields = ['active', 'includeTitle', 'includeContent', 'includeCategory', 'includeTagWeights', 'includeSourceWeight'] as const;
+const scoreBooleanFields = ['active', 'includeTitle', 'includeContent', 'includeCategory', 'includeTagWeights', 'includeSourceWeight', 'includeCategoryWeight'] as const;
 const scoreProperties = { name: { type: 'string', minLength: 1, maxLength: 200, pattern: '\\S' }, description: { type: 'string', minLength: 1, maxLength: 2000, pattern: '\\S' }, prompt: { type: 'string', minLength: 1, maxLength: 10000, pattern: '\\S' }, autoSummaryMinScore: { type: ['number', 'null'], minimum: 0, maximum: 100 }, ...Object.fromEntries(scoreBooleanFields.map(key => [key, { type: 'boolean' }])) };
-// autoSummaryMinScore is optional on creation (null) so clients written before it keep working.
-const scoreBody = { type: 'object', additionalProperties: false, required: Object.keys(scoreProperties).filter(key => key !== 'autoSummaryMinScore'), properties: scoreProperties };
+// autoSummaryMinScore (null) and includeCategoryWeight (false) are optional on creation so clients written before them keep working.
+const scoreBody = { type: 'object', additionalProperties: false, required: Object.keys(scoreProperties).filter(key => key !== 'autoSummaryMinScore' && key !== 'includeCategoryWeight'), properties: scoreProperties };
 const scorePatchBody = { type: 'object', additionalProperties: false, minProperties: 1, properties: scoreProperties };
 const scoreRecord = { type: 'object', required: ['id', ...Object.keys(scoreProperties), 'deletedAt'], properties: { id: uuid, ...scoreProperties, name: { type: 'string' }, description: { type: 'string' }, prompt: { type: 'string' }, deletedAt: nullableString } };
 const catalogRecord = (kind: 'categories' | 'tags') => ({ type: 'object', required: kind === 'tags' ? ['id', 'label', 'key', 'archivedAt'] : ['id', 'label', 'archivedAt'], properties: { id: uuid, label: { type: 'string' }, ...(kind === 'tags' ? { key: { type: 'string' } } : {}), archivedAt: nullableString } });
@@ -229,7 +229,7 @@ export async function buildHttpApp(deps: HttpDependencies) {
   }
   const scoreErrors = { 400: errorSchema, 403: errorSchema, 404: errorSchema, 409: errorSchema, 500: errorSchema };
   app.get('/api/v1/scores', { schema: { response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: scoreRecord } } }, ...scoreErrors } } }, async () => ({ items: await catalog.listScoreDefinitions() }));
-  app.post<{ Body: Omit<ScoreDefinitionInput, 'autoSummaryMinScore'> & { autoSummaryMinScore?: number | null } }>('/api/v1/scores', { schema: { body: scoreBody, response: { 201: scoreRecord, ...scoreErrors } } }, async (request, reply) => reply.code(201).send(await catalog.createScoreDefinition({ ...request.body, autoSummaryMinScore: request.body.autoSummaryMinScore ?? null })));
+  app.post<{ Body: Omit<ScoreDefinitionInput, 'autoSummaryMinScore' | 'includeCategoryWeight'> & { autoSummaryMinScore?: number | null; includeCategoryWeight?: boolean } }>('/api/v1/scores', { schema: { body: scoreBody, response: { 201: scoreRecord, ...scoreErrors } } }, async (request, reply) => reply.code(201).send(await catalog.createScoreDefinition({ ...request.body, autoSummaryMinScore: request.body.autoSummaryMinScore ?? null, includeCategoryWeight: request.body.includeCategoryWeight ?? false })));
   app.patch<{ Params: { id: string }; Body: Partial<ScoreDefinitionInput> }>('/api/v1/scores/:id', { schema: { params: idParams, body: scorePatchBody, response: { 200: scoreRecord, ...scoreErrors } } }, async (request, reply) => {
     const row = await catalog.updateScoreDefinition(request.params.id, request.body);
     if (row) return row;

@@ -25,6 +25,9 @@ test('edits context flags and soft-deletes a score definition', async ({ page })
   await editor.getByRole('checkbox', { name: 'Inhalt einbeziehen', exact: true }).uncheck();
   await editor.getByRole('checkbox', { name: 'Schlagwort-Gewichte einbeziehen', exact: true }).check();
   await editor.getByRole('checkbox', { name: 'Quellen-Gewicht einbeziehen', exact: true }).check();
+  const categoryWeight = editor.getByRole('checkbox', { name: 'Kategorie-Gewicht einbeziehen', exact: true });
+  await expect(categoryWeight).not.toBeChecked();
+  await categoryWeight.check();
   await editor.getByRole('button', { name: 'Bewertung speichern' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('alert')).toHaveText('PATCH failed');
@@ -36,6 +39,8 @@ test('edits context flags and soft-deletes a score definition', async ({ page })
   await expect(page.getByRole('group', { name: 'Signal', exact: true }).getByRole('checkbox', { name: 'Inhalt einbeziehen', exact: true })).not.toBeChecked();
   await expect(page.getByRole('group', { name: 'Signal', exact: true }).getByRole('checkbox', { name: 'Schlagwort-Gewichte einbeziehen', exact: true })).toBeChecked();
   await expect(page.getByRole('group', { name: 'Signal', exact: true }).getByRole('checkbox', { name: 'Quellen-Gewicht einbeziehen', exact: true })).toBeChecked();
+  await expect(page.getByRole('group', { name: 'Signal', exact: true }).getByRole('checkbox', { name: 'Kategorie-Gewicht einbeziehen', exact: true })).toBeChecked();
+  expect(score).toMatchObject({ includeCategoryWeight: true });
   await page.keyboard.press('Tab');
   await expect(editor.getByRole('button', { name: 'Bewertung löschen' })).toBeFocused();
   await page.keyboard.press('Enter');
