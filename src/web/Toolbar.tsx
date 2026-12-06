@@ -7,10 +7,10 @@ type Props = {
 };
 
 const field = 'min-h-11 sm:min-h-9 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-900';
-const segment = (active: boolean) => `min-h-11 sm:min-h-8 rounded-md px-2 sm:px-3 text-sm font-medium ${active ? 'bg-brand-700 text-white shadow-sm' : 'text-slate-700 hover:bg-white'}`;
+const segment = (active: boolean) => `min-h-11 sm:min-h-8 rounded-md px-1.5 sm:px-3 text-sm font-medium ${active ? 'bg-brand-700 text-white shadow-sm' : 'text-slate-700 hover:bg-white'}`;
 const label = 'flex min-w-0 flex-col gap-1 text-xs font-medium text-slate-600';
 
-/** One compact row (status, search, sort) plus a disclosure for source, kind and direction. */
+/** One compact row (status incl. favorites, search, sort) plus a disclosure for source, kind and direction. */
 export function Toolbar({ filters, sources, scores, status, onChange }: Props) {
   const [titleDraft, setTitleDraft] = useState(filters.title);
   const [open, setOpen] = useState(false);
@@ -23,7 +23,7 @@ export function Toolbar({ filters, sources, scores, status, onChange }: Props) {
   }, [titleDraft]);
   const sortValue = filters.sort === 'score' ? `score:${filters.scoreId}` : filters.sort;
   const activeCount = [filters.source, filters.kind, filters.direction === 'asc' ? 'asc' : ''].filter(Boolean).length;
-  const readOptions: [Filters['read'], string][] = [['unread', 'Ungelesen'], ['all', 'Alle'], ['read', 'Gelesen']];
+  const readOptions: [Filters['read'], string][] = [['unread', 'Ungelesen'], ['all', 'Alle'], ['read', 'Gelesen'], ['favorites', '★ Favoriten']];
   return <section aria-label="Filter und Sortierung" className="space-y-2">
     <div className="flex flex-wrap items-center gap-2">
       <div role="group" aria-label="Status" className="flex shrink-0 rounded-lg bg-slate-200/70 p-1">

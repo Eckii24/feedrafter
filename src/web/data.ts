@@ -2,11 +2,42 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { HttpError, isAbort, request, type Activity, type Page } from './api';
 import type { ListScoreResult } from './ArticleScores';
 
-export type Filters = { read: 'unread' | 'read' | 'all'; kind: '' | 'article' | 'video'; source: string; title: string; sort: 'date' | 'title' | 'score'; scoreId: string; direction: 'desc' | 'asc' };
-export type Source = { id: string; title: string | null };
+export type Filters = { read: 'unread' | 'read' | 'all' | 'favorites'; kind: '' | 'article' | 'video'; source: string; title: string; sort: 'date' | 'title' | 'score'; scoreId: string; direction: 'desc' | 'asc' };
+export type Source = { id: string; title: string | null; iconUrl: string | null };
 export type ScoreOption = { id: string; name: string; active: boolean; deletedAt: string | null };
 export const defaultFilters: Filters = { read: 'unread', kind: '', source: '', title: '', sort: 'date', scoreId: '', direction: 'desc' };
 export const pageSize = 30;
+
+const readStates: Filters['read'][] = ['unread', 'all', 'read', 'favorites'];
+const sorts: Filters['sort'][] = ['date', 'title', 'score'];
+
+/** Reader defaults from the server as filter fields; anything unexpected is left out, so `defaultFilters` applies. */
+export function readerDefaults(value: unknown): Partial<Filters> {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const result: Partial<Filters> = {};
+  if (readStates.includes(raw.read as Filters['read'])) result.read = raw.read as Filters['read'];
+  if (raw.direction === 'asc' || raw.direction === 'desc') result.direction = raw.direction;
+  if (sorts.includes(raw.sort as Filters['sort']) && (raw.sort !== 'score' || typeof raw.scoreId === 'string' && raw.scoreId)) {
+    result.sort = raw.sort as Filters['sort'];
+    result.scoreId = raw.sort === 'score' ? raw.scoreId as string : '';
+  }
+  return result;
+}
+
+/** One-time fetch of the reader defaults. `settled` is true once they arrived or failed (then `defaults` is empty). */
+export function useReaderDefaults(online: boolean) {
+  const [state, setState] = useState<{ settled: boolean; defaults: Partial<Filters> }>({ settled: false, defaults: {} });
+  useEffect(() => {
+    if (!online || state.settled) return;
+    const controller = new AbortController();
+    // A hung settings request must not hold back the list for long.
+    request<unknown>('/api/v1/settings/reader', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) })
+      .then(value => setState({ settled: true, defaults: readerDefaults(value) }))
+      .catch(e => { if (!isAbort(e)) setState({ settled: true, defaults: {} }); });
+    return () => controller.abort();
+  }, [online, state.settled]);
+  return state;
+}
 
 export function message(error: unknown): string { return error instanceof Error ? error.message : 'Anfrage fehlgeschlagen'; }
 
@@ -23,7 +54,9 @@ export function useArticleList(filters: Filters, cursor: string | null, online: 
   useEffect(() => {
     if (!online) return;
     const controller = new AbortController();
-    const query = new URLSearchParams({ read: filters.read, sort: filters.sort, direction: filters.direction, limit: String(pageSize) });
+    // "Favoriten" shows every favorite, read or not.
+    const query = new URLSearchParams({ read: filters.read === 'favorites' ? 'all' : filters.read, sort: filters.sort, direction: filters.direction, limit: String(pageSize) });
+    if (filters.read === 'favorites') query.set('favorite', 'true');
     if (filters.kind) query.set('kind', filters.kind);
     if (filters.source) query.set('source', filters.source);
     if (filters.title) query.set('title', filters.title);

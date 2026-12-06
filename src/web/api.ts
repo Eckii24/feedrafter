@@ -1,7 +1,7 @@
 export interface Article {
   id: string; sourceId: string | null; title: string | null; url: string | null;
   author: string | null; publishedAt: string | null; importedAt: string;
-  kind: 'article' | 'video'; isRead: boolean; mailState: 'not_selected' | 'selected' | 'sent'; scoreValue: number | null;
+  kind: 'article' | 'video'; isRead: boolean; isFavorite: boolean; mailState: 'not_selected' | 'selected' | 'sent'; scoreValue: number | null;
   /** Present on list items only. */
   category?: { id: string; label: string } | null;
 }
@@ -43,7 +43,4 @@ export function mutation(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body: unkn
 export function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
 }
-export function safeLink(value: string | null): string | null {
-  if (!value) return null;
-  try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) ? url.href : null; } catch { return null; }
-}
+export { safeLink } from './safe-link';

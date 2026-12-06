@@ -15,7 +15,7 @@ export const scoreDefinitions = [
 
 export type MockArticle = {
   id: string; sourceId: string | null; title: string | null; url: string | null; author: string | null;
-  publishedAt: string | null; importedAt: string; kind: 'article' | 'video'; isRead: boolean;
+  publishedAt: string | null; importedAt: string; kind: 'article' | 'video'; isRead: boolean; isFavorite: boolean;
   mailState: 'not_selected' | 'selected' | 'sent'; scoreValue: number | null; category: { id: string; label: string } | null;
 };
 
@@ -25,6 +25,9 @@ function createState(articles: MockArticle[]) {
   return {
     articles,
     calls: [] as string[],
+    sources: [{ id: uuid(401), title: 'Quelle Eins', iconUrl: `/api/v1/sources/${uuid(401)}/icon` as string | null }],
+    /** Answer of GET /api/v1/settings/reader; the list starts from these filters. */
+    readerSettings: { read: 'unread', sort: 'date', scoreId: null, direction: 'desc' } as { read: string; sort: string; scoreId: string | null; direction: string },
     tags: [{ id: uuid(201), label: 'Kubernetes', archivedAt: null }, { id: uuid(202), label: 'Sicherheit', archivedAt: null }, { id: uuid(203), label: 'Altlast', archivedAt: '2026-01-01T00:00:00Z' }],
     categories: [{ id: uuid(301), label: 'Technik', archivedAt: null }, { id: uuid(302), label: 'Politik', archivedAt: null }],
     attached: {} as Record<string, string[]>,
@@ -42,7 +45,7 @@ function createState(articles: MockArticle[]) {
 export function article(n: number, overrides: Partial<MockArticle> = {}): MockArticle {
   return {
     id: uuid(n), sourceId: uuid(401), title: `Artikel ${n}`, url: `https://example.com/artikel-${n}`, author: null,
-    publishedAt: '2026-12-04T08:00:00Z', importedAt: '2026-12-04T08:00:00Z', kind: 'article', isRead: false,
+    publishedAt: '2026-12-04T08:00:00Z', importedAt: '2026-12-04T08:00:00Z', kind: 'article', isRead: false, isFavorite: false,
     mailState: 'not_selected', scoreValue: null, category: { id: uuid(301), label: 'Technik' }, ...overrides,
   };
 }
@@ -93,7 +96,8 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
     if (method === 'GET' && path === '/api/v1/articles') {
       const read = url.searchParams.get('read') ?? 'unread';
       const limit = Number(url.searchParams.get('limit') ?? 50);
-      const items = state.articles.filter(item => read === 'all' || (read === 'read') === item.isRead).slice(0, limit);
+      const favorite = url.searchParams.get('favorite') === 'true';
+      const items = state.articles.filter(item => (read === 'all' || (read === 'read') === item.isRead) && (!favorite || item.isFavorite)).slice(0, limit);
       return json({ items, nextCursor: null });
     }
     if (method === 'GET' && path === '/api/v1/article-scores') {
@@ -101,7 +105,13 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       return json({ items: requested.map(articleId => ({ articleId, scores: scoreRows(state, articleId) })) });
     }
     if (method === 'GET' && path === '/api/v1/scores') return json({ items: scoreDefinitions });
-    if (method === 'GET' && path === '/api/v1/sources') return json({ items: [{ id: uuid(401), title: 'Quelle Eins' }] });
+    if (method === 'GET' && path === '/api/v1/sources') return json({ items: state.sources });
+    if (method === 'GET' && path === '/api/v1/settings/reader') return json(state.readerSettings);
+    const icon = /^\/api\/v1\/sources\/([^/]+)\/icon$/.exec(path);
+    if (method === 'GET' && icon) {
+      if (!state.sources.some(source => source.id === icon[1] && source.iconUrl)) return json({ error: { code: 'NOT_FOUND', message: 'No icon', requestId: 'r' } }, 404);
+      return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#0a7"/></svg>' });
+    }
     if (method === 'GET' && path === '/api/v1/activity') return json(state.activity);
     if (method === 'POST' && path === '/api/v1/pipeline/runs') return json({ runId: uuid(999), state: 'queued', reused: false }, 202);
     if (method === 'GET' && path === '/api/v1/karakeep') return json({ available: false });
@@ -126,7 +136,11 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       const item = find(id);
       if (!item) return json({ error: { code: 'NOT_FOUND', message: 'Not found', requestId: 'r' } }, 404);
       if (method === 'GET' && rest === '') return json(item);
-      if (method === 'PATCH' && rest === '') { item.isRead = Boolean(body.isRead); return json(item); }
+      if (method === 'PATCH' && rest === '') {
+        if ('isRead' in body) item.isRead = Boolean(body.isRead);
+        if ('isFavorite' in body) item.isFavorite = Boolean(body.isFavorite);
+        return json(item);
+      }
       if (method === 'PUT' && rest === 'mail-selection') { item.mailState = body.selected ? 'selected' : 'not_selected'; return json(item); }
       if (method === 'GET' && rest === 'scores') return json({ items: scoreRows(state, id).map(row => ({ ...row, name: scoreDefinitions.find(d => d.id === row.scoreTargetId)?.name ?? '', active: true, deleted: false, calculatedAt: null, contentRevision: 1, assignmentRevision: 1, condensed: null, limited: null, model: null, tagsUnavailable: null })) });
       if (method === 'GET' && rest === 'summary') return json(state.summaries[id] ?? { status: 'missing' });

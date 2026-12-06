@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HttpError, isAbort, mutation, request, type SavedSummary } from './api';
 import { errorText } from './labels';
+import { Markdown } from './Markdown';
 
 const pending = ['queued', 'running'];
 
@@ -75,7 +76,7 @@ export function Summary({ state, online }: { state: SummaryState; online: boolea
     </div>}
     {summary && summary.status !== 'missing' ? <>
       {summary.status === 'outdated' && <p className="text-xs text-slate-500">Veraltet: Der Artikeltext hat sich seit der Zusammenfassung geändert.</p>}
-      <div className="whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-[0.95rem] leading-relaxed text-slate-900 ring-1 ring-slate-200">{summary.text}</div>
+      <div className="rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200"><Markdown text={summary.text} /></div>
       <p className="text-xs text-slate-500">Erstellt <time dateTime={summary.completedAt}>{new Date(summary.completedAt).toLocaleString('de-DE')}</time>{summary.model && <> · {summary.model}</>}{summary.limitation && <> · Grundlage: {summary.limitation}</>}</p>
     </> : summary && !state.running && !lastFailed && <p className="text-sm text-slate-600">Noch keine Zusammenfassung. Sie wird nur auf Anforderung erstellt.</p>}
   </section>;

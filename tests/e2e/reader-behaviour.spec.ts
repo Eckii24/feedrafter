@@ -74,16 +74,16 @@ test.describe('reader behaviour', () => {
     await mockReader(page, articles());
     await page.route(`**/api/v1/articles/${first}`, route => route.request().method() === 'PATCH' ? json(route, { error: { code: 'INTERNAL', message: 'boom', requestId: 'r' } }, 500) : route.fallback());
     await page.goto('/');
-    await row(page, 1).getByRole('button', { name: 'Als gelesen', exact: true }).click();
+    await row(page, 1).getByRole('button', { name: 'Als gelesen markieren', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('Gelesen-Status nicht bestätigt');
-    await expect(row(page, 1).getByRole('button', { name: 'Als gelesen', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    await expect(row(page, 1).getByRole('button', { name: 'Als gelesen markieren', exact: true })).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('sent mail is shown without a reset control', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await mockReader(page, [article(1, { title: 'Erster Artikel', mailState: 'sent' })]);
     await page.goto('/');
-    await expect(row(page, 1).getByText('Versendet', { exact: true })).toBeVisible();
+    await expect(row(page, 1).getByTitle('Versendet', { exact: true })).toBeVisible();
     await expect(row(page, 1).getByRole('button', { name: /Für Mail/ })).toHaveCount(0);
     await open(page, /Erster Artikel/);
     await expect(page.getByRole('button', { name: /Mail-Auswahl/ })).toHaveCount(0);
@@ -96,7 +96,7 @@ test.describe('reader behaviour', () => {
     await open(page, /Erster Artikel/);
     await context.setOffline(true);
     await expect(page.getByRole('status').filter({ hasText: 'Offline.' }).first()).toBeVisible();
-    await expect(row(page, 1).getByRole('button', { name: 'Als gelesen', exact: true })).toBeDisabled();
+    await expect(row(page, 1).getByRole('button', { name: 'Als gelesen markieren', exact: true })).toBeDisabled();
     await expect(row(page, 1).getByRole('button', { name: 'Für Mail', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Importieren' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Seite als gelesen markieren (2)' })).toBeDisabled();

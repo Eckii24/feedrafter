@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { mutation, request, type Article } from './api';
+import { ActionBar } from './ActionBar';
 import { ActivityButton, ActivityPanel } from './ActivityControl';
 import { activitySummary } from './activity';
 import { ArticleRow } from './ArticleRow';
 import { ExpandedArticle } from './ExpandedArticle';
+import { CheckIcon } from './icons';
 import { SettingsPage } from './SettingsPage';
 import { Toolbar } from './Toolbar';
-import { defaultFilters, message, useActivity, useArticleList, useListScores, useScoreOptions, useSources, type Filters } from './data';
+import { defaultFilters, message, useActivity, useArticleList, useListScores, useReaderDefaults, useScoreOptions, useSources, type Filters } from './data';
 import { useLiveUpdates, useOnline, type Changes } from './live';
 import { useKarakeep } from './useKarakeep';
 
@@ -16,6 +18,14 @@ export default function App() {
   const online = useOnline();
   const [view, setView] = useState<View>('reader');
   const [filters, setFilters] = useState<Filters>(defaultFilters);
+  // The saved reader defaults are the starting filters. The list waits until they arrived or failed.
+  const readerDefaults = useReaderDefaults(online);
+  const [defaultsApplied, setDefaultsApplied] = useState(false);
+  if (readerDefaults.settled && !defaultsApplied) {
+    // Adjusted while rendering, so the first list request already uses them. A filter the user changed meanwhile wins.
+    setDefaultsApplied(true);
+    setFilters(current => current === defaultFilters ? { ...current, ...readerDefaults.defaults } : current);
+  }
   const [cursors, setCursors] = useState<string[]>([]);
   // In-place reloads: bump these instead of clearing state, so page and scroll stay put.
   const [reload, setReload] = useState(0);
@@ -30,7 +40,7 @@ export default function App() {
   const [importing, setImporting] = useState(false);
   const reader = view === 'reader';
   // 400: an expired cursor restarts at page one; a score that is no longer active is re-read (the fallback below resets the sort).
-  const list = useArticleList(filters, cursors.at(-1) ?? null, online && reader, reload, (sort, hadCursor) => {
+  const list = useArticleList(filters, cursors.at(-1) ?? null, online && reader && defaultsApplied, reload, (sort, hadCursor) => {
     if (sort === 'score') setOptionsVersion(n => n + 1);
     if (hadCursor) { setCursors([]); setNotice('Die Seitenangabe ist abgelaufen. Erste Seite wird angezeigt.'); }
   });
@@ -86,6 +96,7 @@ export default function App() {
   }, [scoreOptions.loaded, scoreOptions.active, filters.sort, filters.scoreId]);
 
   const sourceName = (id: string | null) => sources.find(source => source.id === id)?.title?.trim() || 'Unbekannte Quelle';
+  const sourceIcon = (id: string | null) => sources.find(source => source.id === id)?.iconUrl ?? null;
   const summary = activitySummary(activity, activityFailed, online, live);
 
   function changeFilters(next: Partial<Filters>) {
@@ -93,7 +104,7 @@ export default function App() {
     setCursors([]);
     setNotice('');
   }
-  /** Refreshes read state, mail state and scores of these rows in place; the list is neither reloaded nor reordered. */
+  /** Refreshes read, favorite and mail state and scores of these rows in place; the list is neither reloaded nor reordered. */
   async function refreshRows(rowIds: string[]) {
     listScores.refresh(rowIds);
     const fresh = await Promise.all(rowIds.map(id => request<Article>(`/api/v1/articles/${encodeURIComponent(id)}`).catch(() => null)));
@@ -101,7 +112,7 @@ export default function App() {
     if (byId.size === 0) return;
     list.setPage(current => current && { ...current, items: current.items.map(item => {
       const next = byId.get(item.id);
-      return next ? { ...item, isRead: next.isRead, mailState: next.mailState } : item;
+      return next ? { ...item, isRead: next.isRead, isFavorite: next.isFavorite, mailState: next.mailState } : item;
     }) });
   }
   function patchArticle(id: string, patch: Partial<Article>) {
@@ -127,6 +138,17 @@ export default function App() {
       patchArticle(article.id, updated);
     } catch (e) {
       setError(`Gelesen-Status nicht bestätigt; die Liste wird neu geladen: ${message(e)}`);
+      setReload(n => n + 1);
+    } finally { setBusyFor(article.id, false); }
+  }
+  async function toggleFavorite(article: Article) {
+    if (!online || busy[article.id]) return;
+    setBusyFor(article.id, true); setError('');
+    try {
+      const updated = await request<Article>(`/api/v1/articles/${encodeURIComponent(article.id)}`, mutation('PATCH', { isFavorite: !article.isFavorite }));
+      patchArticle(article.id, updated);
+    } catch (e) {
+      setError(`Favorit nicht bestätigt; die Liste wird neu geladen: ${message(e)}`);
       setReload(n => n + 1);
     } finally { setBusyFor(article.id, false); }
   }
@@ -170,6 +192,7 @@ export default function App() {
 
   if (view === 'settings') return <div className="min-h-screen bg-slate-100 text-slate-900"><SettingsPage online={online} onBack={() => backToReader('nav-settings')} /></div>;
 
+  const pager = 'inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 font-medium disabled:opacity-50';
   const headerButton = 'inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-white hover:bg-white/10 disabled:opacity-50';
   return <div className="min-h-screen bg-slate-100 text-slate-900">
     <header className="sticky top-0 z-30 bg-brand-800 text-white shadow-md">
@@ -192,29 +215,36 @@ export default function App() {
         <div className="flex items-center justify-between gap-3">
           <h2 id="list-heading" className="text-base font-semibold">Artikel</h2>
           <div className="flex items-center gap-2">
-            {list.loading && <span role="status" className="text-sm text-slate-500">Lädt…</span>}
-            <button type="button" disabled={!online || markable === 0} onClick={() => void markPageRead()}
-              className="min-h-11 rounded-lg px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50 sm:min-h-8">
-              Seite als gelesen markieren{markable > 0 ? ` (${markable})` : ''}
-            </button>
+            {(list.loading || (online && !defaultsApplied)) && <span role="status" className="text-sm text-slate-500">Lädt…</span>}
           </div>
         </div>
         {list.error && <p role="alert" className="mt-2 text-sm text-red-800">{list.error}</p>}
         {page && page.items.length === 0 && <p className="mt-3 rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-slate-600">Keine passenden Artikel. Ändere Suche oder Filter oder importiere neue Artikel.</p>}
         <ul className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           {page?.items.map(item => <ArticleRow key={item.id} article={item} expanded={expandedId === item.id} online={online} busy={!!busy[item.id]}
-            sourceName={sourceName(item.sourceId)} scores={listScores.scores[item.id]} scoresFailed={listScores.failed} definitions={scoreOptions.active}
-            onToggle={toggleExpanded} onRead={article => void toggleRead(article)} onMail={article => void toggleMail(article)}>
+            sourceName={sourceName(item.sourceId)} sourceIcon={sourceIcon(item.sourceId)} scores={listScores.scores[item.id]} scoresFailed={listScores.failed} definitions={scoreOptions.active}
+            onToggle={toggleExpanded} onRead={article => void toggleRead(article)} onFavorite={article => void toggleFavorite(article)} onMail={article => void toggleMail(article)}>
             {expandedId === item.id && <ExpandedArticle article={item} online={online} token={token} scores={scoreOptions.active}
               karakeep={karakeep} onCategoryChanged={category => patchArticle(item.id, { category })} />}
           </ArticleRow>)}
         </ul>
-        <nav aria-label="Seiten" className="mt-3 flex items-center justify-between gap-2 text-sm text-slate-700">
-          <button type="button" disabled={!online || list.loading || cursors.length === 0} onClick={() => setCursors(current => current.slice(0, -1))} className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 font-medium disabled:opacity-50">← Zurück</button>
-          <span>Seite {cursors.length + 1}</span>
-          <button type="button" disabled={!online || list.loading || !page?.nextCursor} onClick={() => { if (page?.nextCursor) setCursors(current => [...current, page.nextCursor!]); }} className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 font-medium disabled:opacity-50">Weiter →</button>
-        </nav>
       </section>
     </main>
+    <ActionBar label="Listenaktionen">
+      <nav aria-label="Seiten" className="mr-auto flex items-center gap-2 text-sm text-slate-700">
+        <button type="button" disabled={!online || list.loading || cursors.length === 0} onClick={() => setCursors(current => current.slice(0, -1))} className={pager}>
+          <span aria-hidden="true" className="sm:hidden">←</span><span className="sr-only sm:not-sr-only">← Zurück</span>
+        </button>
+        <span>Seite {cursors.length + 1}</span>
+        <button type="button" disabled={!online || list.loading || !page?.nextCursor} onClick={() => { if (page?.nextCursor) setCursors(current => [...current, page.nextCursor!]); }} className={pager}>
+          <span aria-hidden="true" className="sm:hidden">→</span><span className="sr-only sm:not-sr-only">Weiter →</span>
+        </button>
+      </nav>
+      <button type="button" disabled={!online || markable === 0} onClick={() => void markPageRead()}
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50">
+        <CheckIcon /><span aria-hidden="true" className="sm:hidden">{markable > 0 ? `(${markable})` : ''}</span>
+        <span className="sr-only sm:not-sr-only">Seite als gelesen markieren{markable > 0 ? ` (${markable})` : ''}</span>
+      </button>
+    </ActionBar>
   </div>;
 }
