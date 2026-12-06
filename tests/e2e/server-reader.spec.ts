@@ -85,13 +85,18 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
 
     await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Einstellungen', exact: true })).toBeFocused();
-    await page.getByRole('tab', { name: 'Kategorien & Tags' }).click();
-    await expect(page.getByText('Geschützt: Standardkategorie für nicht zugeordnete Artikel')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Archivieren: Nicht zugeordnet' })).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Kategorien & Schlagwörter', exact: true }).click();
+    const categorySection = page.getByRole('region', { name: 'Kategorien', exact: true });
+    const tagSection = page.getByRole('region', { name: 'Schlagwörter', exact: true });
+    await expect(categorySection.getByRole('button', { name: /^Nicht zugeordnet/ })).toContainText('Geschützt');
+    await categorySection.getByRole('button', { name: /^Nicht zugeordnet/ }).click();
+    await expect(categorySection.getByRole('group', { name: 'Nicht zugeordnet bearbeiten' })).toContainText('kann nicht archiviert werden');
+    await expect(categorySection.getByRole('button', { name: 'Archivieren' })).toHaveCount(0);
     for (const kind of ['category', 'tag'] as const) {
       const table = kind === 'category' ? 'categories' : 'tags';
-      const input = page.getByLabel(kind === 'category' ? 'Neue Kategorie' : 'Neues Schlagwort');
-      const create = page.getByRole('button', { name: kind === 'category' ? 'Kategorie anlegen' : 'Schlagwort anlegen' });
+      const section = kind === 'category' ? categorySection : tagSection;
+      const input = section.getByLabel(kind === 'category' ? 'Neue Kategorie' : 'Neues Schlagwort');
+      const create = section.getByRole('button', { name: kind === 'category' ? 'Kategorie anlegen' : 'Schlagwort anlegen' });
       for (const expectedStatus of [201, 409]) {
         const before = (await database.pool.query(`select * from ${table} order by id`)).rows;
         await input.fill(`Browser ${kind}`);
@@ -106,33 +111,42 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
         await expect.poll(() => statuses.length).toBe(sent + 1);
         expect(statuses.at(-1)).toBe(expectedStatus);
         if (expectedStatus === 201) {
-          await expect(page.getByRole('status')).toHaveText('Katalog gespeichert.');
+          await expect(section.getByRole('status').filter({ hasText: kind === 'category' ? 'Kategorie angelegt.' : 'Schlagwort angelegt.' })).toBeVisible();
           await expect(input).toHaveValue('');
-          await expect(page.getByLabel(`Umbenennen: Browser ${kind}`)).toBeVisible();
+          await expect(section.getByRole('button', { name: new RegExp(`^Browser ${kind}`) })).toBeVisible();
         } else {
-          await expect(page.getByRole('alert')).toHaveText('Dieser Name existiert bereits.');
-          await expect(page.getByText('Katalog gespeichert.')).toHaveCount(0);
+          await expect(section.getByRole('alert')).toHaveText('Dieser Name existiert bereits.');
+          await expect(section.getByText(/angelegt\./)).toHaveCount(0);
           await expect(input).toHaveValue(`Browser ${kind}`);
           expect((await database.pool.query(`select * from ${table} order by id`)).rows).toEqual(before);
         }
         await expect(input).toBeFocused();
       }
-      await page.getByLabel(`Umbenennen: Browser ${kind}`).fill(`Renamed ${kind}`);
-      await page.getByLabel(`Umbenennen: Browser ${kind}`).focus();
-      await page.keyboard.press('Tab');
-      await expect(page.getByRole('button', { name: `Speichern: Browser ${kind}` })).toBeFocused();
+      // The inline editor renames and archives; the focus stays in the editor after each save.
+      await section.getByRole('button', { name: new RegExp(`^Browser ${kind}`) }).click();
+      const editor = section.getByRole('group', { name: `Browser ${kind} bearbeiten` });
+      const nameField = editor.getByLabel('Name', { exact: true });
+      await nameField.fill(`Renamed ${kind}`);
+      await nameField.focus();
+      // Tag editors have the offset field between the name and the save button; the disabled save button is skipped after saving.
+      const tabsToNextButton = kind === 'tag' ? 2 : 1;
+      for (let step = 0; step < tabsToNextButton; step++) await page.keyboard.press('Tab');
+      await expect(editor.getByRole('button', { name: 'Speichern' })).toBeFocused();
       await page.keyboard.press('Enter');
-      await expect(page.getByLabel(`Umbenennen: Renamed ${kind}`)).toBeFocused();
-      await page.keyboard.press('Tab');
-      await expect(page.getByRole('button', { name: `Archivieren: Renamed ${kind}` })).toBeFocused();
+      const renamed = section.getByRole('group', { name: `Renamed ${kind} bearbeiten` });
+      await expect(renamed.getByLabel('Name', { exact: true })).toBeFocused();
+      await expect(section.getByRole('button', { name: new RegExp(`^Renamed ${kind}`) })).toBeVisible();
+      for (let step = 0; step < tabsToNextButton; step++) await page.keyboard.press('Tab');
+      await expect(renamed.getByRole('button', { name: 'Archivieren' })).toBeFocused();
       await page.keyboard.press('Enter');
-      await expect(page.getByRole('button', { name: `Archivieren: Renamed ${kind}` })).toHaveCount(0);
-      await expect(page.getByLabel(`Umbenennen: Renamed ${kind}`)).toBeFocused();
+      await expect(renamed.getByRole('button', { name: 'Archivieren' })).toHaveCount(0);
+      await expect(section.getByRole('button', { name: new RegExp(`^Renamed ${kind}`) })).toContainText('Archiviert');
+      await expect(renamed.getByLabel('Name', { exact: true })).toBeFocused();
     }
     for (const label of ['Collision first', 'Collision second']) {
-      await page.getByLabel('Neue Kategorie').fill(label);
-      await page.getByRole('button', { name: 'Kategorie anlegen' }).click();
-      await expect(page.getByLabel(`Umbenennen: ${label}`)).toBeVisible();
+      await categorySection.getByLabel('Neue Kategorie').fill(label);
+      await categorySection.getByRole('button', { name: 'Kategorie anlegen' }).click();
+      await expect(categorySection.getByRole('button', { name: new RegExp(`^${label}`) })).toBeVisible();
     }
     const categoriesBefore = (await database.pool.query("select id, label, archived_at from categories where label like 'Collision %' order by label")).rows;
     expect(categoriesBefore).toHaveLength(2);
@@ -140,11 +154,13 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     page.on('request', request => {
       if (request.method() === 'GET' && /\/api\/v1\/(categories|tags)$/.test(new URL(request.url()).pathname)) catalogReloads++;
     });
-    const firstRename = page.getByLabel('Umbenennen: Collision first');
+    await categorySection.getByRole('button', { name: /^Collision first/ }).click();
+    const firstEditor = categorySection.getByRole('group', { name: 'Collision first bearbeiten' });
+    const firstRename = firstEditor.getByLabel('Name', { exact: true });
     await firstRename.fill('Collision second');
     await firstRename.focus();
     await page.keyboard.press('Tab');
-    const saveFirst = page.getByRole('button', { name: 'Speichern: Collision first' });
+    const saveFirst = firstEditor.getByRole('button', { name: 'Speichern' });
     await expect(saveFirst).toBeFocused();
     let releaseConflict!: () => void;
     hold = new Promise<void>(resolve => { releaseConflict = resolve; });
@@ -153,26 +169,25 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     try { await expect(saveFirst).toBeDisabled(); } finally { releaseConflict(); hold = null; }
     await expect.poll(() => statuses.length).toBe(sentBeforeConflict + 1);
     expect(statuses.at(-1)).toBe(409);
-    await expect(page.getByRole('alert')).toHaveText('Dieser Name existiert bereits.');
-    await expect(page.getByText('Katalog gespeichert.')).toHaveCount(0);
+    await expect(firstEditor.getByRole('alert')).toHaveText('Dieser Name existiert bereits.');
+    await expect(categorySection.getByText(/gespeichert\./)).toHaveCount(0);
     await expect(firstRename).toBeFocused();
     await expect(firstRename).toHaveValue('Collision second');
-    await expect(page.getByLabel('Umbenennen: Collision second')).toHaveValue('Collision second');
     expect((await database.pool.query("select id, label, archived_at from categories where label like 'Collision %' order by label")).rows).toEqual(categoriesBefore);
     expect(catalogReloads).toBe(0);
     await page.setViewportSize({ width: 375, height: 844 });
     const longLabel = 'x'.repeat(200);
-    await page.getByLabel('Neues Schlagwort').fill(longLabel);
-    await page.getByRole('button', { name: 'Schlagwort anlegen' }).click();
-    await expect(page.getByLabel(`Umbenennen: ${longLabel}`)).toBeVisible();
+    await tagSection.getByLabel('Neues Schlagwort').fill(longLabel);
+    await tagSection.getByRole('button', { name: 'Schlagwort anlegen' }).click();
+    await expect(tagSection.getByRole('button', { name: new RegExp(`^${longLabel}`) })).toBeVisible();
     expect(await page.evaluate(() => ({ width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }))).toEqual({ width: 375, scroll: 375 });
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.getByLabel('Neues Schlagwort').fill('LOCAL TOPIC');
-    await page.getByRole('button', { name: 'Schlagwort anlegen' }).click();
-    await expect(page.getByRole('alert')).toHaveText('Dieser Name existiert bereits.');
-    await page.getByLabel('Neues Schlagwort').fill('  ');
-    await page.getByRole('button', { name: 'Schlagwort anlegen' }).click();
-    await expect(page.getByRole('alert')).toHaveText('Der Name ist ungültig.');
+    await tagSection.getByLabel('Neues Schlagwort').fill('LOCAL TOPIC');
+    await tagSection.getByRole('button', { name: 'Schlagwort anlegen' }).click();
+    await expect(tagSection.getByRole('alert')).toHaveText('Dieser Name existiert bereits.');
+    await tagSection.getByLabel('Neues Schlagwort').fill('  ');
+    await tagSection.getByRole('button', { name: 'Schlagwort anlegen' }).click();
+    await expect(tagSection.getByRole('alert')).toHaveText('Der Name ist ungültig.');
     await page.getByRole('button', { name: 'Zurück zur Liste' }).click();
     await expect(page.getByRole('button', { name: 'Einstellungen', exact: true })).toBeFocused();
     await page.getByRole('button', { name: /Real server article/ }).click();

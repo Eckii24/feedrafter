@@ -46,6 +46,7 @@ test('manages source fallback permission and exact-host rules with retry, refres
   try {
     await page.goto('/');
     await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+    await page.getByRole('tab', { name: 'Quellen', exact: true }).click();
     const section = page.getByRole('region', { name: 'Quellen' });
     await expect(section.getByRole('alert')).toContainText('Read failed');
     await section.getByRole('button', { name: 'Erneut laden' }).click();
@@ -126,6 +127,7 @@ test('numbers sources that share a title, shows no technical IDs and saves the s
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  await page.getByRole('tab', { name: 'Quellen', exact: true }).click();
   const section = page.getByRole('region', { name: 'Quellen' });
   await expect(section.getByRole('button', { name: /^News \(1\)/ })).toBeVisible();
   await expect(section.getByRole('button', { name: /^News \(2\)/ })).toBeVisible();

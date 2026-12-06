@@ -1,22 +1,24 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { CatalogSettings } from './CatalogSettings';
-import { PreferenceSettings } from './PreferenceSettings';
+import { GeneralSettings } from './GeneralSettings';
 import { ScoreSettings } from './ScoreSettings';
 import { SourceSettings } from './SourceSettings';
 import { SummaryPromptSettings } from './SummaryPromptSettings';
 
 const tabs = [
+  { id: 'general', label: 'Allgemein' },
   { id: 'sources', label: 'Quellen' },
-  { id: 'catalog', label: 'Kategorien & Tags' },
+  { id: 'catalog', label: 'Kategorien & Schlagwörter' },
   { id: 'scores', label: 'Bewertungen' },
   { id: 'summary', label: 'Zusammenfassung' },
-  { id: 'preferences', label: 'Präferenzen' },
 ] as const;
 type TabId = (typeof tabs)[number]['id'];
 
-/** One settings page with five tabs. Panels stay mounted so unsaved edits survive a tab switch. */
+/** One settings page with five tabs, "Allgemein" first. Panels stay mounted so unsaved edits survive a tab switch. */
 export function SettingsPage({ online, onBack }: { online: boolean; onBack: () => void }) {
-  const [tab, setTab] = useState<TabId>('sources');
+  const [tab, setTab] = useState<TabId>('general');
+  // Bumped when the vote half-life changes, so the tag list drops weights and cursors computed with the old one.
+  const [halfLifeRevision, setHalfLifeRevision] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const buttons = useRef(new Map<TabId, HTMLButtonElement>());
   useEffect(() => { heading.current?.focus(); }, []);
@@ -44,10 +46,10 @@ export function SettingsPage({ online, onBack }: { online: boolean; onBack: () =
         ref={node => { if (node) buttons.current.set(item.id, node); else buttons.current.delete(item.id); }}
         className={`min-h-11 rounded-t-lg px-3 text-sm font-medium ${tab === item.id ? 'border-b-2 border-brand-700 text-brand-900' : 'text-slate-600 hover:text-slate-900'}`}>{item.label}</button>)}
     </div>
+    <div id="settings-panel-general" role="tabpanel" aria-labelledby="settings-tab-general" hidden={tab !== 'general'} tabIndex={0} className="pt-6"><GeneralSettings online={online} onHalfLifeSaved={() => setHalfLifeRevision(r => r + 1)} /></div>
     <div id="settings-panel-sources" role="tabpanel" aria-labelledby="settings-tab-sources" hidden={tab !== 'sources'} tabIndex={0} className="pt-6"><SourceSettings online={online} /></div>
-    <div id="settings-panel-catalog" role="tabpanel" aria-labelledby="settings-tab-catalog" hidden={tab !== 'catalog'} tabIndex={0} className="pt-6"><CatalogSettings online={online} /></div>
+    <div id="settings-panel-catalog" role="tabpanel" aria-labelledby="settings-tab-catalog" hidden={tab !== 'catalog'} tabIndex={0} className="pt-6"><CatalogSettings online={online} revision={halfLifeRevision} /></div>
     <div id="settings-panel-scores" role="tabpanel" aria-labelledby="settings-tab-scores" hidden={tab !== 'scores'} tabIndex={0} className="pt-6"><ScoreSettings online={online} /></div>
     <div id="settings-panel-summary" role="tabpanel" aria-labelledby="settings-tab-summary" hidden={tab !== 'summary'} tabIndex={0} className="pt-6"><SummaryPromptSettings online={online} /></div>
-    <div id="settings-panel-preferences" role="tabpanel" aria-labelledby="settings-tab-preferences" hidden={tab !== 'preferences'} tabIndex={0} className="pt-6"><PreferenceSettings online={online} /></div>
   </main>;
 }

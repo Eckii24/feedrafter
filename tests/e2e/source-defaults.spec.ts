@@ -67,6 +67,7 @@ async function mockDefaults(page: Page, initial: { category?: Ref | null; tags?:
 const openSources = async (page: Page) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  await page.getByRole('tab', { name: 'Quellen', exact: true }).click();
   return page.getByRole('region', { name: 'Quellen' });
 };
 /** One compact row per source; the editor opens inline below it. */
@@ -89,9 +90,10 @@ test('the row shows the read-only summary; the inline editor saves default categ
   await expect(category).toHaveValue('');
   await expect(save).toBeDisabled();
   await category.selectOption(ids.tech);
-  await expect(section.getByText('Ungespeicherte Änderungen')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Ungespeicherte Änderungen' })).toContainText('News: ungespeicherte Änderungen');
   await save.click();
   await expect(section.getByRole('status').filter({ hasText: 'News: gespeichert (Standardwerte).' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Ungespeicherte Änderungen' })).toHaveCount(0);
   expect(state.putBodies).toEqual([{ categoryId: ids.tech, tagIds: [ids.alpha] }]);
   await expect(category).toHaveValue(ids.tech);
   await expect(sourceRow(section)).toContainText('Kategorie: Technik');
@@ -172,6 +174,33 @@ test('choosing KI entscheidet clears the default category; archived defaults sta
   expect(state.putBodies).toEqual([{ categoryId: null, tagIds: [] }]);
   await expect(category).toHaveValue('');
   await expect(section.getByText('Keine Standard-Schlagwörter.')).toBeVisible();
+});
+
+test('the bottom bar appears with unsaved changes, discards them and saves through the editor form', async ({ page }) => {
+  const state = await mockDefaults(page);
+  const section = await openSources(page);
+  const bar = page.getByRole('region', { name: 'Ungespeicherte Änderungen' });
+  await openEditor(section);
+  await expect(bar).toHaveCount(0);
+  const weight = section.getByLabel('Manueller Ausgleich', { exact: true });
+  await weight.fill('4');
+  await expect(bar).toBeVisible();
+  await expect(bar).toContainText('News: ungespeicherte Änderungen');
+  await expect(sourceRow(section)).toContainText('ungespeichert');
+  // Fixed to the bottom edge of the viewport, whatever the scroll position.
+  const box = await bar.boundingBox();
+  expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBe(page.viewportSize()!.height);
+  await bar.getByRole('button', { name: 'Verwerfen' }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(weight).toHaveValue('0');
+  expect(state.patchBodies).toEqual([]);
+  await weight.fill('2.5');
+  await bar.getByRole('button', { name: 'Speichern' }).click();
+  await expect(section.getByRole('status').filter({ hasText: 'News: gespeichert (Ausgleich).' })).toBeVisible();
+  await expect(bar).toHaveCount(0);
+  expect(state.patchBodies).toEqual([{ manualOffset: 2.5 }]);
+  // The focus does not fall back to the page start after the bar disappears.
+  await expect(section.getByLabel('Kategorie', { exact: true })).toBeFocused();
 });
 
 test('the list fits 320px and 390px; the list and an open editor are captured for review', async ({ page }) => {
