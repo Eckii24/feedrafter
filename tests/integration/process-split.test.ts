@@ -132,4 +132,46 @@ describe('web and worker split', () => {
     } finally { stream?.destroy(); await web.close(); }
   }, 60000);
 
+  it('polls only while a client listens; the first client after idle starts from a fresh baseline', async () => {
+    const articleId = (await db.pool.query("insert into articles(context_id,freshrss_id,title,imported_at,content_revision) values ($1,$2,'Idle',now(),1) returning id", [contextId, randomUUID()])).rows[0].id as string;
+    await db.pool.query("insert into processing_tasks(article_id, action, generation, state, created_at, updated_at) values ($1,'prepare',1,'queued',now(),now())", [articleId]);
+    const web = await serve();
+    await web.app.listen({ host: '127.0.0.1', port: 0 });
+    const address = web.app.server.address();
+    if (!address || typeof address === 'string') throw new Error('Expected TCP listener');
+    const open = () => new Promise<{ stream: IncomingMessage; messages: () => { type: string; articleIds?: string[] }[] }>((resolve, reject) => {
+      get({ host: '127.0.0.1', port: address.port, path: '/api/v1/events', headers }, (stream) => {
+        let text = '';
+        stream.on('data', chunk => { text += chunk.toString(); });
+        resolve({ stream, messages: () => text.split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)) as { type: string; articleIds?: string[] }) });
+      }).on('error', reject);
+    });
+    const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+    try {
+      const first = await open();
+      await wait(2500);
+      first.stream.destroy();
+      await wait(300);
+      // Changed while nobody listens: no poll runs, and the next client must not be told about it.
+      await db.pool.query("update processing_tasks set state='running', updated_at=now() where article_id=$1", [articleId]);
+      const second = await open();
+      await wait(2500);
+      expect(second.messages().filter(message => message.type === 'activity.changed')).toEqual([]);
+      await db.pool.query("update processing_tasks set state='succeeded', updated_at=now() where article_id=$1", [articleId]);
+      await eventually(async () => second.messages().some(message => message.type === 'activity.changed' && message.articleIds?.includes(articleId)));
+      second.stream.destroy();
+    } finally { await web.close(); }
+  }, 60000);
+
+  it('a lost worker lock resolves the worker lifecycle and frees the lock for a successor', async () => {
+    const worker = await startWorker(base);
+    const holder = (await db.pool.query("select pid from pg_locks where locktype='advisory' and granted and classid=18420 and objid=3")).rows[0] as { pid: number } | undefined;
+    expect(holder).toBeDefined();
+    await db.pool.query('select pg_terminate_backend($1)', [holder!.pid]);
+    await worker.lost;
+    await worker.close();
+    const successor = await startWorker(base);
+    await successor.close();
+  }, 60000);
+
 });

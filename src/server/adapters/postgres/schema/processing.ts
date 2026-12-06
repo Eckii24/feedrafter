@@ -48,6 +48,9 @@ export const processingTasks = pgTable("processing_tasks", {
   uniqueIndex("one_active_task_per_generation").on(t.articleId, t.action, sql`coalesce(${t.scoreTargetId}, '00000000-0000-0000-0000-000000000000'::uuid)`, t.generation).where(sql`${t.state} in ('waiting_dependency', 'queued', 'running', 'retry_wait', 'paused_budget', 'paused_auth', 'needs_input')`),
   index("tasks_article_idx").on(t.articleId),
   index("tasks_state_idx").on(t.state),
+  // Activity poll and counts read only active tasks and recent failures, never the whole table.
+  index("tasks_active_idx").on(t.state, t.updatedAt).where(sql`${t.state} in ('waiting_dependency', 'queued', 'running', 'retry_wait', 'paused_budget', 'paused_auth', 'needs_input')`),
+  index("tasks_updated_at_idx").on(t.updatedAt),
 ]);
 
 /** One row per worker process (name `worker`); written only by the process holding the worker lock. */

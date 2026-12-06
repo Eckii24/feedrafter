@@ -1,0 +1,2 @@
+CREATE INDEX "tasks_active_idx" ON "processing_tasks" USING btree ("state","updated_at") WHERE "processing_tasks"."state" in ('waiting_dependency', 'queued', 'running', 'retry_wait', 'paused_budget', 'paused_auth', 'needs_input');--> statement-breakpoint
+CREATE INDEX "tasks_updated_at_idx" ON "processing_tasks" USING btree ("updated_at");

@@ -18,13 +18,14 @@ export async function readActivity(db: Database) {
     fresh: sql<boolean>`${workerHeartbeats.seenAt} > now() - interval '30 seconds'`,
   }).from(workerHeartbeats).where(eq(workerHeartbeats.worker, WORKER_NAME));
   const [run] = await db.select().from(processingRuns).orderBy(desc(processingRuns.startedAt), desc(processingRuns.id)).limit(1);
+  // One sub-select per count so each one matches a partial index (active states) or updated_at (recent failures).
   const counts = (await db.execute<{ running: number; queued: number; waiting: number; paused: number; failed_recent: number }>(sql`
-    select count(*) filter (where state = 'running')::int as running,
-      count(*) filter (where state = 'queued')::int as queued,
-      count(*) filter (where state in ('retry_wait', 'waiting_dependency'))::int as waiting,
-      count(*) filter (where state in ('paused_budget', 'paused_auth', 'needs_input'))::int as paused,
-      count(*) filter (where state = 'failed' and updated_at > now() - interval '24 hours')::int as failed_recent
-    from processing_tasks where action in (${actionList})`)).rows[0]!;
+    select
+      (select count(*)::int from processing_tasks where action in (${actionList}) and state = 'running') as running,
+      (select count(*)::int from processing_tasks where action in (${actionList}) and state = 'queued') as queued,
+      (select count(*)::int from processing_tasks where action in (${actionList}) and state in ('retry_wait', 'waiting_dependency')) as waiting,
+      (select count(*)::int from processing_tasks where action in (${actionList}) and state in ('paused_budget', 'paused_auth', 'needs_input')) as paused,
+      (select count(*)::int from processing_tasks where action in (${actionList}) and state = 'failed' and updated_at > now() - interval '24 hours') as failed_recent`)).rows[0]!;
   const items = await db.execute<{ id: string; article_id: string; article_title: string | null; action: string; score_name: string | null; state: string; error_code: string | null; started_at: Date | string | null; updated_at: Date | string }>(sql`
     select t.id, t.article_id, a.title as article_title, t.action, s.name as score_name, t.state, t.error_code, t.started_at, t.updated_at
     from processing_tasks t

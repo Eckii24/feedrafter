@@ -67,7 +67,7 @@ const summarySchema = { oneOf: [
 const mailContentSchema = { type: 'object', required: ['status', 'text', 'quality', 'limitation', 'failureCode', 'sourceUrl', 'capturedAt'], properties: { status: { enum: ['missing', 'limited', 'available'] }, text: nullableString, quality: nullableString, limitation: nullableString, failureCode: nullableString, sourceUrl: nullableString, capturedAt: nullableString } } as const;
 const missingContentSchema = { type: 'object', required: ['status', 'text'], properties: { status: { const: 'missing' }, text: { type: 'null' } } } as const;
 // Bump with every new migration (drizzle/meta/_journal.json "when").
-const LATEST_MIGRATION_VERSION = '1796504460710';
+const LATEST_MIGRATION_VERSION = '1796518975952';
 const mailItemSchema = { type: 'object', required: ['id', 'url', 'title', 'sourceId', 'sourceTitle', 'author', 'publishedAt', 'importedAt', 'kind', 'selectedAt', 'content', 'transcript', 'summary'], properties: { id: uuid, url: nullableString, title: nullableString, sourceId: nullableString, sourceTitle: nullableString, author: nullableString, publishedAt: nullableString, importedAt: { type: 'string' }, kind: { enum: ['article', 'video'] }, selectedAt: { type: 'string' }, content: mailContentSchema, transcript: missingContentSchema, summary: { oneOf: [missingContentSchema, { type: 'object', required: ['status', 'text'], properties: { status: { enum: ['available', 'limited'] }, text: { type: 'string' } } }] } } } as const;
 const runSchema = { type: 'object', required: ['id', 'contextId', 'status', 'phase', 'fetchedCount', 'confirmedCount', 'pendingCount', 'startedAt', 'endedAt', 'errorCode'], properties: {
   id: uuid, contextId: uuid, status: { type: 'string' }, phase: { type: 'string' }, fetchedCount: { type: 'integer' }, confirmedCount: { type: 'integer' }, pendingCount: { type: 'integer' }, startedAt: { type: 'string' }, endedAt: nullableString, errorCode: nullableString,
@@ -89,17 +89,23 @@ export async function buildHttpApp(deps: HttpDependencies) {
   await app.register(swagger, { openapi: { info: { title: 'Feedrafter API', version: '1.0.0' } } });
   const reader = new ReaderStore(deps.db); const summaries = new SummaryStore(deps.db); const summarySettings = new SummarySettings(deps.db); const preferences = new PreferenceStore(deps.pool); const mail = new MailStore(deps.pool); const imports = new ImportStore(deps.db); const tasks = new TaskStore(deps.db);
   const clients = new Set<import('node:http').ServerResponse>();
-  const send = (payload: object) => {
-    const message = `data: ${JSON.stringify(payload)}\n\n`;
-    for (const client of clients) { if (client.writableLength > 16384 || !client.write(message)) { clients.delete(client); client.destroy(); } }
-  };
-  const broadcast = (type: string, entityId: string) => send({ type, entityId });
-  const heartbeat = setInterval(() => { for (const client of clients) { if (client.writableLength > 16384 || !client.write(': heartbeat\n\n')) { clients.delete(client); client.destroy(); } } }, 15000); heartbeat.unref();
-  // Worker progress is visible only in the database. Each tick sends at most one activity.changed;
+  // Worker progress is visible only in the database. Each poll sends at most one activity.changed;
   // articleIds lists changed task articles (import-only changes send none). Clients reload authoritative state.
   let lastTasks: Map<string, { articleId: string; value: string }> | undefined;
   let lastRuns: string | undefined;
-  const pollActivity = async () => {
+  // Without clients nothing is polled. Dropping the last client forgets the snapshot, so the next client
+  // starts from a fresh baseline instead of a diff against activity from before it was idle.
+  const dropClient = (client: import('node:http').ServerResponse) => {
+    clients.delete(client);
+    if (clients.size === 0) { lastTasks = undefined; lastRuns = undefined; }
+  };
+  const send = (payload: object) => {
+    const message = `data: ${JSON.stringify(payload)}\n\n`;
+    for (const client of clients) { if (client.writableLength > 16384 || !client.write(message)) { dropClient(client); client.destroy(); } }
+  };
+  const broadcast = (type: string, entityId: string) => send({ type, entityId });
+  const heartbeat = setInterval(() => { for (const client of clients) { if (client.writableLength > 16384 || !client.write(': heartbeat\n\n')) { dropClient(client); client.destroy(); } } }, 15000); heartbeat.unref();
+  const diffActivity = async () => {
     const [tasks, runs] = await Promise.all([
       deps.pool.query<{ id: string; article_id: string; state: string; updated_at: Date }>(`select id, article_id, state, updated_at from processing_tasks
         where action in ('prepare', 'category', 'tags', 'scores', 'summary') and (state in ('waiting_dependency', 'queued', 'running', 'retry_wait', 'paused_budget', 'paused_auth', 'needs_input') or updated_at > now() - interval '1 hour')
@@ -114,6 +120,12 @@ export async function buildHttpApp(deps: HttpDependencies) {
     const articleIds = new Set<string>();
     for (const [id, task] of next) if (previous.get(id)?.value !== task.value) articleIds.add(task.articleId);
     if (articleIds.size || runSnapshot !== previousRuns) send({ type: 'activity.changed', articleIds: [...articleIds].slice(0, 100) });
+  };
+  let polling = false;
+  const pollActivity = async () => {
+    if (polling || clients.size === 0) return;
+    polling = true;
+    try { await diffActivity(); } finally { polling = false; }
   };
   const activityPoll = setInterval(() => { void pollActivity().catch(() => {}); }, 2000); activityPoll.unref();
   app.addHook('preClose', async () => { for (const client of clients) client.destroy(); clients.clear(); });
@@ -461,6 +473,6 @@ export async function buildHttpApp(deps: HttpDependencies) {
   app.patch<{ Body: { importEnabled?: boolean; importIntervalSeconds?: number } }>('/api/v1/settings/import', { schema: { body: { type: 'object', additionalProperties: false, minProperties: 1, properties: { importEnabled: { type: 'boolean' }, importIntervalSeconds: { type: 'integer', minimum: 60, maximum: 2147483647 } } }, response: { 200: settingsSchema, ...commonResponses } } }, async request => {
     const row = await imports.patchSettings(request.body, new Date()); broadcast('settings.changed', 'import'); return { importEnabled: row.importEnabled, importIntervalSeconds: row.importIntervalSeconds, nextImportAt: row.nextImportAt?.toISOString() ?? null };
   });
-  app.get('/api/v1/events', async (request, reply) => { if (clients.size >= 100) return reply.code(503).send({ error: { code: 'STREAM_LIMIT', message: 'Stream limit reached', requestId: request.id } }); reply.hijack(); const res = reply.raw; res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no', connection: 'keep-alive', 'content-security-policy': "default-src 'self'; object-src 'none'; frame-ancestors 'none'", 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' }); res.write(': connected\n\n'); clients.add(res); request.raw.on('close', () => clients.delete(res)); });
+  app.get('/api/v1/events', async (request, reply) => { if (clients.size >= 100) return reply.code(503).send({ error: { code: 'STREAM_LIMIT', message: 'Stream limit reached', requestId: request.id } }); reply.hijack(); const res = reply.raw; res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no', connection: 'keep-alive', 'content-security-policy': "default-src 'self'; object-src 'none'; frame-ancestors 'none'", 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' }); res.write(': connected\n\n'); clients.add(res); if (clients.size === 1) void pollActivity().catch(() => {}); request.raw.on('close', () => dropClient(res)); });
   return app;
 }
