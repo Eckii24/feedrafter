@@ -1,3 +1,4 @@
+import { automaticTagSlots } from '../../domain/tag-policy.js';
 import { isProcessableContentQuality } from '../../domain/content-quality.js';
 import type pg from 'pg';
 import { copyRequestModel, validateRequestModel, type RequestModel } from '../../application/score-context-request.js';
@@ -10,6 +11,8 @@ export type TagTaskInput = {
   category: string;
   content: string;
   generator: RequestModel;
+  existingTags: string[];
+  newTagLimit: number;
 };
 export type TagInputResult = { kind: 'loaded'; input: TagTaskInput } | { kind: 'stale_basis' | 'not_owned' | 'configuration_required' | 'prerequisite_required' | 'missing_selected_content' | 'content_not_usable' | 'content_revision_mismatch' | 'invalid_handoff' };
 
@@ -70,7 +73,10 @@ export class TagTaskInputStore {
       const d = details.rows[0]!;
       if (d.newer) return await fail('stale_basis');
       if (!generator || d.provider !== generator.model.provider || d.model !== generator.model.model || d.label === null) return await fail('configuration_required');
-      const input: TagTaskInput = { basis: { taskId: t.id, executionToken: t.execution_token!, articleId: a.id, generation: t.generation, prerequisiteTaskId: t.prerequisite_id, prerequisiteGeneration: p.generation, categoryPrerequisiteId: p.prerequisite_id, title: a.title, categoryId: a.category_id, contentRevision: a.content_revision, contentText: selected.text, assignmentRevision: a.assignment_revision, catalogEpoch: epoch.rows[0].revision, articleInputHash: hash, prerequisiteReceipt: receipt, ...(chain && root ? { chainRoot: root, chainConsumer: chain } : {}) }, title: a.title, category: d.label, content: selected.text, generator };
+      // Bound the legacy catalog during catch-up. Exact mentions rank ahead of general options.
+      const options = await client.query<{ label: string; active_count: number }>(`select label, count(*) over()::int as active_count from tags
+        where archived_at is null order by (strpos(lower($1), key) > 0) desc, label, id limit 300`, [`${a.title ?? ''}\n${d.label}\n${selected.text.slice(0, 16000)}`]);
+      const input: TagTaskInput = { existingTags: options.rows.map(tag => tag.label), newTagLimit: automaticTagSlots(options.rows[0]?.active_count ?? 0), basis: { taskId: t.id, executionToken: t.execution_token!, articleId: a.id, generation: t.generation, prerequisiteTaskId: t.prerequisite_id, prerequisiteGeneration: p.generation, categoryPrerequisiteId: p.prerequisite_id, title: a.title, categoryId: a.category_id, contentRevision: a.content_revision, contentText: selected.text, assignmentRevision: a.assignment_revision, catalogEpoch: epoch.rows[0].revision, articleInputHash: hash, prerequisiteReceipt: receipt, ...(chain && root ? { chainRoot: root, chainConsumer: chain } : {}) }, title: a.title, category: d.label, content: selected.text, generator };
       await client.query('commit');
       return { kind: 'loaded', input };
     } catch (error) { await client.query('rollback'); throw error; }

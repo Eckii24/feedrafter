@@ -17,7 +17,7 @@ it.each(['category', 'tags'] as const)('bounds the exact local %s request before
       const input = { basis: { taskId: 'task', executionToken: 'token', articleId: 'a', generation: 1, prerequisiteId: null, contentRevision: 1, contentText: 'café 😀', assignmentRevision: 1, catalogEpoch: 1 }, title: 'title', content: 'café 😀', categories: [{ id: 'one', label: 'One' }], currentCategoryId: '00000000-0000-4000-8000-000000000001', sourceDefault: { categoryId: null, tagIds: [] }, classifier: model, signal };
       return categorize('task', 'token', { ...common, inputs: { loadResult: async () => ({ kind: 'loaded', input }) }, catalog: { publishCategoryCandidate: vi.fn() } });
     }
-    const input = { basis: { taskId: 'task', contentRevision: 1 }, title: 'title', category: 'One', content: 'café 😀', generator: model };
+    const input = { basis: { taskId: 'task', contentRevision: 1 }, title: 'title', category: 'One', content: 'café 😀', generator: model, existingTags: ['One'], newTagLimit: 0 };
     const inputs = { loadResult: async () => ({ kind: 'loaded', input }) } as unknown as Parameters<typeof assignTags>[2]['inputs'];
     return assignTags('task', 'token', { ...common, inputs, catalog: { publishTagCandidate: vi.fn(), tagKeysFit: vi.fn() } });
   };

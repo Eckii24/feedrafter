@@ -71,13 +71,14 @@ async function linkedFixture(targetCount = 0) {
   return { article, prepare, admitted, tasks, catalog, jobs, token, inputs, signal, load: () => inputs.loadResult(admitted.tagsTaskId, token, model, signal) };
 }
 
-it('publishes empty tags and measures the exact bounded request', async () => {
+it('sends active tags and the new tag limit in the exact measured request', async () => {
+  await db.pool.query("insert into tags(label,key,archived_at) values ('Full body','',null),('Archived context label','',now())");
   const f = await fixture();
   expect(await f.run()).toEqual({ kind: 'published' });
   expect(await f.record()).toMatchObject({ state: 'succeeded' });
   const [request, scope] = f.deps.ai.generate.mock.calls[0]!;
   const category = (await db.pool.query('select c.label from articles a join categories c on c.id=a.category_id where a.id=$1', [f.article])).rows[0].label;
-  expect(request).toEqual({ model: model.model, role: 'tags', system: expect.any(String), user: JSON.stringify({ title: 'Title', category, content: 'Full body' }) });
+  expect(request).toEqual({ model: model.model, role: 'tags', system: expect.any(String), user: JSON.stringify({ title: 'Title', category, existingTags: ['Full body'], newTagLimit: 3, content: 'Full body' }) });
   expect(model.countTokens).toHaveBeenCalledWith(JSON.stringify(request));
   expect(scope).toMatchObject({ bucket: 'automatic', taskId: f.task.id, signal: f.deps.signal });
   expect(f.deps.ai.generate).toHaveBeenCalledOnce(); expect(f.deps.ai.classify).not.toHaveBeenCalled();
@@ -302,4 +303,29 @@ it.each([['uncertain', 'failed', 'dispatch_uncertain'], ['auth', 'paused_auth', 
   const f = await fixture(); f.deps.ai.generate.mockRejectedValue(new UsageAttemptError('fixture', error));
   expect(await f.run()).toEqual({ kind: state }); expect(await f.record()).toMatchObject({ errorCode: code });
   expect(f.deps.ai.generate).toHaveBeenCalledOnce();
+});
+
+it('enforces three new tags per article and the catalog ceiling without blocking reuse', async () => {
+  const replyWith = (f: Awaited<ReturnType<typeof fixture>>, tags: string[]) => f.deps.ai.generate.mockResolvedValue({ kind: 'completed', value: { text: JSON.stringify({ tags }), usage: null } });
+  const assigned = async (id: string) => (await db.pool.query('select label from tags join article_tags on tags.id=tag_id where article_id=$1 order by label', [id])).rows.map(row => row.label);
+  const active = async () => (await db.pool.query('select count(*)::int as n from tags where archived_at is null')).rows[0].n as number;
+  const first = await fixture();
+  replyWith(first, ['Cap test A', 'Cap test B', 'Cap test C', 'Cap test D', 'Full body']);
+  expect(await first.run()).toEqual({ kind: 'published' });
+  expect(await assigned(first.article)).toEqual(['Cap test A', 'Cap test B', 'Cap test C', 'Full body']);
+
+  await db.pool.query("insert into tags(label,key) select 'Cap filler ' || n, '' from generate_series(1,$1) as n", [99 - await active()]);
+  const edge = await fixture();
+  replyWith(edge, ['Last available slot', 'Would exceed ceiling']);
+  expect(await edge.run()).toEqual({ kind: 'published' });
+  expect(JSON.parse(edge.deps.ai.generate.mock.calls[0]![0].user)).toMatchObject({ newTagLimit: 1 });
+  expect(await assigned(edge.article)).toEqual(['Last available slot']);
+  expect(await active()).toBe(100);
+
+  const full = await fixture();
+  replyWith(full, ['Still over ceiling', 'Full body']);
+  expect(await full.run()).toEqual({ kind: 'published' });
+  expect(JSON.parse(full.deps.ai.generate.mock.calls[0]![0].user)).toMatchObject({ newTagLimit: 0 });
+  expect(await assigned(full.article)).toEqual(['Full body']);
+  expect(await active()).toBe(100);
 });

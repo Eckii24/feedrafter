@@ -14,7 +14,7 @@ it.each(['category', 'tags'] as const)('dispatches bounded labelled Unicode exce
   const basis = { taskId: 'task', executionToken: 'token', articleId: 'a', generation: 1, prerequisiteId: null, contentRevision: 1, contentText: content, assignmentRevision: 1, catalogEpoch: 1 };
   const result = role === 'category'
     ? await categorize('task', 'token', { ...common, inputs: { loadResult: async () => ({ kind: 'loaded', input: { basis, title: 'title', content, categories: [{ id: 'one', label: 'One' }], currentCategoryId: '00000000-0000-4000-8000-000000000001', sourceDefault: { categoryId: null, tagIds: [] }, classifier: model, signal: common.signal } }) }, catalog: { publishCategoryCandidate: vi.fn() } })
-    : await assignTags('task', 'token', { ...common, inputs: { loadResult: async () => ({ kind: 'loaded', input: { basis, title: 'title', category: 'One', content, generator: model } }) } as unknown as Parameters<typeof assignTags>[2]['inputs'], catalog: { publishTagCandidate: vi.fn(), tagKeysFit: vi.fn() } });
+    : await assignTags('task', 'token', { ...common, inputs: { loadResult: async () => ({ kind: 'loaded', input: { basis, title: 'title', category: 'One', content, generator: model, existingTags: ['One'], newTagLimit: 3 } }) } as unknown as Parameters<typeof assignTags>[2]['inputs'], catalog: { publishTagCandidate: vi.fn(), tagKeysFit: vi.fn() } });
   expect(result).toEqual({ kind: 'paused_auth' });
   const call = role === 'category' ? ai.classify.mock.calls[0] : ai.generate.mock.calls[0];
   expect(call).toBeDefined();
@@ -37,7 +37,7 @@ it.each(['category', 'tags'] as const)('retains the full revision basis when pub
   const common = { ai, model, signal: new AbortController().signal, tasks: { updateOwnedTask: vi.fn() } };
   const result = role === 'category'
     ? await categorize('task', 'token', { ...common, inputs: { loadResult: async () => ({ kind: 'loaded', input: { basis, title: 'title', content, categories: [{ id: 'one', label: 'One' }], currentCategoryId: '00000000-0000-4000-8000-000000000001', sourceDefault: { categoryId: null, tagIds: [] }, classifier: model, signal: common.signal } }) }, catalog: { publishCategoryCandidate: publish } })
-    : await assignTags('task', 'token', { ...common, inputs: { loadResult: async () => ({ kind: 'loaded', input: { basis, title: 'title', category: 'One', content, generator: model } }) } as unknown as Parameters<typeof assignTags>[2]['inputs'], catalog: { publishTagCandidate: publish, tagKeysFit: vi.fn().mockResolvedValue(true) } });
+    : await assignTags('task', 'token', { ...common, inputs: { loadResult: async () => ({ kind: 'loaded', input: { basis, title: 'title', category: 'One', content, generator: model, existingTags: ['One'], newTagLimit: 3 } }) } as unknown as Parameters<typeof assignTags>[2]['inputs'], catalog: { publishTagCandidate: publish, tagKeysFit: vi.fn().mockResolvedValue(true) } });
   expect(result).toEqual({ kind: 'published' });
   expect(publish).toHaveBeenCalledWith(expect.objectContaining(basis), expect.any(Date));
 });

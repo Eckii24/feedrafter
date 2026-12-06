@@ -12,7 +12,7 @@ async function run(text: unknown, options: { taskId?: string; keysFit?: boolean;
   const publishTagCandidate = vi.fn().mockResolvedValue({});
   const log = vi.spyOn(console, 'error').mockImplementation(() => { if (options.loggerThrows) throw new Error('secret-logger-error'); });
   try {
-    const result = await assignTags(id, 'token', { model, signal: new AbortController().signal, ai: { generate, classify: vi.fn(), createRestrictedSession: vi.fn() }, tasks: { updateOwnedTask }, inputs: { loadResult: async () => ({ kind: 'loaded', input: { basis, title: 'secret-title', category: 'secret-category', content: 'secret-content', generator: model } }) } as unknown as Parameters<typeof assignTags>[2]['inputs'], catalog: { publishTagCandidate, tagKeysFit: vi.fn().mockResolvedValue(options.keysFit ?? true) } });
+    const result = await assignTags(id, 'token', { model, signal: new AbortController().signal, ai: { generate, classify: vi.fn(), createRestrictedSession: vi.fn() }, tasks: { updateOwnedTask }, inputs: { loadResult: async () => ({ kind: 'loaded', input: { basis, title: 'secret-title', category: 'secret-category', content: 'secret-content', generator: model, existingTags: [], newTagLimit: 3 } }) } as unknown as Parameters<typeof assignTags>[2]['inputs'], catalog: { publishTagCandidate, tagKeysFit: vi.fn().mockResolvedValue(options.keysFit ?? true) } });
     return { result, updateOwnedTask, publishTagCandidate, logs: log.mock.calls };
   } finally { log.mockRestore(); }
 }

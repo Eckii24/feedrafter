@@ -1,3 +1,4 @@
+import { AUTOMATIC_TAG_CATALOG_LIMIT, automaticTagSlots } from '../../domain/tag-policy.js';
 import { isProcessableContentQuality } from "../../domain/content-quality.js";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { validateModelRoleSettings, type ModelRoleSettings } from "../../../shared/settings.js";
@@ -291,11 +292,18 @@ export class CatalogStore {
         )).limit(1);
         if (newer) return null;
         let created = false, attached = false;
+        let newSlots: number | undefined;
         for (const label of labels) {
-          // The trigger normalizes the label and key before the unique check.
-          const [inserted] = await tx.insert(tags).values({ label, key: '' }).onConflictDoNothing({ target: tags.key }).returning();
-          if (inserted) created = true;
-          const [tag] = inserted ? [inserted] : await tx.select().from(tags).where(sql`${tags.key} = ${tagKey(sql`${label}::text`)}`);
+          const keyMatch = sql`${tags.key} = ${tagKey(sql`${label}::text`)}`;
+          let [tag] = await tx.select().from(tags).where(keyMatch);
+          if (!tag) {
+            // Under the exclusive epoch lock, including concurrent manual catalog changes.
+            newSlots ??= automaticTagSlots((await tx.select({ id: tags.id }).from(tags).where(isNull(tags.archivedAt)).limit(AUTOMATIC_TAG_CATALOG_LIMIT)).length);
+            if (newSlots === 0) continue; // Safe to publish other valid existing tags.
+            const [inserted] = await tx.insert(tags).values({ label, key: '' }).onConflictDoNothing({ target: tags.key }).returning();
+            if (inserted) { created = true; newSlots--; tag = inserted; }
+            else [tag] = await tx.select().from(tags).where(keyMatch);
+          }
           if (!tag || tag.archivedAt) throw new RejectTagCandidate();
           const association = await tx.insert(articleTags).values({ articleId: article.id, tagId: tag.id }).onConflictDoNothing().returning({ tagId: articleTags.tagId });
           if (association.length) attached = true;
