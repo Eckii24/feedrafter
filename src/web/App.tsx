@@ -246,7 +246,7 @@ export default function App() {
             scores={listScores.scores[item.id]} scoresFailed={listScores.failed} definitions={scoreOptions.active}
             onToggle={toggleExpanded} onRead={article => void toggleRead(article)} onFavorite={article => void toggleFavorite(article)} onMail={article => void toggleMail(article)}>
             {expandedId === item.id && <ExpandedArticle article={item} online={online} token={token} scores={scoreOptions.active}
-              karakeep={karakeep} onCategoryChanged={category => { patchArticle(item.id, { category }); if (filters.category) setListStale(true); }}
+              karakeep={karakeep} filters={filters} sourceIcon={sourceIcon(item.sourceId)} onFilter={onFilter} onCategoryChanged={category => { patchArticle(item.id, { category }); if (filters.category) setListStale(true); }}
               onFeedbackChanged={() => { void refreshRows([item.id]); if (filters.feedback) setListStale(true); }} />}
           </ArticleRow>)}
         </ul>

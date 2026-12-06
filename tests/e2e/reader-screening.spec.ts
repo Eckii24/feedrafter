@@ -64,6 +64,10 @@ test.describe('reader screening core paths', () => {
     await rowButton(page, /Erster Artikel/).click();
     await expect(rowButton(page, /Erster Artikel/)).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByRole('region', { name: 'Bewertungen' })).toBeVisible();
+    // Editing is collapsed; the category chip shows the current assignment meanwhile.
+    await expect(page.getByRole('combobox', { name: 'Kategorie' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Stimmen und Gewichte' }).getByRole('button', { name: /^Kategorie: Technik/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Kategorie & Schlagwörter bearbeiten' }).click();
     await expect(page.getByRole('combobox', { name: 'Kategorie' })).toHaveValue(uuid(301));
     // Raw text is not requested until the reader opens it.
     expect(state.calls.some(call => call.endsWith('/content'))).toBe(false);
@@ -81,6 +85,7 @@ test.describe('reader screening core paths', () => {
     state.attached[uuid(1)] = [uuid(201)];
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
+    await page.getByRole('button', { name: 'Kategorie & Schlagwörter bearbeiten' }).click();
     const tags = page.getByRole('region', { name: 'Kategorie und Schlagwörter' });
     await expect(tags.getByRole('listitem').filter({ hasText: 'Kubernetes' })).toBeVisible();
     await tags.getByRole('button', { name: 'Schlagwort Kubernetes entfernen' }).click();
@@ -103,6 +108,7 @@ test.describe('reader screening core paths', () => {
     const state = await mockReader(page, articles());
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
+    await page.getByRole('button', { name: 'Kategorie & Schlagwörter bearbeiten' }).click();
     await page.getByRole('combobox', { name: 'Kategorie' }).selectOption(uuid(302));
     await expect(page.getByRole('status').filter({ hasText: 'Kategorie gespeichert.' })).toBeVisible();
     await expect(row(page, 1).getByRole('button', { name: 'Nach Kategorie filtern: Politik', exact: true })).toBeVisible();
@@ -279,6 +285,7 @@ test.describe('reader screening core paths', () => {
     const state = await mockReader(page, articles());
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
+    await page.getByRole('button', { name: 'Kategorie & Schlagwörter bearbeiten' }).click();
     const tags = page.getByRole('region', { name: 'Kategorie und Schlagwörter' });
     const picker = tags.getByRole('textbox', { name: 'Schlagwort hinzufügen' });
     await picker.fill('Sicher');

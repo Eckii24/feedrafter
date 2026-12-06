@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { safeLink, type Article } from './api';
 import { ArticleScores, type ListScoreResult } from './ArticleScores';
 import { dateText } from './format';
 import type { Filters, OnFilter, ScoreOption } from './data';
 import { ExternalLinkIcon, MailCheckIcon, MailIcon, MailOpenIcon, SendIcon, StarIcon } from './icons';
+import { SourceIcon } from './SourceIcon';
 
 type Props = {
   article: Article; expanded: boolean; online: boolean; busy: boolean; sourceName: string; sourceIcon: string | null; filters: Filters; onFilter: OnFilter;
@@ -15,13 +16,6 @@ type Props = {
 // 44 px touch targets, 36 px with a pointer; focus uses the global :focus-visible outline.
 const action = 'inline-flex size-11 shrink-0 items-center justify-center rounded-lg disabled:cursor-not-allowed disabled:opacity-50 sm:size-9';
 const quiet = `${action} hover:bg-slate-100 disabled:hover:bg-transparent`;
-
-/** Favicon of the source; a neutral square while unknown or when the image does not load. */
-function SourceIcon({ src }: { src: string | null }) {
-  const [failed, setFailed] = useState(false);
-  if (!src || failed) return <span aria-hidden="true" className="size-4 shrink-0 rounded-sm bg-slate-200" />;
-  return <img src={src} alt="" width={16} height={16} loading="lazy" onError={() => setFailed(true)} className="size-4 shrink-0 rounded-sm" />;
-}
 
 /** Filter chip: a separate button next to the title (never inside the expand button) that toggles one list filter. */
 function FilterChip({ label, aria, pressed, disabled, tone, ring, onClick }: { label: string; aria: string; pressed: boolean; disabled: boolean; tone: string; ring: string; onClick(): void }) {

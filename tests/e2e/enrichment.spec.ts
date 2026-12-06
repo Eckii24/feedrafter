@@ -22,12 +22,14 @@ test('real server and workers persist enrichment and score-only reevaluations', 
     expect(initial).toMatchObject({ value: 25, contentRevision: 1, assignmentRevision: catalog.assignmentRevision, stale: false });
     await page.goto(f.origin);
     await page.getByRole('button', { name: /Synthetic product article/ }).click();
+    await page.getByRole('button', { name: 'Kategorie & Schlagwörter bearbeiten' }).click();
     const editor = page.getByRole('region', { name: 'Kategorie und Schlagwörter' });
     await expect(editor.getByRole('combobox', { name: 'Kategorie' })).toHaveValue(catalog.category.id);
     await expect(editor).toContainText('synthetic topic');
     await expect(page.getByRole('region', { name: 'Bewertungen' })).toContainText('Aktuelles Ergebnis');
     await page.reload();
     await page.getByRole('button', { name: /Synthetic product article/ }).click();
+    await page.getByRole('button', { name: 'Kategorie & Schlagwörter bearbeiten' }).click();
     await expect(editor.getByRole('combobox', { name: 'Kategorie' })).toHaveValue(catalog.category.id);
     await expect(editor).toContainText('synthetic topic');
     await expect(page.getByRole('region', { name: 'Bewertungen' })).toContainText('Aktuelles Ergebnis');

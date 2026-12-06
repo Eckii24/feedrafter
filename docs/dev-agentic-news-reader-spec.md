@@ -84,9 +84,9 @@
   - Neue Scores werden für neue Bewertungen angewandt; vorhandene Artikel zeigen dafür unbewertet, bis manuell neu bewertet.
   - Eine manuelle Neubewertung berechnet alle aktiven Scores des Artikels.
   - Scores werden nur per Soft Delete entfernt: bisherige Werte bleiben erhalten, entfernte Scores erscheinen nicht mehr als aktive Anzeige-/Sortieroption. Kein Hard Delete für Scores.
-- **AC12 – Zielgerichtetes Feedback:** 👍/👎 öffnet eine Auswahl der dem Artikel zugeordneten Schlagwörter und seiner Quelle; mehrere Ziele können gewählt werden. Der Daumen bestimmt die Richtung.
+- **AC12 – Zielgerichtetes Feedback:** Quelle, Kategorie und Schlagwörter des Artikels sind Chips mit eigener Stimme und aktuellem Gewicht; ein Klick öffnet 👍/👎, „Stimme entfernen“ und den Listenfilter, jede Aktion betrifft genau ein Ziel.
   - Ein Vote je Artikel/Ziel; ändern, entfernen bzw. neutralisieren möglich. Jede explizite Voting-Aktion aktualisiert das Vote-Datum, auch bei erneuter Wahl desselben Werts. Kein eigener Artikel-Daumen und keine unmittelbare automatische Neubewertung.
-  - Settings zeigen pro Schlagwort und Quelle positive/negative Votes, aktuelles Gewicht und manuelle Korrektur; Suche und Sortierung unterstützen die Verwaltung.
+  - Settings zeigen pro Schlagwort, Quelle und Kategorie positive/negative Votes, aktuelles Gewicht und manuelle Korrektur; die einzelnen Artikel-Votes sind auf Abruf einsehbar und entfernbar. Suche und Sortierung unterstützen die Verwaltung.
 - **AC13 – Zeitgewichtung:** Gesamtgewicht eines Ziels = manuelle Korrektur plus Summe zeitgewichteter Votes. Neuere Votes zählen stärker; der manuelle Offset altert nicht.
   - Halbwertszeit konfigurierbar, Default **90 Tage (drei mal 30 Tage)**, nicht Kalendermonate. Ein Tag entspricht 24 Stunden vergangener Zeit.
   - Kontinuierlicher exponentieller Verfall: `Gewicht = manueller Offset + Summe(Vote * 2^(-Alter_in_Tagen / Halbwertszeit_in_Tagen))`. Nach einer Halbwertszeit zählt ein unveränderter Vote halb so stark; neutral trägt null bei.

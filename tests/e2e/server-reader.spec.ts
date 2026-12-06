@@ -203,6 +203,7 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await expect(page.getByRole('button', { name: 'Einstellungen', exact: true })).toBeFocused();
     await page.getByRole('button', { name: /Real server article/ }).click();
     await expect(page.getByRole('link', { name: /Original öffnen/ })).toHaveAttribute('href', 'https://example.org/article');
+    await page.getByRole('button', { name: 'Kategorie & Schlagwörter bearbeiten' }).click();
     const editor = page.getByRole('region', { name: 'Kategorie und Schlagwörter' });
     const addTag = editor.getByRole('textbox', { name: 'Schlagwort hinzufügen' });
     await expect(editor).toContainText('Historical topic (archiviert)');
@@ -223,45 +224,47 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     expect((await database.pool.query('select assignment_revision from articles where id = $1', [articleId])).rows[0].assignment_revision).toBe(3);
     await editor.getByRole('button', { name: 'Schlagwort New topic entfernen' }).click();
     await expect(editor.getByRole('button', { name: 'Schlagwort New topic entfernen' })).toHaveCount(0);
-    const feedback = page.getByRole('region', { name: 'Feedback' });
-    const positive = feedback.getByRole('button', { name: '👍 Mehr davon' });
-    const negative = feedback.getByRole('button', { name: '👎 Weniger davon' });
-    await expect(feedback.getByRole('button', { name: 'Neutral', exact: true })).toHaveCount(0);
-    const sourceChip = feedback.getByRole('button', { name: 'Quelle Real feed' });
-    const tagChip = feedback.getByRole('button', { name: 'Tag Local topic' });
-    const save = feedback.getByRole('button', { name: 'Speichern' });
-    // Targets are preselected for a new vote: source and attached tag.
-    await positive.click();
-    await expect(sourceChip).toHaveAttribute('aria-pressed', 'true');
-    await expect(tagChip).toHaveAttribute('aria-pressed', 'true');
-    await save.click();
-    await expect(feedback.getByRole('status')).toContainText('Gespeichert: Mehr davon.');
-    expect((await database.pool.query('select value from tag_votes where article_id = $1', [articleId])).rows).toEqual([{ value: 1 }]);
-    expect((await database.pool.query('select value from source_votes where article_id = $1', [articleId])).rows).toEqual([{ value: 1 }]);
-    // Only the tag gets the negative vote; the source keeps its earlier vote.
-    await negative.click();
+    // Source, category and tags are chips with this article's vote and the target's weight; one click per vote.
+    const realRow = page.locator('li[data-article-id]').filter({ hasText: 'Real server article' });
+    const chips = page.getByRole('region', { name: 'Stimmen und Gewichte' });
+    const panel = (noun: string, label: string) => chips.getByRole('group', { name: `Aktionen für ${noun} ${label}` });
+    const sourceChip = chips.getByRole('button', { name: /^Quelle: Real feed,/ });
+    const tagChip = chips.getByRole('button', { name: /^Schlagwort: Local topic,/ });
+    const categoryChip = chips.getByRole('button', { name: /^Kategorie: Collision first,/ });
+    await expect(chips.getByRole('button', { name: 'Neutral', exact: true })).toHaveCount(0);
+    await expect(realRow.getByText('Feedback', { exact: true })).toHaveCount(0);
     await sourceChip.click();
-    await expect(sourceChip).toHaveAttribute('aria-pressed', 'false');
-    await save.click();
-    await expect(feedback.getByRole('status')).toContainText('Gespeichert: Weniger davon.');
+    await panel('Quelle', 'Real feed').getByRole('button', { name: '👍 Mehr davon' }).click();
+    await expect(chips.getByRole('status')).toContainText('Gespeichert: Mehr davon für Quelle „Real feed“.');
+    await expect(sourceChip).toHaveAccessibleName(/Stimme: mehr davon, Gewicht \+/);
+    await expect(realRow.getByText('Feedback', { exact: true })).toBeVisible();
+    expect((await database.pool.query('select value from source_votes where article_id = $1', [articleId])).rows).toEqual([{ value: 1 }]);
+    // Switching chips closes the first panel.
+    await tagChip.click();
+    await expect(panel('Quelle', 'Real feed')).toHaveCount(0);
+    await panel('Schlagwort', 'Local topic').getByRole('button', { name: '👍 Mehr davon' }).click();
+    await expect(chips.getByRole('status')).toContainText('Gespeichert: Mehr davon für Schlagwort „Local topic“.');
+    expect((await database.pool.query('select value from tag_votes where article_id = $1', [articleId])).rows).toEqual([{ value: 1 }]);
+    await panel('Schlagwort', 'Local topic').getByRole('button', { name: '👎 Weniger davon' }).click();
+    await expect(chips.getByRole('status')).toContainText('Gespeichert: Weniger davon für Schlagwort „Local topic“.');
+    await expect(tagChip).toHaveAccessibleName(/Stimme: weniger davon, Gewicht −/);
     expect((await database.pool.query('select value from tag_votes where article_id = $1', [articleId])).rows).toEqual([{ value: -1 }]);
     expect((await database.pool.query('select value from source_votes where article_id = $1', [articleId])).rows).toEqual([{ value: 1 }]);
+    await categoryChip.click();
+    await panel('Kategorie', 'Collision first').getByRole('button', { name: '👍 Mehr davon' }).click();
+    await expect(categoryChip).toHaveAccessibleName(/Stimme: mehr davon/);
+    expect((await database.pool.query('select value from category_votes where article_id = $1', [articleId])).rows).toEqual([{ value: 1 }]);
+    // A detached tag keeps its vote as a muted chip that only offers removal.
     await editor.getByRole('button', { name: 'Schlagwort Local topic entfernen' }).click();
     await expect(editor.getByRole('button', { name: 'Schlagwort Local topic entfernen' })).toHaveCount(0);
     expect((await database.pool.query('select value from tag_votes where article_id = $1 and tag_id = $2', [articleId, tag])).rows).toEqual([{ value: -1 }]);
-    // A detached tag with an earlier vote can be voted again.
-    await positive.click();
-    await sourceChip.click();
-    const detachedChip = feedback.getByRole('button', { name: 'Tag Local topic (entfernt)' });
-    await expect(detachedChip).toHaveAttribute('aria-pressed', 'false');
+    const detachedChip = chips.getByRole('button', { name: /^Schlagwort: Local topic \(entfernt\),/ });
     await detachedChip.click();
-    await save.click();
-    await expect(feedback.getByRole('status')).toContainText('Gespeichert: Mehr davon.');
-    await feedback.getByRole('listitem').filter({ hasText: 'Local topic' }).getByRole('button', { name: 'Stimme entfernen' }).click();
-    await expect(feedback.getByRole('status')).toContainText('Stimme für „Local topic“ entfernt.');
-    await expect(feedback.getByRole('listitem').filter({ hasText: 'Local topic' })).toHaveCount(0);
-    await expect(positive).toBeVisible();
-    const realRow = page.locator('li[data-article-id]').filter({ hasText: 'Real server article' });
+    await expect(panel('Schlagwort', 'Local topic').getByRole('button')).toHaveText(['Stimme entfernen']);
+    await panel('Schlagwort', 'Local topic').getByRole('button', { name: 'Stimme entfernen' }).click();
+    await expect(chips.getByRole('status')).toContainText('Stimme für Schlagwort „Local topic“ entfernt.');
+    await expect(detachedChip).toHaveCount(0);
+    expect((await database.pool.query('select value from tag_votes where article_id = $1 and tag_id = $2', [articleId, tag])).rows).toEqual([]);
     const mail = realRow.getByRole('button', { name: 'Für Mail', exact: true });
     await mail.click();
     await expect(mail).toHaveAttribute('aria-pressed', 'true');

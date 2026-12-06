@@ -5,7 +5,7 @@ import { createTag, TagChips, TagPicker, type TagRef } from './TagPicker';
 type State = { category: TagRef; tags: TagRef[]; assignmentRevision: number };
 
 /** Category (saved on change) and tags as removable chips with an add field: existing tags or a new one. */
-export function ArticleCatalog({ articleId, online, token, onCategoryChanged }: { articleId: string; online: boolean; token: number; onCategoryChanged(category: { id: string; label: string }): void }) {
+export function ArticleCatalog({ articleId, online, token, onCategoryChanged, onChanged }: { articleId: string; online: boolean; token: number; onCategoryChanged(category: { id: string; label: string }): void; onChanged(): void }) {
   const [state, setState] = useState<State | null>(null);
   const [categories, setCategories] = useState<TagRef[]>([]);
   const [tags, setTags] = useState<TagRef[]>([]);
@@ -48,6 +48,7 @@ export function ArticleCatalog({ articleId, online, token, onCategoryChanged }: 
     try {
       await action();
       setStatus(done);
+      onChanged();
       return true;
     } catch (e) {
       setError(e instanceof HttpError && e.status >= 400 && e.status < 500 ? `${failed}: ${e.message}` : `${failed}. Bitte prüfen.`);
@@ -77,8 +78,7 @@ export function ArticleCatalog({ articleId, online, token, onCategoryChanged }: 
 
   const activeCategories = categories.filter(item => !item.archivedAt);
 
-  return <section aria-labelledby="catalog-heading" className="space-y-3">
-    <h3 id="catalog-heading" className="text-sm font-semibold text-slate-900">Kategorie und Schlagwörter</h3>
+  return <section aria-label="Kategorie und Schlagwörter" className="space-y-3">
     {!online && <p role="status" className="text-sm text-slate-600">Offline. Änderungen sind nicht möglich.</p>}
     {loadFailed && <p role="alert" className="text-sm text-red-800">Kategorie und Schlagwörter konnten nicht geladen werden.</p>}
     {error && <p role="alert" className="text-sm text-red-800">{error}</p>}

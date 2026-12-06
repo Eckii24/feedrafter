@@ -384,6 +384,7 @@ test.describe('reader behaviour', () => {
     await page.route(`**/api/v1/articles/${first}/category`, route => json(route, { error: { code: 'INTERNAL', message: 'boom', requestId: 'r' } }, 500));
     await page.goto('/');
     await open(page, /Erster Artikel/);
+    await page.getByRole('button', { name: 'Kategorie & Schlagwörter bearbeiten' }).click();
     await page.getByRole('combobox', { name: 'Kategorie' }).selectOption(uuid(302));
     await expect(page.getByRole('alert')).toContainText('Kategorie nicht gespeichert');
     await expect(page.getByRole('combobox', { name: 'Kategorie' })).toHaveValue(uuid(301));
