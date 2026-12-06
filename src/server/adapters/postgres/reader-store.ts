@@ -1,11 +1,12 @@
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
 import type { Database } from "./client.js";
-import { articles } from "./schema/index.js";
+import { articles, articleSummaries } from "./schema/index.js";
 
 export class ReaderStore {
   constructor(private readonly db: Database) {}
   async getArticle(id: string) {
-    const [row] = await this.db.select().from(articles).where(eq(articles.id, id));
+    const [row] = await this.db.select({ ...getTableColumns(articles), hasSummary: sql<boolean>`${articleSummaries.articleId} is not null` })
+      .from(articles).leftJoin(articleSummaries, eq(articleSummaries.articleId, articles.id)).where(eq(articles.id, id));
     return row ?? null;
   }
   async setRead(id: string, isRead: boolean) {

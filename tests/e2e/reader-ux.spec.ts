@@ -220,6 +220,7 @@ test.describe('summary markdown', () => {
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
     const summary = page.getByRole('region', { name: 'Zusammenfassung' });
+    await summary.getByRole('button', { name: 'Zusammenfassung', exact: true }).click();
     await expect(summary.getByRole('heading', { name: 'Hauptpunkte', level: 5 })).toBeVisible();
     await expect(summary.locator('strong').first()).toHaveText('TL;DR:');
     await expect(summary.locator('em')).toHaveText('klar');
@@ -258,7 +259,9 @@ test.describe('summary markdown', () => {
     state.summaries[uuid(1)] = { status: 'current', text: 'Erste Zeile\nZweite Zeile\n\nNeuer Absatz mit 5 * 3 * 2 und snake_case_name', contentRevision: 1, limitation: null, completedAt: '2026-12-05T10:00:00Z' };
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
-    const summary = page.getByRole('region', { name: 'Zusammenfassung' }).locator('div.space-y-2.break-words');
+    const region = page.getByRole('region', { name: 'Zusammenfassung' });
+    await region.getByRole('button', { name: 'Zusammenfassung', exact: true }).click();
+    const summary = region.locator('div.space-y-2.break-words');
     await expect(summary.locator('p')).toHaveCount(2);
     await expect(summary.locator('p').first().locator('br')).toHaveCount(1);
     await expect(summary.locator('p').nth(1)).toHaveText('Neuer Absatz mit 5 * 3 * 2 und snake_case_name');

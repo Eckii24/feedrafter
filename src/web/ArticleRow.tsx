@@ -26,19 +26,19 @@ function SourceIcon({ src }: { src: string | null }) {
 /** One list row: clickable title area (aria-expanded) plus icon actions for read, favorite, mail and the original. */
 export function ArticleRow({ article, expanded, online, busy, sourceName, sourceIcon, scores, scoresFailed, definitions, onToggle, onRead, onFavorite, onMail, children }: Props) {
   const panelId = `article-panel-${article.id}`;
-  const rowId = `article-row-${article.id}`;
   const titleId = `article-title-${article.id}`;
   const link = safeLink(article.url);
   const title = article.title || 'Ohne Titel';
   const disabled = !online || busy;
   return <li className={`border-b border-slate-200 last:border-b-0 ${expanded ? 'bg-brand-50/60' : 'bg-white'}`} data-article-id={article.id}>
     <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-      <button id={rowId} type="button" aria-expanded={expanded} aria-controls={panelId} onClick={() => onToggle(article.id)}
+      <button type="button" aria-expanded={expanded} aria-controls={panelId} onClick={() => onToggle(article.id)}
         className={`min-w-0 cursor-pointer border-l-4 px-4 pt-3 pb-2 text-left sm:py-3 sm:pl-5 ${expanded ? 'border-brand-600' : 'border-transparent'}`}>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
           <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-brand-700"><SourceIcon key={sourceIcon ?? ''} src={sourceIcon} /><span className="min-w-0 break-words">{sourceName}</span></span>
           <span aria-hidden="true">·</span><span>{dateText(article.publishedAt || article.importedAt)}</span>
           {article.kind === 'video' && <span className="rounded bg-violet-50 px-1.5 py-0.5 text-violet-800 ring-1 ring-violet-200">Video</span>}
+          {article.hasSummary && <span className="rounded bg-sky-50 px-1.5 py-0.5 text-sky-800 ring-1 ring-sky-200">Zusammenfassung</span>}
         </span>
         <span id={titleId} className={`mt-1 block break-words text-[0.98rem] leading-snug ${article.isRead ? 'font-normal text-slate-500' : 'font-semibold text-slate-900'}`}>{title}</span>
         <span className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -69,6 +69,6 @@ export function ArticleRow({ article, expanded, online, busy, sourceName, source
           : <span aria-hidden="true" className="size-11 shrink-0 sm:size-9" />}
       </div>
     </div>
-    {expanded && <section id={panelId} aria-labelledby={rowId} className="border-t border-slate-200 bg-white px-4 py-4 sm:px-6">{children}</section>}
+    {expanded && <section id={panelId} aria-labelledby={titleId} className="border-t border-slate-200 bg-white px-4 py-4 sm:px-6">{children}</section>}
   </li>;
 }

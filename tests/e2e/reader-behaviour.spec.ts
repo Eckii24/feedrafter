@@ -11,14 +11,26 @@ const processingTask = (id: number, action: string, state: string, errorCode: st
   ({ id: uuid(id), action, generation, state, errorCode, scoreTargetId: action === 'scores' ? uuid(101) : null, endedAt: '2026-12-05T10:00:00Z' });
 
 test.describe('reader behaviour', () => {
-  test('saved summary shows current, outdated and limited states and offline disables the request', async ({ page, context }) => {
+  test('saved summary has a row badge, can be collapsed, and preserves status and offline behaviour', async ({ page, context }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const state = await mockReader(page, articles());
     state.summaries[first] = { status: 'current', text: 'Gespeicherte Zusammenfassung', contentRevision: 1, limitation: null, completedAt: '2026-01-02T03:04:05.000Z' };
     await page.goto('/');
+    await expect(row(page, 1).getByText('Zusammenfassung', { exact: true })).toBeVisible();
+    await expect(row(page, 2).getByText('Zusammenfassung', { exact: true })).toHaveCount(0);
+    expect(state.calls.filter(call => call.endsWith('/summary'))).toHaveLength(0);
     await open(page, /Erster Artikel/);
     const summary = page.getByRole('region', { name: 'Zusammenfassung' });
-    await expect(summary).toContainText('Gespeicherte Zusammenfassung');
+    const disclosure = summary.getByRole('button', { name: 'Zusammenfassung', exact: true });
+    const text = summary.getByText('Gespeicherte Zusammenfassung', { exact: true });
+    await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    await expect(text).toBeHidden();
+    await disclosure.press('Enter');
+    await expect(text).toBeVisible();
+    await disclosure.press('Space');
+    await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    await expect(text).toBeHidden();
+    await disclosure.click();
     await expect(summary).toContainText('Erstellt');
     await expect(page.getByRole('button', { name: 'Zusammenfassung neu anfordern' })).toBeEnabled();
     state.summaries[first] = { status: 'outdated', text: 'Gespeicherte Zusammenfassung', contentRevision: 1, limitation: null, completedAt: '2026-01-02T03:04:05.000Z' };

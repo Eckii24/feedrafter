@@ -128,7 +128,7 @@ test.describe('reader screening core paths', () => {
     await expect(page.getByRole('button', { name: /Worker offline/ }).locator('span[aria-hidden="true"]')).toHaveClass(/bg-red-500/);
   });
 
-  test('a summary produced by the worker appears without reloading the page', async ({ page }) => {
+  test('a summary produced by the worker adds the badge in place and can be opened', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const state = await mockReader(page, articles());
     await page.goto('/');
@@ -136,7 +136,10 @@ test.describe('reader screening core paths', () => {
     await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toContainText('Noch keine Zusammenfassung');
     state.summaries[uuid(1)] = { status: 'current', text: 'Kurzfassung vom Worker', contentRevision: 1, limitation: null, completedAt: '2026-12-05T10:00:00Z' };
     await page.evaluate((id) => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), uuid(1));
-    await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toContainText('Kurzfassung vom Worker');
+    await expect(rowButton(page, /Erster Artikel/).getByText('Zusammenfassung', { exact: true })).toBeVisible();
+    const summary = page.getByRole('region', { name: 'Zusammenfassung' });
+    await summary.getByRole('button', { name: 'Zusammenfassung', exact: true }).click();
+    await expect(summary.getByText('Kurzfassung vom Worker', { exact: true })).toBeVisible();
   });
 
   test('a summary request for another article does not refresh the open one', async ({ page }) => {

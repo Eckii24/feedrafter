@@ -48,6 +48,11 @@ describe('explicit summary requests', () => {
       try { expect((await reloaded.inject({ url: '/api/v1/settings/summary', headers: { host: 'localhost:3000' } })).json().prompt).toBe('Drei Stichpunkte, bitte.'); }
       finally { await reloaded.close(); }
       const id = await article();
+      const readArticle = (url: string) => http.inject({ url, headers: { host: 'localhost:3000' } });
+      const detail = `/api/v1/articles/${id}`;
+      const list = '/api/v1/articles?read=all';
+      expect((await readArticle(detail)).json()).toMatchObject({ hasSummary: false });
+      expect((await readArticle(list)).json().items).toContainEqual(expect.objectContaining({ id, hasSummary: false }));
       expect(await read(id)).toEqual({ status: 'missing', request: null });
       expect(generate).not.toHaveBeenCalled();
       const response = await request(id);
@@ -55,6 +60,10 @@ describe('explicit summary requests', () => {
       expect(response.json()).toMatchObject({ kind: 'started' });
       await eventually(async () => (await read(id)).status === 'current');
       expect(await read(id)).toMatchObject({ status: 'current', text: 'Kurze Zusammenfassung.', contentRevision: 1, model: 'openai-codex/gpt-6-luna', request: { state: 'succeeded', errorCode: null } });
+      expect((await readArticle(detail)).json()).toMatchObject({ hasSummary: true });
+      const listed = await readArticle(list);
+      expect(listed.json().items).toContainEqual(expect.objectContaining({ id, hasSummary: true }));
+      expect(listed.body).not.toContain('Kurze Zusammenfassung.');
       const [sent, scope] = generate.mock.calls[0]!;
       expect(sent.system.startsWith('Drei Stichpunkte, bitte.')).toBe(true);
       expect(JSON.parse(sent.user)).toEqual({ title: 'Title', content: 'Stored article text with concrete details.' });
@@ -64,6 +73,7 @@ describe('explicit summary requests', () => {
       // Content changes mark the saved summary outdated instead of discarding it.
       await db.pool.query('update articles set content_revision=2 where id=$1', [id]);
       expect(await read(id)).toMatchObject({ status: 'outdated', text: 'Kurze Zusammenfassung.' });
+      expect((await readArticle(list)).json().items).toContainEqual(expect.objectContaining({ id, hasSummary: true }));
       await jobs.close();
     } finally { await http.close(); }
   }, 60000);

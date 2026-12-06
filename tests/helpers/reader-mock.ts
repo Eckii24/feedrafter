@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import type { SavedSummary } from '../../src/web/api.js';
 
 /**
  * Stateful fake of the reader API for browser tests. Every request is recorded in `calls`
@@ -31,7 +32,7 @@ function createState(articles: MockArticle[]) {
     tags: [{ id: uuid(201), label: 'Kubernetes', archivedAt: null }, { id: uuid(202), label: 'Sicherheit', archivedAt: null }, { id: uuid(203), label: 'Altlast', archivedAt: '2026-01-01T00:00:00Z' }],
     categories: [{ id: uuid(301), label: 'Technik', archivedAt: null }, { id: uuid(302), label: 'Politik', archivedAt: null }],
     attached: {} as Record<string, string[]>,
-    summaries: {} as Record<string, object>,
+    summaries: {} as Record<string, SavedSummary>,
     activity: {
       worker: { state: 'online', lastSeenAt: new Date().toISOString(), processing: 'enabled' },
       import: null,
@@ -88,6 +89,10 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
     const body = (request.postData() ? JSON.parse(request.postData()!) : {}) as Record<string, unknown>;
     const find = (id: string) => state.articles.find(item => item.id === id);
+    const withSummaryFlag = (item: MockArticle) => {
+      const summary = state.summaries[item.id];
+      return { ...item, hasSummary: !!summary && summary.status !== 'missing' };
+    };
     const catalogOf = (id: string) => {
       const article = find(id);
       const attachedTags = (state.attached[id] ?? []).map(tagId => state.tags.find(tag => tag.id === tagId)!).filter(Boolean);
@@ -98,7 +103,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       const limit = Number(url.searchParams.get('limit') ?? 50);
       const favorite = url.searchParams.get('favorite') === 'true';
       const items = state.articles.filter(item => (read === 'all' || (read === 'read') === item.isRead) && (!favorite || item.isFavorite)).slice(0, limit);
-      return json({ items, nextCursor: null });
+      return json({ items: items.map(withSummaryFlag), nextCursor: null });
     }
     if (method === 'GET' && path === '/api/v1/article-scores') {
       const requested = (url.searchParams.get('ids') ?? '').split(',');
@@ -135,7 +140,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       const [, id, rest = ''] = match;
       const item = find(id);
       if (!item) return json({ error: { code: 'NOT_FOUND', message: 'Not found', requestId: 'r' } }, 404);
-      if (method === 'GET' && rest === '') return json(item);
+      if (method === 'GET' && rest === '') return json(withSummaryFlag(item));
       if (method === 'PATCH' && rest === '') {
         if ('isRead' in body) item.isRead = Boolean(body.isRead);
         if ('isFavorite' in body) item.isFavorite = Boolean(body.isFavorite);

@@ -56,12 +56,19 @@ export function SummaryRequestButton({ state, online }: { state: SummaryState; o
 }
 
 export function Summary({ state, online }: { state: SummaryState; online: boolean }) {
+  const [open, setOpen] = useState(false);
   const { summary, failed, notice, needsConfirmation } = state;
+  const saved = summary && summary.status !== 'missing' ? summary : null;
   const request = summary?.request ?? null;
   const lastFailed = request && !pending.includes(request.state) && request.state !== 'succeeded' ? request : null;
   return <section aria-labelledby="summary-heading" className="space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 id="summary-heading" className="text-sm font-semibold text-slate-900">Zusammenfassung</h3>
+      <h3 id="summary-heading" className="text-sm font-semibold text-slate-900">{saved
+        ? <button type="button" aria-expanded={open} aria-controls="summary-body" onClick={() => setOpen(value => !value)}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg pr-3 text-brand-800 hover:bg-brand-50">
+            <span aria-hidden="true">{open ? '▾' : '▸'}</span>Zusammenfassung
+          </button>
+        : 'Zusammenfassung'}</h3>
       <SummaryRequestButton state={state} online={online} />
     </div>
     <div role="status" aria-live="polite" className="text-sm text-slate-700">
@@ -74,10 +81,10 @@ export function Summary({ state, online }: { state: SummaryState; online: boolea
       <p>Die letzte Anforderung kam eventuell schon beim Anbieter an. Eine Wiederholung sendet den Artikel erneut und kann zusätzliche Kosten verursachen.</p>
       <button type="button" className="mt-2 min-h-11 rounded-lg border border-amber-400 bg-white px-3 font-medium disabled:opacity-50" disabled={!online || state.busy} onClick={() => void state.requestSummary(true)}>Trotzdem erneut anfordern</button>
     </div>}
-    {summary && summary.status !== 'missing' ? <>
-      {summary.status === 'outdated' && <p className="text-xs text-slate-500">Veraltet: Der Artikeltext hat sich seit der Zusammenfassung geändert.</p>}
-      <div className="rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200"><Markdown text={summary.text} /></div>
-      <p className="text-xs text-slate-500">Erstellt <time dateTime={summary.completedAt}>{new Date(summary.completedAt).toLocaleString('de-DE')}</time>{summary.model && <> · {summary.model}</>}{summary.limitation && <> · Grundlage: {summary.limitation}</>}</p>
-    </> : summary && !state.running && !lastFailed && <p className="text-sm text-slate-600">Noch keine Zusammenfassung. Sie wird nur auf Anforderung erstellt.</p>}
+    {saved ? <div id="summary-body" hidden={!open} className="space-y-2">
+      {saved.status === 'outdated' && <p className="text-xs text-slate-500">Veraltet: Der Artikeltext hat sich seit der Zusammenfassung geändert.</p>}
+      {open && <div className="rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200"><Markdown text={saved.text} /></div>}
+      <p className="text-xs text-slate-500">Erstellt <time dateTime={saved.completedAt}>{new Date(saved.completedAt).toLocaleString('de-DE')}</time>{saved.model && <> · {saved.model}</>}{saved.limitation && <> · Grundlage: {saved.limitation}</>}</p>
+    </div> : summary && !state.running && !lastFailed && <p className="text-sm text-slate-600">Noch keine Zusammenfassung. Sie wird nur auf Anforderung erstellt.</p>}
   </section>;
 }

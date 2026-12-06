@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sql, type SQL } from 'drizzle-orm';
 import type { Database } from './client.js';
-import { articles, articleScores, categories, scoreDefinitions } from './schema/index.js';
+import { articles, articleScores, articleSummaries, categories, scoreDefinitions } from './schema/index.js';
 
 export interface ReaderQuery {
   read: 'unread' | 'read' | 'all'; sort: 'date' | 'title' | 'score'; direction: 'asc' | 'desc'; limit: number;
@@ -91,7 +91,7 @@ async function listReaderArticlesInTransaction(db: Pick<Database, 'execute'>, qu
   const where = predicates.length ? sql`where ${sql.join(predicates, sql` and `)}` : sql``;
   const scoreJoin = query.sort === 'score' ? sql`left join ${articleScores} on ${articleScores.articleId} = ${articles.id} and ${articleScores.scoreId} = ${query.scoreId}::uuid` : sql``;
   const scoreValue = query.sort === 'score' ? sql`${articleScores.value}` : sql`null::float8`;
-  const result = await db.execute(sql`select ${articles.id} as id, ${articles.contextId} as "contextId", ${articles.freshrssId} as "freshrssId", ${articles.sourceId} as "sourceId", ${articles.title} as title, ${articles.url} as url, ${articles.author} as author, ${articles.publishedAt} as "publishedAt", ${articles.importedAt} as "importedAt", ${articles.kind} as kind, ${articles.isRead} as "isRead", ${articles.isFavorite} as "isFavorite", ${articles.mailState} as "mailState", to_char(${dateKey} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "cursorDate", ${titleKey} as "cursorTitle", ${scoreValue} as "scoreValue", ${categories.id} as "categoryId", ${categories.label} as "categoryLabel" from ${articles} ${scoreJoin} left join ${categories} on ${categories.id} = ${articles.categoryId} ${where} order by ${order} limit ${query.limit + 1}`);
+  const result = await db.execute(sql`select ${articles.id} as id, ${articles.contextId} as "contextId", ${articles.freshrssId} as "freshrssId", ${articles.sourceId} as "sourceId", ${articles.title} as title, ${articles.url} as url, ${articles.author} as author, ${articles.publishedAt} as "publishedAt", ${articles.importedAt} as "importedAt", ${articles.kind} as kind, ${articles.isRead} as "isRead", ${articles.isFavorite} as "isFavorite", ${articles.mailState} as "mailState", exists(select 1 from ${articleSummaries} where ${articleSummaries.articleId} = ${articles.id}) as "hasSummary", to_char(${dateKey} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "cursorDate", ${titleKey} as "cursorTitle", ${scoreValue} as "scoreValue", ${categories.id} as "categoryId", ${categories.label} as "categoryLabel" from ${articles} ${scoreJoin} left join ${categories} on ${categories.id} = ${articles.categoryId} ${where} order by ${order} limit ${query.limit + 1}`);
   const rows = result.rows as Array<Record<string, unknown> & { id: string; cursorDate: string; cursorTitle: string | null; scoreValue: number | null; categoryId: string | null; categoryLabel: string | null }>;
   const more = rows.length > query.limit;
   const page = rows.slice(0, query.limit);
@@ -100,6 +100,6 @@ async function listReaderArticlesInTransaction(db: Pick<Database, 'execute'>, qu
     ? { v: 2, fingerprint: fingerprint(query), date: last.cursorDate, id: last.id, titleHash: titleHash(last.cursorTitle) }
     : query.sort === 'score' ? { v: 3, fingerprint: fingerprint(query), date: last.cursorDate, id: last.id, score: last.scoreValue }
     : { v: 1, fingerprint: fingerprint(query), date: last.cursorDate, id: last.id, title: null })).toString('base64url') : null;
-  const items = page.map(row => ({ id: row.id, contextId: row.contextId, freshrssId: row.freshrssId, sourceId: row.sourceId, title: row.title, url: row.url, author: row.author, publishedAt: row.publishedAt, importedAt: row.importedAt, kind: row.kind, isRead: row.isRead, isFavorite: row.isFavorite, mailState: row.mailState, scoreValue: row.scoreValue, category: row.categoryId === null ? null : { id: row.categoryId, label: row.categoryLabel }, preparation: 'unavailable' }));
+  const items = page.map(row => ({ id: row.id, contextId: row.contextId, freshrssId: row.freshrssId, sourceId: row.sourceId, title: row.title, url: row.url, author: row.author, publishedAt: row.publishedAt, importedAt: row.importedAt, kind: row.kind, isRead: row.isRead, isFavorite: row.isFavorite, mailState: row.mailState, hasSummary: row.hasSummary, scoreValue: row.scoreValue, category: row.categoryId === null ? null : { id: row.categoryId, label: row.categoryLabel }, preparation: 'unavailable' }));
   return { items, nextCursor };
 }

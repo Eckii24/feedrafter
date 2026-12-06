@@ -104,7 +104,7 @@ export default function App() {
     setCursors([]);
     setNotice('');
   }
-  /** Refreshes read, favorite and mail state and scores of these rows in place; the list is neither reloaded nor reordered. */
+  /** Refreshes row metadata and scores in place; the list is neither reloaded nor reordered. */
   async function refreshRows(rowIds: string[]) {
     listScores.refresh(rowIds);
     const fresh = await Promise.all(rowIds.map(id => request<Article>(`/api/v1/articles/${encodeURIComponent(id)}`).catch(() => null)));
@@ -112,7 +112,7 @@ export default function App() {
     if (byId.size === 0) return;
     list.setPage(current => current && { ...current, items: current.items.map(item => {
       const next = byId.get(item.id);
-      return next ? { ...item, isRead: next.isRead, isFavorite: next.isFavorite, mailState: next.mailState } : item;
+      return next ? { ...item, isRead: next.isRead, isFavorite: next.isFavorite, mailState: next.mailState, hasSummary: next.hasSummary } : item;
     }) });
   }
   function patchArticle(id: string, patch: Partial<Article>) {
@@ -134,8 +134,8 @@ export default function App() {
     if (!online || busy[article.id]) return;
     setBusyFor(article.id, true); setError('');
     try {
-      const updated = await request<Article>(`/api/v1/articles/${encodeURIComponent(article.id)}`, mutation('PATCH', { isRead: !article.isRead }));
-      patchArticle(article.id, updated);
+      const updated = await request<Pick<Article, 'isRead'>>(`/api/v1/articles/${encodeURIComponent(article.id)}`, mutation('PATCH', { isRead: !article.isRead }));
+      patchArticle(article.id, { isRead: updated.isRead });
     } catch (e) {
       setError(`Gelesen-Status nicht bestätigt; die Liste wird neu geladen: ${message(e)}`);
       setReload(n => n + 1);
@@ -145,8 +145,8 @@ export default function App() {
     if (!online || busy[article.id]) return;
     setBusyFor(article.id, true); setError('');
     try {
-      const updated = await request<Article>(`/api/v1/articles/${encodeURIComponent(article.id)}`, mutation('PATCH', { isFavorite: !article.isFavorite }));
-      patchArticle(article.id, updated);
+      const updated = await request<Pick<Article, 'isFavorite'>>(`/api/v1/articles/${encodeURIComponent(article.id)}`, mutation('PATCH', { isFavorite: !article.isFavorite }));
+      patchArticle(article.id, { isFavorite: updated.isFavorite });
     } catch (e) {
       setError(`Favorit nicht bestätigt; die Liste wird neu geladen: ${message(e)}`);
       setReload(n => n + 1);
@@ -156,8 +156,8 @@ export default function App() {
     if (!online || busy[article.id] || article.mailState === 'sent') return;
     setBusyFor(article.id, true); setError('');
     try {
-      const updated = await request<Article>(`/api/v1/articles/${encodeURIComponent(article.id)}/mail-selection`, mutation('PUT', { selected: article.mailState !== 'selected' }));
-      patchArticle(article.id, updated);
+      const updated = await request<Pick<Article, 'mailState'>>(`/api/v1/articles/${encodeURIComponent(article.id)}/mail-selection`, mutation('PUT', { selected: article.mailState !== 'selected' }));
+      patchArticle(article.id, { mailState: updated.mailState });
     } catch (e) {
       setError(`Mail-Auswahl nicht bestätigt; die Liste wird neu geladen: ${message(e)}`);
       setReload(n => n + 1);
