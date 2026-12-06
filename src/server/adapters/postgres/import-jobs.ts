@@ -256,6 +256,12 @@ export async function runImport(pool: pg.Pool, runId: string, freshSource: Fresh
         });
         fetched += items.length;
       }, signal);
+      // Feed icons and titles are cosmetic: a failing subscription call never fails the import.
+      try {
+        const subscriptions = await fresh.listSubscriptions?.(signal);
+        signal.throwIfAborted();
+        if (subscriptions) await store.applySubscriptions(run.contextId, subscriptions);
+      } catch { signal.throwIfAborted(); }
       await db.transaction(async (tx) => {
         await fence(tx, { phase: 'ack', fetchedCount: fetched });
         await tx.update(acknowledgements).set({ eligible: true }).where(and(

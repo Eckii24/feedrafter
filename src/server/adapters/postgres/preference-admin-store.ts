@@ -70,9 +70,9 @@ export class PreferenceAdminStore {
       const sortColumn = { name: 'label', weight: 'raw_weight', positive: 'positive', negative: 'negative' }[query.sort];
       const direction = query.direction === 'asc' ? 'asc' : 'desc';
       const comparison = query.direction === 'asc' ? '>' : '<';
-      const result = await client.query<{ id: string; label: string; manual_offset: number; positive: number; negative: number; raw_weight: number; votes: { value: VoteValue; votedAt: string }[] }>(`
+      const result = await client.query<{ id: string; label: string; archived_at: Date | null; manual_offset: number; positive: number; negative: number; raw_weight: number; votes: { value: VoteValue; votedAt: string }[] }>(`
         with calculated as (
-          select t.id, ${label} as label, t.manual_offset,
+          select t.id, ${label} as label, ${kind === 'tags' ? 't.archived_at' : 'null::timestamptz'} as archived_at, t.manual_offset,
             count(v.value) filter (where v.value = 1)::int as positive,
             count(v.value) filter (where v.value = -1)::int as negative,
             t.manual_offset + coalesce(sum(v.value * case
@@ -92,7 +92,7 @@ export class PreferenceAdminStore {
       const last = rows.at(-1);
       const nextCursor = result.rows.length > query.limit && last ? Buffer.from(JSON.stringify({ v: 1, kind, query: query.query ?? '', sort: query.sort, direction: query.direction, key: query.sort === 'name' ? null : last[sortColumn as keyof typeof last], id: last.id, asOf: asOf.toISOString(), halfLifeDays: halfLife })).toString('base64url') : null;
       if (cursor && rows.some(row => row.votes.some(v => new Date(v.votedAt).getTime() > asOf.getTime()))) throw new InvalidCursor('Stale cursor');
-      const items = rows.map(row => ({ id: row.id, label: row.label, manualOffset: row.manual_offset, positive: row.positive, negative: row.negative, weight: weight(row.manual_offset, row.votes.map(v => ({ value: v.value, votedAt: new Date(v.votedAt) })), asOf, halfLife) }));
+      const items = rows.map(row => ({ id: row.id, label: row.label, archivedAt: row.archived_at?.toISOString() ?? null, manualOffset: row.manual_offset, positive: row.positive, negative: row.negative, weight: weight(row.manual_offset, row.votes.map(v => ({ value: v.value, votedAt: new Date(v.votedAt) })), asOf, halfLife) }));
       await client.query('commit');
       return { asOf: asOf.toISOString(), halfLifeDays: halfLife, items, nextCursor };
     } catch (error) { await client.query('rollback'); throw error; } finally { client.release(); }

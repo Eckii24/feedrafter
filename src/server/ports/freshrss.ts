@@ -13,8 +13,18 @@ export interface FreshRssPage {
   continuation: string | null;
 }
 
+export interface FreshRssSubscription {
+  /** Stream ID as in `FreshRssEntry.feedId`, e.g. `feed/12`. */
+  feedId: string;
+  title: string | null;
+  /** Validated favicon hash; null when FreshRSS advertises no usable icon. The advertised URL is never kept. */
+  iconKey: string | null;
+}
+
 export interface FreshRssPort {
   listUnreadPage(continuation?: string, signal?: AbortSignal): Promise<FreshRssPage>;
+  /** Read-only feed metadata. Optional: callers treat it as best effort. */
+  listSubscriptions?(signal?: AbortSignal): Promise<FreshRssSubscription[]>;
   markRead(ids: readonly string[], signal: AbortSignal): Promise<void>;
   getReadState(ids: readonly string[], signal: AbortSignal): Promise<ReadonlyMap<string, boolean>>;
 }

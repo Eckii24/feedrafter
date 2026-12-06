@@ -90,6 +90,14 @@ Back up the database before applying them; they run only through `migrate`. Read
 - **0014 source defaults**: adds the nullable column `sources.default_category_id` and the table `source_default_tags` (cascades with its source). No backfill: existing articles keep their categories. Nothing existing is changed or deleted. Rollback, after stopping `app` and `worker`: `alter table sources drop column default_category_id; drop table source_default_tags;` (discards the defaults only).
 - **0015 activity indexes**: adds `tasks_active_idx` (partial index over active task states) and `tasks_updated_at_idx` on `processing_tasks`. Data is unchanged. The plain `CREATE INDEX` takes a SHARE lock on `processing_tasks` while it builds, so writes wait; run it in a quiet window. Rollback: `drop index tasks_active_idx, tasks_updated_at_idx;` (performance only).
 
+## Migration 0016 (reader UX)
+
+Back up the database before applying it; it runs only through `migrate`. Readiness reports 503 until 0016 is applied.
+
+- Adds `articles.is_favorite` (default false; local only, never sent to FreshRSS) with the partial index `articles_favorite_idx`, `sources.icon_key` (validated FreshRSS favicon hash, null until the next import refreshes it), the cache table `source_icons` (cascades with its source), and the reader defaults `app_settings.default_read_filter`, `default_sort`, `default_score_id`, `default_direction` with check constraints.
+- Changes the default summary prompt. `app_settings.summary_prompt` is updated only where it still equals the previous default; an edited prompt is kept. The column default becomes the new prompt.
+- Rollback, after stopping `app` and `worker`: `drop table source_icons; alter table sources drop column icon_key; alter table articles drop column is_favorite; alter table app_settings drop column default_read_filter, drop column default_sort, drop column default_score_id, drop column default_direction;` (discards favorites and reader defaults; restoring the old prompt needs the prior backup or a manual update).
+
 ## Recovery after a stop or crash
 
 Nothing queued is deleted. When a worker starts, before any claim loop, it recovers work that a stopped process left mid-flight:

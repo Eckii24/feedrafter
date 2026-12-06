@@ -1,3 +1,6 @@
+import type { FreshRssSubscription } from '../../ports/freshrss.js';
+import { iconKeyFromAdvertisedUrl } from './icons.js';
+
 const READ_CATEGORY = 'user/-/state/com.google/read';
 const MAX_IDS = 100;
 
@@ -40,6 +43,24 @@ export function parseReadStates(text: string, ids: readonly string[]): ReadonlyM
   }
   if (result.size !== expected.size) throw new Error('Invalid FreshRSS response');
   return result;
+}
+
+/** Duplicate or malformed feeds are ambiguous: reject the whole response. */
+export function parseSubscriptions(text: string): FreshRssSubscription[] {
+  let data: unknown;
+  try { data = JSON.parse(text) as unknown; } catch { throw new Error('Invalid FreshRSS response'); }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) throw new Error('Invalid FreshRSS response');
+  const items: unknown = (data as Record<string, unknown>).subscriptions;
+  if (!Array.isArray(items)) throw new Error('Invalid FreshRSS response');
+  const seen = new Set<string>();
+  return items.map((value: unknown) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('Invalid FreshRSS response');
+    const item = value as Record<string, unknown>;
+    if (typeof item.id !== 'string' || item.id.length === 0 || item.id.length > 4096 || seen.has(item.id) ||
+        (item.title !== undefined && item.title !== null && typeof item.title !== 'string')) throw new Error('Invalid FreshRSS response');
+    seen.add(item.id);
+    return { feedId: item.id, title: typeof item.title === 'string' && item.title.trim() ? item.title : null, iconKey: iconKeyFromAdvertisedUrl(item.iconUrl) };
+  });
 }
 
 export const readCategory = READ_CATEGORY;

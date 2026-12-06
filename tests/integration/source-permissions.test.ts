@@ -42,7 +42,7 @@ afterAll(async () => { if (db) await db.dispose(); });
 describe('source permissions PostgreSQL store', () => {
   it('upgrades 0008 without altering sources, seeds exactly four hosts and reruns safely', async () => {
     const rows = (await db.pool.query('select * from sources order by id')).rows;
-    expect(rows).toEqual(legacy.map(row => ({ ...row, permission_override: null, default_category_id: null })));
+    expect(rows).toEqual(legacy.map(row => ({ ...row, permission_override: null, default_category_id: null, icon_key: null })));
     const seeds = [
       { host: 'm.youtube.com', allowed: true }, { host: 'www.youtube.com', allowed: true },
       { host: 'youtu.be', allowed: true }, { host: 'youtube.com', allowed: true },

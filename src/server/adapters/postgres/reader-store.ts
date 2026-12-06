@@ -9,7 +9,11 @@ export class ReaderStore {
     return row ?? null;
   }
   async setRead(id: string, isRead: boolean) {
-    const [row] = await this.db.update(articles).set({ isRead }).where(eq(articles.id, id)).returning();
+    return this.patch(id, { isRead });
+  }
+  /** Local state only: neither flag is acknowledged to FreshRSS. */
+  async patch(id: string, values: { isRead?: boolean; isFavorite?: boolean }) {
+    const [row] = await this.db.update(articles).set(values).where(eq(articles.id, id)).returning();
     return row ?? null;
   }
   /** Local read state only; returns how many articles changed (FreshRSS is not acknowledged). */

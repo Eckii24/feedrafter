@@ -36,7 +36,7 @@ it('lists sources with counts and defaults, then validates and saves defaults', 
 
   const initial = await inject('GET', '/api/v1/settings/sources');
   expect(initial.statusCode).toBe(200);
-  expect(initial.json().items.find((item: { id: string }) => item.id === feed)).toEqual({ id: feed, title: 'Reader feed', articleCount: 2, unreadCount: 1, defaultCategory: null, defaultTags: [], manualOffset: 0 });
+  expect(initial.json().items.find((item: { id: string }) => item.id === feed)).toEqual({ id: feed, title: 'Reader feed', iconUrl: null, articleCount: 2, unreadCount: 1, defaultCategory: null, defaultTags: [], manualOffset: 0 });
 
   const url = `/api/v1/sources/${feed}/defaults`;
   expect((await inject('PUT', `/api/v1/sources/${randomUUID()}/defaults`, { categoryId: null, tagIds: [] })).statusCode).toBe(404);
