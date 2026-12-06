@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PgBoss } from 'pg-boss';
 import { expect, it } from 'vitest';
 import { enqueueExplicitArticles, runNextExplicitPreparation } from '../../src/server/adapters/postgres/explicit-article-processing.js';
+import { startAutomaticImportProcessing } from '../../src/server/adapters/postgres/import-jobs.js';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
 import { ScoreAdmission } from '../../src/server/adapters/postgres/score-admission.js';
 import { TaskStore } from '../../src/server/adapters/postgres/task-store.js';
@@ -32,8 +33,8 @@ it('enqueues explicit processing without fetching, lets the worker run it once, 
     expect(fetches).toBe(0);
     await drain();
     expect(fetches).toBe(1);
-    const rows = await f.database.pool.query('select action, state from processing_tasks where article_id=$1', [article]);
-    expect(rows.rows.filter(row => row.action === 'prepare')).toEqual([{ action: 'prepare', state: 'succeeded' }]);
+    const rows = await f.database.pool.query('select action, state, error_code from processing_tasks where article_id=$1', [article]);
+    expect(rows.rows.filter(row => row.action === 'prepare')).toEqual([{ action: 'prepare', state: 'succeeded', error_code: null }]);
     expect(rows.rows.filter(row => row.action === 'category')).toHaveLength(1);
 
     const failed = await create();
@@ -41,6 +42,12 @@ it('enqueues explicit processing without fetching, lets the worker run it once, 
     await drain({ ...deps, classifier: { async classify() { return { usable: false, probability: 0 }; } } });
     expect((await enqueue([failed]))[0]?.kind).toBe('already_started');
     expect((await f.database.pool.query('select action,state from processing_tasks where article_id=$1', [failed])).rows).toEqual([{ action: 'prepare', state: 'failed' }]);
+
+    // Same outcome mapping as the automatic path: a text saved after a failed quality check is labelled, not silent.
+    const providerDown = await create();
+    await enqueue([providerDown]);
+    await drain({ ...deps, classifier: { async classify() { throw new Error('provider unavailable'); } } });
+    expect((await f.database.pool.query('select state, error_code from processing_tasks where article_id=$1 and action=\'prepare\'', [providerDown])).rows).toEqual([{ state: 'succeeded', error_code: 'quality_provider_failed' }]);
 
     // Admission that cannot enqueue its handoff settles the preparation with an explicit error code; it is not retried.
     const ambiguous = await create();
@@ -96,12 +103,32 @@ it('enqueues explicit processing without fetching, lets the worker run it once, 
     expect(reevaluation.tasks).toHaveLength(1);
     releaseRace();
     await processing;
-    const raceTasks = await f.database.pool.query('select id, action, state from processing_tasks where article_id=$1 order by action', [raced]);
+    const raceTasks = await f.database.pool.query('select id, action, state, error_code from processing_tasks where article_id=$1 order by action', [raced]);
     expect(raceTasks.rows.map(row => [row.action, row.state])).toEqual([['prepare', 'succeeded'], ['scores', 'queued']]);
+    // First-time admission yields to the reevaluation: the outcome is recorded, as on the automatic path.
+    expect(raceTasks.rows[0]?.error_code).toBe('admission_already_started');
     expect(raceTasks.rows[1]?.id).toBe(reevaluation.tasks[0]!.id);
 
     expect((await enqueue([randomUUID()]))[0]?.kind).toBe('not_found');
     const controller = new AbortController(); controller.abort();
     await expect(runNextExplicitPreparation(deps, controller.signal)).rejects.toThrow();
+  } finally { await f.close(); }
+}, 60000);
+
+it('fails an explicit preparation left running by a stopped worker as interrupted when the next worker starts', async () => {
+  const f = await articleProcessingFixture();
+  try {
+    const context = await new ImportStore(f.database.db).ensureContext('explicit-recovery', 'synthetic');
+    const [row] = await new ImportStore(f.database.db).importPageWithIdentities(context.id, [{ id: randomUUID(), title: 'Interrupted', url: 'https://example.com/interrupted', author: null, publishedAt: null, feedId: null, feedTitle: null }], new Date());
+    const articleId = row!.id;
+    // What a crashed worker leaves behind: claimed, with an execution token, no outcome.
+    await f.database.pool.query(`insert into processing_tasks(article_id, action, generation, state, execution_token, attempt_count, result, created_at, updated_at, started_at)
+      values ($1, 'prepare', 1, 'running', gen_random_uuid(), 1, '{"explicitPreparation":{"version":1}}', now(), now(), now())`, [articleId]);
+    const noProvider = { async get() { throw new Error('recovery must not fetch'); }, };
+    // Worker start runs recovery before any claim loop; with nothing else queued, no provider call happens.
+    const worker = await startAutomaticImportProcessing({ db: f.database.db, pool: f.database.pool, boss: f.boss, web: noProvider as never, classifier: { async classify() { throw new Error('recovery must not classify'); } } });
+    await worker.close();
+    expect((await f.database.pool.query('select state, error_code, ended_at is not null as ended from processing_tasks where article_id=$1', [articleId])).rows)
+      .toEqual([{ state: 'failed', error_code: 'interrupted', ended: true }]);
   } finally { await f.close(); }
 }, 60000);

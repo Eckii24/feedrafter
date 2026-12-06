@@ -39,6 +39,8 @@ const errors: Record<string, string> = {
 /** `compact` hides raw codes of unknown errors (they stay visible in the history disclosure). */
 export function errorText(code: string | null | undefined, compact = false): string {
   if (!code) return '';
+  // Admission outcomes (admission_<kind>) share one message: the follow-up steps were not queued.
+  if (code.startsWith('admission_')) return 'Die Folgeschritte (Kategorie, Tags, Bewertung) wurden nicht eingeplant.';
   return errors[code] ?? (compact ? 'Fehlgeschlagen; Details im Verlauf.' : `Fehlercode: ${code}`);
 }
 const states: Record<string, string> = {

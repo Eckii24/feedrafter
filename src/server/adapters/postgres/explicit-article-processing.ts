@@ -133,7 +133,13 @@ export async function runNextExplicitPreparation(deps: Worker, signal?: AbortSig
       .where(sql`${processingTasks.id} = ${taskId} and ${processingTasks.state} = 'running' and ${processingTasks.executionToken} = ${token}`);
   }
   if (prepared.status === 'succeeded') {
-    try { await new ArticleJobs(deps.db, deps.boss).admitFirstPreparedArticle(articleId, taskId, new Date()); }
+    try {
+      // Same outcome mapping as the automatic path: a non-admitted outcome is visible on the task.
+      const admission = await new ArticleJobs(deps.db, deps.boss).admitFirstPreparedArticle(articleId, taskId, new Date());
+      const errorCode = admission.kind !== 'admitted' ? 'admission_' + admission.kind : prepared.qualityProviderFailed ? 'quality_provider_failed' : null;
+      if (errorCode) await deps.db.update(processingTasks).set({ errorCode, updatedAt: new Date() })
+        .where(sql`${processingTasks.id} = ${taskId} and ${processingTasks.state} = 'succeeded' and ${processingTasks.executionToken} = ${token}`);
+    }
     catch (error) {
       // The admission transaction may have committed despite an ambiguous error; do not retry it.
       await deps.db.update(processingTasks).set({ errorCode: 'admission_unknown', updatedAt: new Date() })
