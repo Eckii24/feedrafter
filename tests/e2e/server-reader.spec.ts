@@ -215,7 +215,7 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     const feedback = page.getByRole('region', { name: 'Feedback' });
     const positive = feedback.getByRole('button', { name: '👍 Mehr davon' });
     const negative = feedback.getByRole('button', { name: '👎 Weniger davon' });
-    const neutral = feedback.getByRole('button', { name: 'Neutral', exact: true });
+    await expect(feedback.getByRole('button', { name: 'Neutral', exact: true })).toHaveCount(0);
     const sourceChip = feedback.getByRole('button', { name: 'Quelle Real feed' });
     const tagChip = feedback.getByRole('button', { name: 'Tag Local topic' });
     const save = feedback.getByRole('button', { name: 'Speichern' });
@@ -239,16 +239,17 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await expect(editor.getByRole('button', { name: 'Schlagwort Local topic entfernen' })).toHaveCount(0);
     expect((await database.pool.query('select value from tag_votes where article_id = $1 and tag_id = $2', [articleId, tag])).rows).toEqual([{ value: -1 }]);
     // A detached tag with an earlier vote can be voted again.
-    await neutral.click();
+    await positive.click();
+    await sourceChip.click();
     const detachedChip = feedback.getByRole('button', { name: 'Tag Local topic (entfernt)' });
     await expect(detachedChip).toHaveAttribute('aria-pressed', 'false');
     await detachedChip.click();
     await save.click();
-    await expect(feedback.getByRole('status')).toContainText('Gespeichert: Neutral.');
+    await expect(feedback.getByRole('status')).toContainText('Gespeichert: Mehr davon.');
     await feedback.getByRole('listitem').filter({ hasText: 'Local topic' }).getByRole('button', { name: 'Stimme entfernen' }).click();
     await expect(feedback.getByRole('status')).toContainText('Stimme für „Local topic“ entfernt.');
     await expect(feedback.getByRole('listitem').filter({ hasText: 'Local topic' })).toHaveCount(0);
-    await expect(neutral).toBeVisible();
+    await expect(positive).toBeVisible();
     const realRow = page.locator('li[data-article-id]').filter({ hasText: 'Real server article' });
     const mail = realRow.getByRole('button', { name: 'Für Mail', exact: true });
     await mail.click();

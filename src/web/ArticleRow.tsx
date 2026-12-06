@@ -69,6 +69,6 @@ export function ArticleRow({ article, expanded, online, busy, sourceName, source
           : <span aria-hidden="true" className="size-11 shrink-0 sm:size-9" />}
       </div>
     </div>
-    {expanded && <section id={panelId} aria-labelledby={titleId} className="border-t border-slate-200 bg-white px-4 py-4 sm:px-6">{children}</section>}
+    {expanded && <section id={panelId} aria-labelledby={titleId} className="mx-3 mb-3 rounded-lg border border-slate-200 border-l-4 border-l-brand-200 bg-slate-50 px-3 py-4 sm:mx-4 sm:px-5">{children}</section>}
   </li>;
 }

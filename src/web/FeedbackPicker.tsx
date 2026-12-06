@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { HttpError, isAbort, mutation, request } from './api';
 
 type Target = { type: 'tag' | 'source'; id: string; label: string; detached: boolean; value: -1 | 0 | 1 | null; votedAt: string | null };
-type Direction = -1 | 0 | 1;
+type Direction = -1 | 1;
 const key = (target: Target) => `${target.type}:${target.id}`;
-const directionText: Record<Direction, string> = { 1: 'Mehr davon', [-1]: 'Weniger davon', 0: 'Neutral' };
+const directionText: Record<Exclude<Target['value'], null>, string> = { 1: 'Mehr davon', [-1]: 'Weniger davon', 0: 'Neutral' };
 const voteText = (value: Target['value']) => value === null ? 'nicht bewertet' : directionText[value];
 const choice = 'inline-flex min-h-11 items-center justify-center rounded-lg border px-3 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50';
 
@@ -64,7 +64,7 @@ export function FeedbackPicker({ articleId, online }: { articleId: string; onlin
     finally { setBusy(false); }
   }
   const voted = targets.filter(target => target.value !== null);
-  const options: [Direction, string][] = [[1, '👍 Mehr davon'], [-1, '👎 Weniger davon'], [0, 'Neutral']];
+  const options: [Direction, string][] = [[1, '👍 Mehr davon'], [-1, '👎 Weniger davon']];
   return <section aria-labelledby="feedback-heading" className="space-y-3">
     <h3 id="feedback-heading" className="text-sm font-semibold text-slate-900">Feedback</h3>
     <div className="flex flex-wrap gap-2">

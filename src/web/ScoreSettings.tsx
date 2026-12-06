@@ -55,18 +55,18 @@ export function ScoreSettings({ online }: { online: boolean }) {
   return <section aria-labelledby="scores-heading" className="space-y-6">
     <div>
       <h3 id="scores-heading" className="text-base font-semibold text-slate-900">Bewertungsdefinitionen</h3>
-      <p className="mt-1 text-sm text-slate-600">Neubewertung ist im Artikel verfügbar. Ohne Kategorie-Prompt gilt der globale Prompt.</p>
+      <p className="mt-1 text-sm text-slate-600">Neubewertung ist im Artikel verfügbar.</p>
     </div>
     {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Bewertungen sind nicht änderbar.</p>}
     {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}
     {status && <p role="status" className="text-sm text-emerald-800">{status}</p>}
     <ScoreForm key="new" initial={empty} title="Neue Bewertung" submitLabel="Bewertung anlegen" disabled={!online || busy} save={body => save(null, body)}
       register={(action, node) => { if (node) controls.current.set(action, node); else controls.current.delete(action); }} />
-    {items.map(item => item.deletedAt ? <p key={item.id} className="text-sm text-slate-500">{item.name} (gelöscht)</p> : <div key={item.id} className="space-y-3">
+    {items.map(item => item.deletedAt ? <p key={item.id} className="text-sm text-slate-500">{item.name} (gelöscht)</p> : <section key={item.id} aria-label={`Bewertung: ${item.name}`} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
       <ScoreForm key={JSON.stringify(item)} initial={item} title={item.name} submitLabel="Bewertung speichern" disabled={!online || busy} save={body => save(item.id, body)} remove={() => save(item.id)}
         register={(action, node) => { const key = `${action}:${item.id}`; if (node) controls.current.set(key, node); else controls.current.delete(key); }} />
       <CategoryPrompts score={item} categories={categories.filter(category => !category.archivedAt && category.id !== fallbackCategoryId)} online={online} disabled={busy} />
-    </div>)}
+    </section>)}
   </section>;
 }
 
@@ -87,27 +87,28 @@ function CategoryPrompts({ score, categories, online, disabled }: { score: Score
     const result = await request<{ items: { categoryId: string; prompt: string }[] }>(`/api/v1/scores/${encodeURIComponent(score.id)}/category-prompts`);
     if (current === sequence.current) { setItems(result.items); setLoaded(true); }
   }, [score.id]);
-  useEffect(() => { setLoaded(false); if (online) void load().catch(e => setError(e instanceof Error ? e.message : 'Overrides konnten nicht geladen werden.')); return () => { sequence.current++; }; }, [online, load]);
+  useEffect(() => { setLoaded(false); if (online) void load().catch(e => setError(e instanceof Error ? e.message : 'Kategorie-Prompts konnten nicht geladen werden.')); return () => { sequence.current++; }; }, [online, load]);
   async function change(remove: boolean) {
     if (!online || !navigator.onLine || busy || disabled || !categoryId) return;
     setBusy(true); setError(''); setStatus('');
     try {
       await request(`/api/v1/scores/${encodeURIComponent(score.id)}/category-prompts/${encodeURIComponent(categoryId)}`, { method: remove ? 'DELETE' : 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(remove ? {} : { prompt: draft }) });
-      await load(); if (remove) setDraft(''); setStatus(remove ? 'Override entfernt.' : 'Override gespeichert.');
-    } catch (e) { setError(e instanceof Error ? e.message : 'Override konnte nicht gespeichert werden.'); }
+      await load(); if (remove) setDraft(''); setStatus(remove ? 'Kategorie-Prompt entfernt.' : 'Kategorie-Prompt gespeichert.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Kategorie-Prompt konnte nicht geändert werden.'); }
     finally { setRestoreFocus(true); setBusy(false); }
   }
   const selected = items.find(item => item.categoryId === categoryId);
-  return <form onSubmit={e => { e.preventDefault(); void change(false); }} className="rounded-xl border border-slate-200 bg-white p-4">
+  return <form onSubmit={e => { e.preventDefault(); void change(false); }} className="rounded-lg border-l-4 border-brand-200 bg-slate-50 p-3 sm:ml-4 sm:p-4">
     <fieldset disabled={!online || disabled || busy || !loaded} className="min-w-0 space-y-3">
-      <legend className="text-sm font-semibold text-slate-900">Kategorie-Prompts für {score.name}</legend>
+      <legend className="text-sm font-semibold text-brand-900">Kategorie-Prompts für {score.name}</legend>
+      <p className="text-sm text-slate-600">Ein eigener Prompt ersetzt den Standard-Prompt dieser Bewertung nur für Artikel in der gewählten Kategorie.</p>
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}{status && <p role="status" className="text-sm text-emerald-800">{status}</p>}
       <div className={field}><label htmlFor={`${score.id}-category`}>Kategorie</label><select id={`${score.id}-category`} value={categoryId} onChange={e => { const id = e.target.value; setCategoryId(id); setDraft(items.find(item => item.categoryId === id)?.prompt ?? ''); }} className={input}>
-        <option value="">Kategorie wählen</option>{categories.map(category => <option key={category.id} value={category.id}>{category.label}{items.some(item => item.categoryId === category.id) ? ' (Override)' : ''}</option>)}</select></div>
+        <option value="">Kategorie wählen</option>{categories.map(category => <option key={category.id} value={category.id}>{category.label}{items.some(item => item.categoryId === category.id) ? ' (eigener Prompt)' : ''}</option>)}</select></div>
       <label className={field}>Kategorie-Prompt<textarea required maxLength={10000} value={draft} onChange={e => setDraft(e.target.value)} className={area} /></label>
       <div className="flex flex-wrap gap-2">
-        <button ref={action} type="submit" disabled={!categoryId} className={primary}>Override speichern</button>
-        <button type="button" disabled={!categoryId || !selected} onClick={() => void change(true)} className={secondary}>Override entfernen</button>
+        <button ref={action} type="submit" disabled={!categoryId} className={primary}>Kategorie-Prompt speichern</button>
+        <button type="button" disabled={!categoryId || !selected} onClick={() => void change(true)} className={secondary}>Kategorie-Prompt entfernen</button>
       </div>
     </fieldset>
   </form>;
@@ -115,11 +116,11 @@ function CategoryPrompts({ score, categories, online, disabled }: { score: Score
 
 function ScoreForm({ initial, title, submitLabel, disabled, save, remove, register }: { initial: ScoreDefinitionInput; title: string; submitLabel: string; disabled: boolean; save: (value: ScoreDefinitionInput) => Promise<boolean>; remove?: () => Promise<boolean>; register: (action: string, node: HTMLButtonElement | null) => void }) {
   const [draft, setDraft] = useState<ScoreDefinitionInput>(() => ({ name: initial.name, description: initial.description, prompt: initial.prompt, active: initial.active, includeTitle: initial.includeTitle, includeContent: initial.includeContent, includeCategory: initial.includeCategory, includeTagWeights: initial.includeTagWeights, includeSourceWeight: initial.includeSourceWeight }));
-  return <form onSubmit={e => { e.preventDefault(); void save(draft).then(ok => { if (ok && !remove) setDraft(empty); }); }} className="rounded-xl border border-slate-200 bg-white p-4">
+  return <form onSubmit={e => { e.preventDefault(); void save(draft).then(ok => { if (ok && !remove) setDraft(empty); }); }} className={remove ? undefined : 'rounded-xl border border-slate-200 bg-white p-4'}>
     <fieldset disabled={disabled} className="min-w-0 space-y-3"><legend className="text-sm font-semibold text-slate-900">{title}</legend>
       <label className={field}>Name<input required maxLength={200} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} className={input} /></label>
       <label className={field}>Beschreibung<textarea required maxLength={2000} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} className={area} /></label>
-      <label className={field}>Prompt<textarea required maxLength={10000} value={draft.prompt} onChange={e => setDraft({ ...draft, prompt: e.target.value })} className={area} /></label>
+      <label className={field}>Standard-Prompt<textarea required maxLength={10000} value={draft.prompt} onChange={e => setDraft({ ...draft, prompt: e.target.value })} className={area} /></label>
       <div className="grid gap-2 sm:grid-cols-2">{flags.map(([key, label]) => <label key={key} className="flex min-h-11 items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-5" checked={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.checked })} />{label}</label>)}</div>
       <div className="flex flex-wrap gap-2">
         <button ref={node => register(remove ? 'save' : 'create', node)} type="submit" className={primary}>{submitLabel}</button>
