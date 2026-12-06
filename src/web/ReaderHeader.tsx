@@ -1,0 +1,64 @@
+import { useEffect, useRef, useState } from 'react';
+import { ActivityButton, ActivityPanel } from './ActivityControl';
+import type { Tone } from './activity';
+import type { Activity } from './api';
+import { MenuIcon, RefreshIcon } from './icons';
+
+type Props = {
+  summary: { tone: Tone; label: string }; activity: Activity | null; activityFailed: boolean;
+  online: boolean; importing: boolean; listStale: boolean; refreshing: boolean;
+  onImport(): void; onSettings(): void; onRefresh(): void;
+};
+
+const iconButton = 'relative grid size-11 shrink-0 place-items-center rounded-lg text-white hover:bg-white/10 focus-visible:outline-2 disabled:opacity-50';
+const headerButton = 'inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium hover:bg-white/10';
+
+export function ReaderHeader({ summary, activity, activityFailed, online, importing, listStale, refreshing, onImport, onSettings, onRefresh }: Props) {
+  const [panel, setPanel] = useState<'menu' | 'activity' | null>(null);
+  const header = useRef<HTMLElement>(null);
+  const menu = useRef<HTMLButtonElement>(null);
+  const menuOpen = panel === 'menu';
+  useEffect(() => {
+    if (!menuOpen) return;
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape') { setPanel(null); menu.current?.focus(); }
+    }
+    function outside(event: PointerEvent) {
+      if (event.target instanceof Node && !header.current?.contains(event.target)) setPanel(null);
+    }
+    window.addEventListener('keydown', escape);
+    window.addEventListener('pointerdown', outside);
+    return () => { window.removeEventListener('keydown', escape); window.removeEventListener('pointerdown', outside); };
+  }, [menuOpen]);
+
+  function closeActivity() {
+    setPanel(null);
+    const activityButton = document.getElementById('nav-activity');
+    (activityButton?.getClientRects().length ? activityButton : menu.current)?.focus({ preventScroll: true });
+  }
+  const refreshLabel = listStale ? 'Liste aktualisieren – Änderungen verfügbar' : 'Liste aktualisieren';
+
+  return <header ref={header} className="sticky top-0 z-30 bg-brand-800 text-white shadow-md">
+    <div className="relative mx-auto flex max-w-5xl items-center gap-1 px-3 py-2 sm:gap-2 sm:px-6">
+      <div className="mr-auto flex min-w-0 items-center gap-2.5">
+        <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-200 font-serif text-lg font-bold text-brand-800">F</span>
+        <h1 className="truncate text-base font-semibold leading-tight">Feedrafter</h1>
+      </div>
+      <button type="button" className={iconButton} aria-label={refreshLabel} title={`${refreshLabel} (ab Seite 1)`} disabled={!online || refreshing} onClick={onRefresh}>
+        <RefreshIcon />
+        {listStale && <span aria-hidden="true" className="absolute top-2 right-2 size-2.5 rounded-full bg-amber-300 ring-2 ring-brand-800" />}
+      </button>
+      <span className="sr-only" role="status">{listStale ? 'Änderungen an der Artikelliste verfügbar.' : ''}</span>
+      <button ref={menu} id="nav-menu" type="button" aria-label="Menü" aria-expanded={menuOpen} aria-controls="reader-navigation"
+        className={`${iconButton} sm:hidden`} onClick={() => setPanel(menuOpen ? null : 'menu')}><MenuIcon /></button>
+      <nav id="reader-navigation" aria-label="Hauptnavigation"
+        className={`${menuOpen ? 'flex' : 'hidden'} absolute inset-x-2 top-full z-40 mt-2 min-w-0 flex-col gap-1 rounded-xl bg-brand-800 p-2 shadow-xl sm:static sm:mt-0 sm:flex sm:flex-row sm:items-center sm:gap-2 sm:p-0 sm:shadow-none`}>
+        <ActivityButton summary={summary} open={panel === 'activity'} onToggle={() => panel === 'activity' ? closeActivity() : setPanel('activity')} />
+        <button type="button" className="inline-flex min-h-11 shrink-0 items-center rounded-lg bg-brand-200 px-3 text-sm font-semibold text-brand-900 hover:bg-brand-100 disabled:opacity-50"
+          disabled={!online || importing} onClick={() => { if (menuOpen) { setPanel(null); menu.current?.focus(); } onImport(); }}>Importieren</button>
+        <button id="nav-settings" type="button" className={`${headerButton} shrink-0`} onClick={onSettings}>Einstellungen</button>
+      </nav>
+      {panel === 'activity' && <ActivityPanel activity={activity} failed={activityFailed} onClose={closeActivity} />}
+    </div>
+  </header>;
+}

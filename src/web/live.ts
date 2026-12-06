@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 
 /**
- * `all`: reload the list (unscoped or unknown change). `visible`: refresh every row on screen (a truncated batch).
- * `ids`: refresh these articles' rows, scores and open detail. Row refreshes never reload the list, so a row
+ * `all`: the list may be stale (unscoped or unknown change). `visible`: a truncated batch may affect additional rows.
+ * `ids`: refresh these articles' row metadata and open detail. Row refreshes never reload the list, so a row
  * marked as read keeps its place until the user navigates or reloads.
  */
 export type Changes = { all: boolean; visible: boolean; ids: Set<string>; activity: boolean };
@@ -38,7 +38,7 @@ export function useLiveUpdates(onChanges: (changes: Changes) => void): LiveState
     events.onopen = () => {
       setState('open');
       if (!opened) { opened = true; return; }
-      // Reconnect: messages may have been missed, so reload everything once (in place).
+      // Reconnect: report possible missed changes without replacing the reader's page.
       pending = { all: true, visible: true, ids: new Set(), activity: true };
       if (timer !== undefined) window.clearTimeout(timer);
       flush();

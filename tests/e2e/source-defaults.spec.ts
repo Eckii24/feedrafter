@@ -66,6 +66,8 @@ async function mockDefaults(page: Page, initial: { category?: Ref | null; tags?:
 
 const openSources = async (page: Page) => {
   await page.goto('/');
+  const menu = page.getByRole('button', { name: 'Menü', exact: true });
+  if (await menu.isVisible()) await menu.click();
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
   await page.getByRole('tab', { name: 'Quellen', exact: true }).click();
   return page.getByRole('region', { name: 'Quellen' });

@@ -163,6 +163,7 @@ test.describe('reader screening core paths', () => {
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
     await expect(page.getByRole('region', { name: 'Bewertungen' })).toBeVisible();
+    await expect.poll(() => count(state, 'GET /api/v1/article-scores')).toBeGreaterThan(0);
     state.calls.length = 0;
     // 300 task changes in one tick, spread over all visible articles and the open one.
     await page.evaluate((ids) => {
@@ -170,25 +171,87 @@ test.describe('reader screening core paths', () => {
       window.__feed.emit({ type: 'activity.changed', articleIds: [] });
     }, [uuid(1), uuid(2), uuid(3)]);
     await page.waitForTimeout(2500);
-    // Throttled to about one flush per second: list, scores, activity and the open article once each.
+    // Coalesced detail and activity refreshes must not disturb the list snapshot.
     expect(state.calls.length).toBeGreaterThan(0);
     expect(state.calls.length).toBeLessThanOrEqual(12);
-    expect(count(state, 'GET /api/v1/articles')).toBeLessThanOrEqual(3);
-    expect(count(state, 'GET /api/v1/article-scores')).toBeLessThanOrEqual(3);
+    expect(count(state, 'GET /api/v1/articles')).toBe(0);
+    expect(count(state, 'GET /api/v1/article-scores')).toBe(0);
     expect(count(state, `GET /api/v1/articles/${uuid(1)}/scores`)).toBeLessThanOrEqual(3);
   });
 
-  test('reconnect reloads once in place and keeps the open article', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 900 });
-    const state = await mockReader(page, articles());
+  test('reconnect leaves the open article and scroll in place until the reader refreshes', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const state = await mockReader(page, [...articles(), ...Array.from({ length: 20 }, (_, i) => article(i + 10, { title: `Langer Feed ${i + 1}` }))]);
     await page.goto('/');
-    await rowButton(page, /Zweiter Artikel/).click();
+    const open = rowButton(page, /Langer Feed 16/);
+    await open.click();
     await expect(page.getByRole('region', { name: 'Bewertungen' })).toBeVisible();
+    await open.evaluate(element => element.scrollIntoView({ block: 'center' }));
+    const scrollBefore = await page.evaluate(() => scrollY);
+    expect(scrollBefore).toBeGreaterThan(300);
+    // The article stopped matching the unread filter while the connection was down.
+    state.articles.find(item => item.id === uuid(25))!.isRead = true;
     state.calls.length = 0;
     await page.evaluate(() => window.__feed.reopen());
-    await expect(rowButton(page, /Zweiter Artikel/)).toHaveAttribute('aria-expanded', 'true');
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(1100);
+    expect(count(state, 'GET /api/v1/articles')).toBe(0);
+    await expect(open).toHaveAttribute('aria-expanded', 'true');
+    expect(await page.evaluate(() => scrollY)).toBeCloseTo(scrollBefore, 0);
+    await page.getByRole('button', { name: 'Liste aktualisieren – Änderungen verfügbar', exact: true }).click();
+    await expect(open).toHaveCount(0);
     expect(count(state, 'GET /api/v1/articles')).toBe(1);
+  });
+
+  test('mobile menu overlays the reader and activity changes do not resize the header', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    const state = await mockReader(page, articles());
+    state.activity.counts = { running: 0, queued: 0, waiting: 0, paused: 0, failedRecent: 0 };
+    await page.goto('/');
+    const heading = page.getByRole('heading', { name: 'Artikel', exact: true });
+    await expect(heading).toBeVisible();
+    const header = page.getByRole('banner');
+    const before = (await header.boundingBox())!.height;
+    const menu = header.getByRole('button', { name: 'Menü', exact: true });
+    const nav = header.getByRole('navigation', { name: 'Hauptnavigation', exact: true });
+    await expect(nav).toBeHidden();
+    expect((await menu.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    await menu.press('Enter');
+    await expect(menu).toHaveAttribute('aria-expanded', 'true');
+    await expect(nav.getByRole('button', { name: /Aktivität: Leerlauf/ })).toBeVisible();
+    await expect(nav.getByRole('button', { name: 'Importieren', exact: true })).toBeVisible();
+    state.activity.counts = { running: 10, queued: 120, waiting: 880, paused: 20, failedRecent: 0 };
+    await page.evaluate(() => window.__feed.emit({ type: 'activity.changed', articleIds: [] }));
+    await expect(nav.getByRole('button', { name: /1000 wartend/ })).toBeVisible();
+    expect((await header.boundingBox())!.height).toBe(before);
+    await page.keyboard.press('Escape');
+    await expect(nav).toBeHidden();
+    await expect(menu).toBeFocused();
+    await menu.click();
+    await nav.getByRole('button', { name: /Aktivität:/ }).click();
+    await expect(page.getByRole('dialog', { name: 'Aktivität', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeFocused();
+    await menu.click();
+    await nav.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+    await page.getByRole('button', { name: /Zurück zur Liste/ }).click();
+    await expect(menu).toBeFocused();
+  });
+
+  test('a completed import flags the list instead of inserting rows automatically', async ({ page }) => {
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: /Aktivität:/ })).toContainText('wartend');
+    await expect(rowButton(page, /Erster Artikel/)).toBeVisible();
+    state.calls.length = 0;
+    state.articles.unshift(article(91, { title: 'Neuer Import-Artikel' }));
+    state.activity.import = { id: uuid(888), status: 'succeeded', phase: 'complete', fetchedCount: 7, confirmedCount: 0, pendingCount: 0, errorCode: null };
+    await page.evaluate(() => window.__feed.emit({ type: 'activity.changed', articleIds: [] }));
+    const refresh = page.getByRole('button', { name: 'Liste aktualisieren – Änderungen verfügbar', exact: true });
+    await expect(refresh).toBeEnabled();
+    await expect(rowButton(page, /Neuer Import-Artikel/)).toHaveCount(0);
+    expect(count(state, 'GET /api/v1/articles')).toBe(0);
+    await refresh.click();
+    await expect(rowButton(page, /Neuer Import-Artikel/)).toBeVisible();
   });
 
   for (const width of [320, 390]) {

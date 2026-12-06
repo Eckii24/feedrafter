@@ -7,10 +7,10 @@ import { errorText, runPhaseText, runStatusText, stateText, stepText } from './l
 const dot: Record<Tone, string> = { ok: 'bg-emerald-400', idle: 'bg-slate-400', warn: 'bg-amber-400', error: 'bg-red-500' };
 
 export function ActivityButton({ summary, open, onToggle }: { summary: { tone: Tone; label: string }; open: boolean; onToggle(): void }) {
-  return <button type="button" aria-expanded={open} aria-controls="activity-panel" onClick={onToggle}
+  return <button id="nav-activity" type="button" aria-expanded={open} aria-controls="activity-panel" onClick={onToggle}
     className="inline-flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-2 text-sm text-white hover:bg-white/10">
     <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${dot[summary.tone]}`} />
-    <span className="truncate"><span className="sr-only">Aktivität: </span>{summary.label}</span>
+    <span className="truncate"><span className="sm:sr-only">Aktivität: </span>{summary.label}</span>
   </button>;
 }
 

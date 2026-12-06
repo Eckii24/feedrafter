@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { mutation, request, type Article } from './api';
 import { ActionBar } from './ActionBar';
-import { ActivityButton, ActivityPanel } from './ActivityControl';
 import { activitySummary } from './activity';
 import { ArticleRow } from './ArticleRow';
 import { ExpandedArticle } from './ExpandedArticle';
 import { CheckIcon } from './icons';
+import { ReaderHeader } from './ReaderHeader';
 import { SettingsPage } from './SettingsPage';
 import { Toolbar } from './Toolbar';
 import { defaultFilters, message, useActivity, useArticleList, useListScores, useReaderDefaults, useScoreOptions, useSources, type Filters } from './data';
@@ -36,7 +36,7 @@ export default function App() {
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [listStale, setListStale] = useState(false);
   const [importing, setImporting] = useState(false);
   const reader = view === 'reader';
   // 400: an expired cursor restarts at page one; a score that is no longer active is re-read (the fallback below resets the sort).
@@ -47,7 +47,7 @@ export default function App() {
   const page = list.page;
   const markable = page?.items.filter(item => !item.isRead).length ?? 0;
   const ids = useMemo(() => page?.items.map(item => item.id) ?? [], [page]);
-  const listScores = useListScores(ids, online && reader, reload);
+  const listScores = useListScores(ids, online && reader, list.version);
   // Reader-only data: settings pages make no reader requests (as before).
   const { activity, failed: activityFailed } = useActivity(online && reader, pulse);
   const sources = useSources(online && reader, optionsVersion);
@@ -60,27 +60,36 @@ export default function App() {
   const visibleRef = useRef(new Set<string>());
   visibleRef.current = new Set(ids);
 
-  // Events mark what changed, applied at most once per second. Unscoped changes reload the list; article changes
-  // refresh only their rows in place, so a row marked as read keeps its place until navigation or reload.
+  // Keep the list membership, order and score badges fixed until navigation or manual refresh.
+  // Read/favorite/mail and summary badges still update in place; open details retain live feedback.
   const live = useLiveUpdates((changes: Changes) => {
-    if (!readerRef.current) return;
+    if (!readerRef.current) { setListStale(true); return; }
     if (changes.activity) setPulse(n => n + 1);
-    if (changes.all) setReload(n => n + 1);
-    else {
-      const rows = changes.visible ? [...visibleRef.current] : [...changes.ids].filter(id => visibleRef.current.has(id));
-      if (rows.length) void refreshRows(rows);
-    }
     const open = expandedRef.current;
-    if (open && (changes.all || changes.ids.has(open))) setToken(n => n + 1);
+    const rows = [...changes.ids].filter(id => visibleRef.current.has(id));
+    if (changes.all || changes.visible || (changes.activity && rows.length)) setListStale(true);
+    if (open && (changes.all || changes.visible || changes.ids.has(open))) {
+      setToken(n => n + 1);
+      if (!rows.includes(open)) rows.push(open);
+    }
+    if (online && rows.length) void refreshRows(rows);
   });
 
-  // Import finished: new articles may be on the list now.
-  const importActive = activity?.import ? ['queued', 'running'].includes(activity.import.status) : false;
-  const wasImporting = useRef(false);
+  // Compare completed runs, even if a short import finished between two polls.
+  const importStamp = activity ? activity.import ? `${activity.import.id}:${activity.import.status}` : '' : undefined;
+  const importFinished = activity?.import?.status === 'succeeded' || activity?.import?.status === 'failed';
+  const previousImport = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (wasImporting.current && !importActive) setReload(n => n + 1);
-    wasImporting.current = importActive;
-  }, [importActive]);
+    if (importStamp === undefined) return;
+    if (importFinished && previousImport.current !== undefined && previousImport.current !== importStamp) setListStale(true);
+    previousImport.current = importStamp;
+  }, [importStamp, importFinished]);
+
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    if (online && !wasOnline.current && page) setListStale(true);
+    wasOnline.current = online;
+  }, [online, page]);
 
   // Collapse when the open article left the list (filter change, paging or reload).
   useEffect(() => {
@@ -104,9 +113,17 @@ export default function App() {
     setCursors([]);
     setNotice('');
   }
-  /** Refreshes row metadata and scores in place; the list is neither reloaded nor reordered. */
+  function refreshList() {
+    setCursors([]);
+    setNotice('');
+    setListStale(false);
+    setReload(n => n + 1);
+    setOptionsVersion(n => n + 1);
+    setToken(n => n + 1);
+    window.scrollTo(0, 0);
+  }
+  /** Refreshes row metadata in place without replacing the page or changing its score badges. */
   async function refreshRows(rowIds: string[]) {
-    listScores.refresh(rowIds);
     const fresh = await Promise.all(rowIds.map(id => request<Article>(`/api/v1/articles/${encodeURIComponent(id)}`).catch(() => null)));
     const byId = new Map(fresh.flatMap(article => article ? [[article.id, article] as const] : []));
     if (byId.size === 0) return;
@@ -124,10 +141,14 @@ export default function App() {
   function toggleExpanded(id: string) {
     setExpandedId(current => current === id ? null : id);
   }
-  function backToReader(focusId: string) {
+  function backToReader() {
     setView('reader');
     setOptionsVersion(n => n + 1);
-    requestAnimationFrame(() => document.getElementById(focusId)?.focus());
+    setListStale(true);
+    requestAnimationFrame(() => {
+      const settings = document.getElementById('nav-settings');
+      (settings?.getClientRects().length ? settings : document.getElementById('nav-menu'))?.focus({ preventScroll: true });
+    });
   }
 
   async function toggleRead(article: Article) {
@@ -192,23 +213,13 @@ export default function App() {
     }
   }
 
-  if (view === 'settings') return <div className="min-h-screen bg-slate-100 text-slate-900"><SettingsPage online={online} onBack={() => backToReader('nav-settings')} /></div>;
+  if (view === 'settings') return <div className="min-h-screen bg-slate-100 text-slate-900"><SettingsPage online={online} onBack={backToReader} /></div>;
 
   const pager = 'inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 font-medium disabled:opacity-50';
-  const headerButton = 'inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-white hover:bg-white/10 disabled:opacity-50';
   return <div className="min-h-screen bg-slate-100 text-slate-900">
-    <header className="sticky top-0 z-30 bg-brand-800 text-white shadow-md">
-      <div className="relative mx-auto flex max-w-5xl flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 sm:px-6">
-        <div className="mr-auto flex min-w-0 items-center gap-2.5">
-          <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-200 font-serif text-lg font-bold text-brand-800">F</span>
-          <h1 className="text-base font-semibold leading-tight">Feedrafter</h1>
-        </div>
-        <ActivityButton summary={summary} open={panelOpen} onToggle={() => setPanelOpen(open => !open)} />
-        <button type="button" className="inline-flex min-h-11 items-center rounded-lg bg-brand-200 px-3 text-sm font-semibold text-brand-900 hover:bg-brand-100 disabled:opacity-50" disabled={!online || importing} onClick={() => void startImport()}>Importieren</button>
-        <button id="nav-settings" type="button" className={headerButton} onClick={() => setView('settings')}>Einstellungen</button>
-        {panelOpen && <ActivityPanel activity={activity} failed={activityFailed} onClose={() => setPanelOpen(false)} />}
-      </div>
-    </header>
+    <ReaderHeader summary={summary} activity={activity} activityFailed={activityFailed} online={online} importing={importing}
+      listStale={listStale} refreshing={list.loading || !defaultsApplied} onRefresh={refreshList}
+      onImport={() => void startImport()} onSettings={() => setView('settings')} />
     <main className="mx-auto w-full max-w-5xl space-y-3 px-3 py-4 sm:px-6">
       {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Bereits geladene Artikel bleiben sichtbar; Änderungen und Importe sind nicht möglich.</p>}
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}

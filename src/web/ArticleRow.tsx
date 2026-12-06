@@ -42,7 +42,7 @@ export function ArticleRow({ article, expanded, online, busy, sourceName, source
         </span>
         <span id={titleId} className={`mt-1 block break-words text-[0.98rem] leading-snug ${article.isRead ? 'font-normal text-slate-500' : 'font-semibold text-slate-900'}`}>{title}</span>
         <span className="mt-2 flex flex-wrap items-center gap-1.5">
-          <ArticleScores scores={scores} definitions={definitions} unavailable={!online || scoresFailed} />
+          <ArticleScores scores={scores} definitions={definitions} unavailable={!scores && (!online || scoresFailed)} />
           {article.category && <span className="inline-flex max-w-full items-center rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-800 ring-1 ring-brand-100">{article.category.label}</span>}
         </span>
       </button>

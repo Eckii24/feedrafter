@@ -42,17 +42,22 @@ export function useReaderDefaults(online: boolean) {
 export function message(error: unknown): string { return error instanceof Error ? error.message : 'Anfrage fehlgeschlagen'; }
 
 /**
- * Each hook re-runs when its inputs change; superseded requests are aborted, not raced.
+ * A successful page stays put across disconnects or view changes. New filters, paging and explicit reloads fetch again.
  * `onRejected` reports a 400 (expired cursor, or a score that is no longer active) so the caller can recover.
  */
 export function useArticleList(filters: Filters, cursor: string | null, online: boolean, reload: number, onRejected: (sort: Filters['sort'], hadCursor: boolean) => void) {
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [version, setVersion] = useState(0);
+  const loaded = useRef<{ filters: Filters; cursor: string | null; reload: number } | null>(null);
   const rejected = useRef(onRejected);
   rejected.current = onRejected;
   useEffect(() => {
-    if (!online) return;
+    if (!online || (loaded.current?.filters === filters && loaded.current.cursor === cursor && loaded.current.reload === reload)) {
+      setLoading(false);
+      return;
+    }
     const controller = new AbortController();
     // "Favoriten" shows every favorite, read or not.
     const query = new URLSearchParams({ read: filters.read === 'favorites' ? 'all' : filters.read, sort: filters.sort, direction: filters.direction, limit: String(pageSize) });
@@ -64,7 +69,11 @@ export function useArticleList(filters: Filters, cursor: string | null, online: 
     if (cursor) query.set('cursor', cursor);
     setLoading(true);
     request<Page>(`/api/v1/articles?${query}`, { signal: controller.signal })
-      .then(result => { setPage(result); setError(''); })
+      .then(result => {
+        if (controller.signal.aborted) return;
+        loaded.current = { filters, cursor, reload };
+        setPage(result); setError(''); setVersion(n => n + 1);
+      })
       .catch(e => {
         if (isAbort(e)) return;
         if (e instanceof HttpError && e.status === 400) rejected.current(filters.sort, cursor !== null);
@@ -73,30 +82,28 @@ export function useArticleList(filters: Filters, cursor: string | null, online: 
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [filters, cursor, online, reload]);
-  return { page, setPage, error, setError, loading };
+  return { page, version, setPage, error, loading };
 }
 
-/** Scores for the visible page only, in one batch request. Previous values stay until the batch arrives. */
-export function useListScores(ids: string[], online: boolean, reload: number) {
+/** Scores belong to the loaded list snapshot. Do not fetch them again just because connectivity changed. */
+export function useListScores(ids: string[], online: boolean, pageVersion: number) {
   const [scores, setScores] = useState<Record<string, ListScoreResult[]>>({});
   const [failed, setFailed] = useState(false);
   const key = ids.join(',');
+  const loaded = useRef<number | null>(null);
   useEffect(() => {
-    if (!online || !key) return;
+    if (!online || !key || loaded.current === pageVersion) return;
     const controller = new AbortController();
     request<{ items: { articleId: string; scores: ListScoreResult[] }[] }>(`/api/v1/article-scores?ids=${encodeURIComponent(key)}`, { signal: controller.signal })
-      .then(result => { setScores(Object.fromEntries(result.items.map(item => [item.articleId, item.scores]))); setFailed(false); })
+      .then(result => {
+        if (controller.signal.aborted) return;
+        loaded.current = pageVersion;
+        setScores(Object.fromEntries(result.items.map(item => [item.articleId, item.scores]))); setFailed(false);
+      })
       .catch(e => { if (!isAbort(e)) setFailed(true); });
     return () => controller.abort();
-  }, [key, online, reload]);
-  /** Merges fresh scores for these articles only; the rest of the page keeps its values. */
-  const refresh = (changed: string[]) => {
-    if (!online || changed.length === 0) return;
-    request<{ items: { articleId: string; scores: ListScoreResult[] }[] }>(`/api/v1/article-scores?ids=${encodeURIComponent(changed.join(','))}`)
-      .then(result => { setScores(current => ({ ...current, ...Object.fromEntries(result.items.map(item => [item.articleId, item.scores])) })); setFailed(false); })
-      .catch(() => { setFailed(true); });
-  };
-  return { scores, failed, refresh };
+  }, [key, online, pageVersion]);
+  return { scores, failed };
 }
 
 /** Polls the worker state every 15 s and whenever `pulse` changes (live events). */

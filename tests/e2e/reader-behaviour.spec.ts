@@ -77,7 +77,7 @@ test.describe('reader behaviour', () => {
     expect(requests).toEqual([{}, { confirmRetry: true }]);
   });
 
-  test('a deleted score falls back to date sort with a notice', async ({ page }) => {
+  test('refreshing with a deleted score falls back to date sort with a notice', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await mockReader(page, articles());
     let deleted = false;
@@ -90,9 +90,16 @@ test.describe('reader behaviour', () => {
       return json(route, { items: articles(), nextCursor: null });
     });
     await page.goto('/');
+    const sorted = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/v1/articles' && url.searchParams.get('scoreId') === uuid(102) && response.ok();
+    });
     await page.getByRole('combobox', { name: 'Sortierung' }).selectOption(`score:${uuid(102)}`);
+    await sorted;
+    await expect(page.getByRole('button', { name: 'Liste aktualisieren', exact: true })).toBeEnabled();
     deleted = true;
     await page.evaluate(() => window.__feed.reopen());
+    await page.getByRole('button', { name: 'Liste aktualisieren – Änderungen verfügbar', exact: true }).click();
     await expect(page.getByRole('combobox', { name: 'Sortierung' })).toHaveValue('date', { timeout: 10000 });
     await expect(page.getByText('Die gewählte Bewertung ist nicht mehr aktiv. Sortiert nach Datum.')).toBeVisible();
   });
@@ -133,9 +140,9 @@ test.describe('reader behaviour', () => {
     await expect(page.getByRole('button', { name: /Mail-Auswahl/ })).toHaveCount(0);
   });
 
-  test('offline disables every write and says so', async ({ page, context }) => {
+  test('offline disables writes and reconnecting does not replace the list', async ({ page, context }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await mockReader(page, articles());
+    const state = await mockReader(page, articles());
     await page.goto('/');
     await open(page, /Erster Artikel/);
     await context.setOffline(true);
@@ -144,7 +151,12 @@ test.describe('reader behaviour', () => {
     await expect(row(page, 1).getByRole('button', { name: 'Für Mail', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Importieren' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Seite als gelesen markieren (2)' })).toBeDisabled();
+    state.articles[0]!.isRead = true;
+    state.calls.length = 0;
     await context.setOffline(false);
+    await expect(page.getByRole('button', { name: 'Liste aktualisieren – Änderungen verfügbar', exact: true })).toBeEnabled();
+    await expect(page.getByRole('region', { name: 'Erster Artikel' })).toBeVisible();
+    expect(state.calls).not.toContain('GET /api/v1/articles');
   });
 
   test('raw text is loaded only on open and shows each stored state', async ({ page }) => {

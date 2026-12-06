@@ -1,10 +1,15 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { mockSettingsApi } from '../helpers/settings-api';
 
 const sourceId = '00000000-0000-4000-8000-000000000012';
 const items = Array.from({ length: 50 }, (_, i) => ({ id: `id-${i}`, label: `Item ${i}`, archivedAt: null }));
 
 const tabNames = ['Allgemein', 'Quellen', 'Kategorien & Schlagwörter', 'Bewertungen', 'Zusammenfassung'];
+
+async function openSettings(page: Page) {
+  await page.getByRole('button', { name: 'Menü', exact: true }).click();
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+}
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
@@ -20,7 +25,7 @@ test.beforeEach(async ({ page }) => {
 
 test('settings tabs fit 320px, keep 44px targets and support keyboard navigation', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  await openSettings(page);
   await expect(page.getByRole('heading', { name: 'Einstellungen', exact: true })).toBeFocused();
   const tabs = page.getByRole('tab');
   await expect(tabs).toHaveCount(5);
@@ -60,7 +65,7 @@ test.describe('setting help', () => {
     const writes: string[] = [];
     page.on('request', request => { if (request.method() !== 'GET' && request.url().includes('/api/v1/')) writes.push(request.method()); });
     await page.goto('/');
-    await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+    await openSettings(page);
     const filter = page.getByRole('button', { name: 'Info: Standard-Filter', exact: true });
     const text = page.getByText('Legt fest, welche Artikel beim Öffnen angezeigt werden.', { exact: false });
     await expect(filter).toHaveAttribute('aria-expanded', 'false');
@@ -90,7 +95,7 @@ test.describe('setting help', () => {
 
 test('long tag lists, source rows and the bottom bar stay inside 320px', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  await openSettings(page);
   await page.getByRole('tab', { name: 'Quellen', exact: true }).click();
   const source = page.getByRole('region', { name: 'Quellen' });
   await expect(source.getByRole('button', { name: /Readable News/ })).toBeVisible();
