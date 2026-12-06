@@ -2,14 +2,14 @@ import type pg from 'pg';
 import { DEFAULT_PREFERENCE_HALF_LIFE_DAYS, validateHalfLifeDays, validateManualOffset, weight, type VoteValue } from '../../domain/preferences.js';
 import { InvalidCursor } from './reader-query.js';
 
-export interface PreferenceQuery { query?: string; sort: 'name' | 'weight' | 'positive' | 'negative'; direction: 'asc' | 'desc'; limit: number; cursor?: string }
-type Cursor = { v: 1; kind: string; query: string; sort: string; direction: string; key: number | null; id: string; asOf: string; halfLifeDays: number };
+export interface PreferenceQuery { query?: string; sort: 'name' | 'weight' | 'positive' | 'negative'; direction: 'asc' | 'desc'; limit: number; cursor?: string; includeArchived?: boolean }
+type Cursor = { v: 1; kind: string; query: string; sort: string; direction: string; includeArchived: boolean; key: number | null; id: string; asOf: string; halfLifeDays: number };
 
-function parseCursor(value: string, kind: string, query: PreferenceQuery): Cursor {
+function parseCursor(value: string, kind: string, query: PreferenceQuery, includeArchived: boolean): Cursor {
   try {
     if (!/^[A-Za-z0-9_-]{1,2048}$/.test(value)) throw new Error();
     const c = JSON.parse(Buffer.from(value, 'base64url').toString()) as Cursor;
-    if (!c || c.v !== 1 || c.kind !== kind || c.query !== (query.query ?? '') || c.sort !== query.sort || c.direction !== query.direction || typeof c.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(c.id) || typeof c.asOf !== 'string' || c.asOf.startsWith('0000-') || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(c.asOf) || !Number.isFinite(Date.parse(c.asOf)) || new Date(c.asOf).toISOString() !== c.asOf || typeof c.halfLifeDays !== 'number' || !Number.isFinite(c.halfLifeDays) || c.halfLifeDays <= 0 || (query.sort === 'name' ? c.key !== null : typeof c.key !== 'number' || !Number.isFinite(c.key))) throw new Error();
+    if (!c || c.v !== 1 || c.kind !== kind || c.query !== (query.query ?? '') || c.sort !== query.sort || c.direction !== query.direction || c.includeArchived !== includeArchived || typeof c.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(c.id) || typeof c.asOf !== 'string' || c.asOf.startsWith('0000-') || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(c.asOf) || !Number.isFinite(Date.parse(c.asOf)) || new Date(c.asOf).toISOString() !== c.asOf || typeof c.halfLifeDays !== 'number' || !Number.isFinite(c.halfLifeDays) || c.halfLifeDays <= 0 || (query.sort === 'name' ? c.key !== null : typeof c.key !== 'number' || !Number.isFinite(c.key))) throw new Error();
     return c;
   } catch { throw new InvalidCursor('Invalid cursor'); }
 }
@@ -50,7 +50,9 @@ export class PreferenceAdminStore {
   }
 
   async list(kind: 'tags' | 'sources', query: PreferenceQuery) {
-    const cursor = query.cursor ? parseCursor(query.cursor, kind, query) : null;
+    // Archiving exists for tags only; the filter is part of the cursor so pages never mix both views.
+    const includeArchived = kind === 'sources' || query.includeArchived !== false;
+    const cursor = query.cursor ? parseCursor(query.cursor, kind, query, includeArchived) : null;
     const client = await this.pool.connect();
     try {
       await client.query('begin isolation level repeatable read read only');
@@ -82,7 +84,7 @@ export class PreferenceAdminStore {
             end order by v.article_id), 0) as raw_weight,
             coalesce(json_agg(json_build_object('value', v.value, 'votedAt', v.voted_at) order by v.article_id) filter (where v.article_id is not null), '[]'::json) as votes
           from ${kind} t left join ${voteTable} v on v.${voteColumn} = t.id
-          where strpos(lower(${label}), lower($3)) > 0
+          where strpos(lower(${label}), lower($3)) > 0${includeArchived ? '' : ' and t.archived_at is null'}
           group by t.id
         )
         select * from calculated
@@ -90,7 +92,7 @@ export class PreferenceAdminStore {
         order by ${sortColumn} ${direction}, id asc limit $${cursor ? 6 : 4}`, cursor ? [asOf, halfLife, query.query ?? '', anchor, cursor.id, query.limit + 1] : [asOf, halfLife, query.query ?? '', query.limit + 1]);
       const rows = result.rows.slice(0, query.limit);
       const last = rows.at(-1);
-      const nextCursor = result.rows.length > query.limit && last ? Buffer.from(JSON.stringify({ v: 1, kind, query: query.query ?? '', sort: query.sort, direction: query.direction, key: query.sort === 'name' ? null : last[sortColumn as keyof typeof last], id: last.id, asOf: asOf.toISOString(), halfLifeDays: halfLife })).toString('base64url') : null;
+      const nextCursor = result.rows.length > query.limit && last ? Buffer.from(JSON.stringify({ v: 1, kind, query: query.query ?? '', sort: query.sort, direction: query.direction, includeArchived, key: query.sort === 'name' ? null : last[sortColumn as keyof typeof last], id: last.id, asOf: asOf.toISOString(), halfLifeDays: halfLife })).toString('base64url') : null;
       if (cursor && rows.some(row => row.votes.some(v => new Date(v.votedAt).getTime() > asOf.getTime()))) throw new InvalidCursor('Stale cursor');
       const items = rows.map(row => ({ id: row.id, label: row.label, archivedAt: row.archived_at?.toISOString() ?? null, manualOffset: row.manual_offset, positive: row.positive, negative: row.negative, weight: weight(row.manual_offset, row.votes.map(v => ({ value: v.value, votedAt: new Date(v.votedAt) })), asOf, halfLife) }));
       await client.query('commit');

@@ -24,6 +24,7 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot }: Secti
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('name');
   const [direction, setDirection] = useState('asc');
+  const [showArchived, setShowArchived] = useState(false);
   const [cursors, setCursors] = useState<string[]>([]);
   const [page, setPage] = useState<TagPage | null>(null);
   const [loading, setLoading] = useState(false);
@@ -60,13 +61,13 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot }: Secti
     if (!online) return;
     let active = true;
     setLoading(true); setLoadError('');
-    const params = new URLSearchParams({ query, sort, direction, limit: '50' });
+    const params = new URLSearchParams({ query, sort, direction, limit: '50', includeArchived: String(showArchived) });
     if (cursors.length) params.set('cursor', cursors[cursors.length - 1]!);
     request<TagPage>(`/api/v1/preferences/tags?${params}`).then(result => { if (active) setPage(result); })
       .catch(e => { if (active) { setPage(null); setLoadError(message(e)); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [online, query, sort, direction, cursors, refresh]);
+  }, [online, query, sort, direction, showArchived, cursors, refresh]);
   // A changed half-life changes every weight and invalidates cursors: start again from the first page.
   useEffect(() => {
     if (lastRevision.current === revision) return;
@@ -112,7 +113,12 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot }: Secti
       return `${tag.label}: gespeichert (${saved.join(', ')}).`;
     }, { id: tag.id, describe: message, focus: focusName(tag.id) });
   }
-  const archive = (tag: Tag) => write(async () => { await request(path(tag.id), mutation('PATCH', { archived: true })); return `Schlagwort „${tag.label}“ archiviert.`; }, { id: `${tag.id}:actions`, focus: focusName(tag.id) });
+  // With archived tags hidden the row leaves the list: close its editor and keep the focus on the heading.
+  const archive = (tag: Tag) => write(async () => {
+    await request(path(tag.id), mutation('PATCH', { archived: true }));
+    if (!showArchived) onOpen(null);
+    return `Schlagwort „${tag.label}“ archiviert.`;
+  }, { id: `${tag.id}:actions`, focus: ok => ok && !showArchived ? heading.current : focusName(tag.id)() });
   const merge = (sourceTags: MergeTag[], target: MergeTag, container: HTMLElement | null, button: HTMLElement | null, noteId?: string) => {
     const names = sourceTags.map(tag => `„${tag.label}“`).join(', ');
     const deletion = sourceTags.length === 1 ? `${names} wird gelöscht.` : 'Die Quell-Schlagwörter werden gelöscht.';
@@ -124,13 +130,17 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot }: Secti
     }, { id: noteId, describe: e => `Zusammenführen fehlgeschlagen: ${message(e)}`, container, focus: ok => ok ? heading.current : button });
   };
 
+  const toggleArchived = (checked: boolean) => {
+    setCursors([]); setShowArchived(checked);
+    if (!checked && page?.items.find(item => item.id === openId)?.archivedAt) onOpen(null);
+  };
   const firstPage = () => { setCursors([]); setRefresh(r => r + 1); };
   const openTag = page?.items.find(item => item.id === openId);
   const openDirty = openTag ? changedParts(openTag, drafts[openTag.id] ?? {}).length > 0 : false;
 
   return <section aria-labelledby="tags-heading" className="space-y-3">
     <SettingHelp topic="Schlagwort-Gewichte" beside={<h2 ref={heading} id="tags-heading" tabIndex={-1} className="text-lg font-semibold text-slate-900 focus:outline-none">Schlagwörter</h2>}>
-      Das Gewicht ergibt sich aus den abklingenden Stimmen und einem festen manuellen Ausgleich. Bewertungen erhalten diese Gewichte nur, wenn „Schlagwort-Gewichte einbeziehen“ aktiv ist. Archivierte Schlagwörter werden nicht mehr vergeben und können nicht zusammengeführt werden.
+      Das Gewicht ergibt sich aus den abklingenden Stimmen und einem festen manuellen Ausgleich. Bewertungen erhalten diese Gewichte nur, wenn „Schlagwort-Gewichte einbeziehen“ aktiv ist. Archivierte Schlagwörter werden nicht mehr vergeben und können nicht zusammengeführt werden. Sie sind in der Liste ausgeblendet, bis du sie einblendest.
     </SettingHelp>
     <details className="rounded-xl border border-slate-200 bg-white px-3" onToggle={event => {
       if (event.currentTarget.open && online) void loadSuggestions();
@@ -162,6 +172,9 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot }: Secti
         <label className={field}>Richtung<select value={direction} disabled={!online || locked} onChange={e => { setCursors([]); setDirection(e.target.value); }} className={input}><option value="asc">Aufsteigend</option><option value="desc">Absteigend</option></select></label>
       </div>
     </div>
+    <label className="flex min-h-11 w-fit items-center gap-2 text-sm text-slate-800">
+      <input type="checkbox" className="size-5 shrink-0" checked={showArchived} disabled={!online || locked} onChange={event => toggleArchived(event.target.checked)} />Archivierte Schlagwörter anzeigen
+    </label>
     {loading && online && <p role="status" className="text-sm text-slate-600">Schlagwörter werden geladen…</p>}
     {page && <>
       {!page.items.length && <p className="text-sm text-slate-500">Keine Schlagwörter gefunden.</p>}

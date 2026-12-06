@@ -35,7 +35,8 @@ async function mockCatalog(page: Page, initial: { tags?: TagRow[]; pageSize?: nu
       const params = new URL(route.request().url()).searchParams;
       state.queries.push(params);
       const query = (params.get('query') ?? '').toLowerCase();
-      const items = tags.filter(item => item.label.toLowerCase().includes(query));
+      const hidden = params.get('includeArchived') === 'false';
+      const items = tags.filter(item => item.label.toLowerCase().includes(query) && !(hidden && item.archivedAt));
       const start = params.get('cursor') ? Number(params.get('cursor')) : 0;
       const slice = items.slice(start, start + pageSize);
       await route.fulfill({ json: { items: slice, nextCursor: start + pageSize < items.length ? String(start + pageSize) : null, asOf: '2026-01-01T00:00:00.000Z', halfLifeDays: 90 } });
@@ -121,7 +122,6 @@ test('the tag list is compact: label, archived badge, weight and votes; the edit
   const alpha = tags.getByRole('button', { name: /^Alpha/ });
   await expect(alpha).toContainText('Gewicht 1,5 · Stimmen +3 / −1');
   await expect(alpha).toHaveAttribute('aria-expanded', 'false');
-  await expect(tags.getByRole('button', { name: /^Ruhend/ })).toContainText('Archiviert');
   await expect(tags.getByLabel('Manueller Ausgleich')).toHaveCount(0);
   await alpha.click();
   await expect(alpha).toHaveAttribute('aria-expanded', 'true');
@@ -278,9 +278,11 @@ test('a failed offset save names the field, keeps the input and does not block a
   expect(state.tags[0]!.manualOffset).toBe(1.25);
 });
 
-test('archived tags show no archive or merge actions; archiving marks the row', async ({ page }) => {
+test('archived tags show no archive or merge actions; archiving marks the row while archived tags are shown', async ({ page }) => {
   const state = await mockCatalog(page);
   const { tags } = await openCatalog(page);
+  await tags.getByLabel('Archivierte Schlagwörter anzeigen').check();
+  await expect(tags.getByRole('button', { name: /^Ruhend/ })).toContainText('Archiviert');
   await tags.getByRole('button', { name: /^Ruhend/ }).click();
   const old = tags.getByRole('group', { name: 'Ruhend bearbeiten' });
   await expect(old).toContainText('kann nicht zusammengeführt werden');
@@ -292,6 +294,40 @@ test('archived tags show no archive or merge actions; archiving marks the row', 
   await expect(tags.getByRole('button', { name: /^Beta/ })).toContainText('Archiviert');
   expect(state.writes).toEqual([{ method: 'PATCH', path: `/api/v1/tags/${id(4, 2)}`, body: { archived: true } }]);
   await expect(tags.getByRole('group', { name: 'Beta bearbeiten' })).toContainText('kann nicht zusammengeführt werden');
+});
+
+test('archived tags are hidden by the server until the checkbox is checked; pages stay full and archiving closes the editor', async ({ page }) => {
+  const many = [tag(10, 'Tag 1'), tag(11, 'Tag 2', { archivedAt: '2026-01-01T00:00:00.000Z' }), tag(12, 'Tag 3'), tag(13, 'Tag 4', { archivedAt: '2026-01-01T00:00:00.000Z' }), tag(14, 'Tag 5'), tag(15, 'Tag 6')];
+  const state = await mockCatalog(page, { tags: many, pageSize: 2 });
+  const { tags } = await openCatalog(page);
+  const shown = tags.getByLabel('Archivierte Schlagwörter anzeigen');
+  await expect(shown).not.toBeChecked();
+  const rows = tags.getByRole('button', { name: /^Tag \d/ });
+  // Archived rows take no place on a page: the first page is full and the filter is a server parameter.
+  await expect(rows).toHaveText([/^Tag 1/, /^Tag 3/]);
+  expect(state.queries.at(-1)!.get('includeArchived')).toBe('false');
+  await tags.getByRole('button', { name: 'Weiter →' }).click();
+  await expect(rows).toHaveText([/^Tag 5/, /^Tag 6/]);
+  await expect(tags.getByRole('button', { name: 'Weiter →' })).toBeDisabled();
+  expect(state.queries.at(-1)!.get('includeArchived')).toBe('false');
+  // Switching the filter restarts on the first page and asks the server for archived tags too.
+  await shown.check();
+  await expect(tags.getByText('Seite 1')).toBeVisible();
+  await expect(rows).toHaveText([/^Tag 1/, /^Tag 2Archiviert/]);
+  expect(state.queries.at(-1)!.get('includeArchived')).toBe('true');
+  await tags.getByRole('button', { name: /^Tag 2/ }).click();
+  await expect(tags.getByRole('group', { name: 'Tag 2 bearbeiten' })).toBeVisible();
+  // Hiding them again closes an editor that would otherwise be left without its row.
+  await shown.uncheck();
+  await expect(tags.getByRole('group', { name: /bearbeiten$/ })).toHaveCount(0);
+  await expect(rows).toHaveText([/^Tag 1/, /^Tag 3/]);
+  // Archiving a visible tag removes its row and returns the focus to the heading.
+  await tags.getByRole('button', { name: /^Tag 3/ }).click();
+  await tags.getByRole('group', { name: 'Tag 3 bearbeiten' }).getByRole('button', { name: 'Archivieren' }).click();
+  await expect(tags.getByRole('status').filter({ hasText: 'Schlagwort „Tag 3“ archiviert.' })).toBeVisible();
+  await expect(rows).toHaveText([/^Tag 1/, /^Tag 5/]);
+  await expect(tags.getByRole('group', { name: /bearbeiten$/ })).toHaveCount(0);
+  await expect(tags.getByRole('heading', { name: 'Schlagwörter', exact: true })).toBeFocused();
 });
 
 test('tag search, sort and pagination reach the list endpoint; creating a tag reports conflicts', async ({ page }) => {

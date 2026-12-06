@@ -85,3 +85,33 @@ it('administers preferences, including detached votes, search, sorting, cursors 
     expect((await get('/preferences/tags?query=admin%20alpha')).json().items[0]).toMatchObject({ id: alpha, manualOffset: 6.25 });
   } finally { await app.close(); }
 }, 30000);
+
+it('filters archived tags on the server so pages stay full and cursors stay bound to the filter', async () => {
+  const app = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [] });
+  const get = (url: string) => app.inject({ method: 'GET', url: `/api/v1${url}`, headers: { host: 'localhost:3000' } });
+  try {
+    await db.pool.query("insert into tags(label,key,archived_at) values ('Hide A','',null),('Hide B','',now()),('Hide C','',null),('Hide D','',now()),('Hide E','',null)");
+    const labels = (page: { items: { label: string }[] }) => page.items.map(item => item.label);
+    // Default and explicit true keep the full list.
+    expect(labels((await get('/preferences/tags?query=hide&limit=100')).json())).toEqual(['Hide A', 'Hide B', 'Hide C', 'Hide D', 'Hide E']);
+    expect(labels((await get('/preferences/tags?query=hide&limit=100&includeArchived=true')).json())).toEqual(['Hide A', 'Hide B', 'Hide C', 'Hide D', 'Hide E']);
+    // Hidden rows never take a place on a page: two full pages, then the end.
+    const first = (await get('/preferences/tags?query=hide&limit=2&includeArchived=false')).json();
+    expect(labels(first)).toEqual(['Hide A', 'Hide C']);
+    const second = (await get(`/preferences/tags?query=hide&limit=2&includeArchived=false&cursor=${first.nextCursor}`)).json();
+    expect(labels(second)).toEqual(['Hide E']);
+    expect(second.nextCursor).toBeNull();
+    for (const sort of ['weight', 'positive', 'negative']) {
+      const sorted = (await get(`/preferences/tags?query=hide&limit=100&sort=${sort}&includeArchived=false`)).json();
+      expect(sorted.items.every((item: { archivedAt: string | null }) => item.archivedAt === null)).toBe(true);
+      expect(sorted.items).toHaveLength(3);
+    }
+    expect(labels((await get('/preferences/tags?query=hide%20c&includeArchived=false')).json())).toEqual(['Hide C']);
+    expect(labels((await get('/preferences/tags?query=hide%20b&includeArchived=false')).json())).toEqual([]);
+    // A cursor belongs to the view that created it.
+    expect((await get(`/preferences/tags?query=hide&limit=2&cursor=${first.nextCursor}`)).statusCode).toBe(400);
+    expect((await get('/preferences/tags?includeArchived=maybe')).statusCode).toBe(400);
+    // Sources have no archive state: the flag changes nothing.
+    expect((await get('/preferences/sources?includeArchived=false')).statusCode).toBe(200);
+  } finally { await app.close(); }
+}, 30000);
