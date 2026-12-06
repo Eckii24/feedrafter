@@ -49,6 +49,7 @@ test.describe('reader screening core paths', () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const state = await mockReader(page, articles());
     await page.goto('/');
+    page.once('dialog', dialog => void dialog.accept());
     await page.getByRole('button', { name: 'Seite als gelesen markieren (3)' }).click();
     await expect(page.getByRole('status').filter({ hasText: '3 Artikel als gelesen markiert.' })).toBeVisible();
     expect(state.calls.filter(call => call === 'POST /api/v1/articles/read-state')).toHaveLength(1);
@@ -243,6 +244,7 @@ test.describe('reader screening core paths', () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const state = await mockReader(page, articles());
     await page.goto('/');
+    page.once('dialog', dialog => void dialog.accept());
     await page.getByRole('button', { name: 'Seite als gelesen markieren (3)' }).click();
     await expect(page.getByRole('status').filter({ hasText: '3 Artikel als gelesen markiert.' })).toBeVisible();
     state.calls.length = 0;

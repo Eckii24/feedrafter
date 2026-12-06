@@ -166,6 +166,8 @@ export default function App() {
   async function markPageRead() {
     const targets = (page?.items ?? []).filter(item => !item.isRead).map(item => item.id);
     if (!online || targets.length === 0) return;
+    const affected = targets.length === 1 ? '1 ungelesenen Artikel' : `${targets.length} ungelesene Artikel`;
+    if (!window.confirm(`${affected} auf dieser Seite als gelesen markieren?\n\nAndere Seiten und FreshRSS bleiben unverändert.`)) return;
     setError(''); setNotice('');
     try {
       const result = await request<{ updated: number }>('/api/v1/articles/read-state', mutation('POST', { ids: targets, isRead: true }));

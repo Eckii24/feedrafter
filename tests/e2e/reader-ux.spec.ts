@@ -288,7 +288,15 @@ test.describe('list actions bar', () => {
     await expect(bar.getByRole('button', { name: 'Weiter →' })).toBeDisabled();
     await bar.getByRole('button', { name: '← Zurück' }).click();
     await expect(bar.getByRole('navigation', { name: 'Seiten' })).toContainText('Seite 1');
-    await bar.getByRole('button', { name: 'Seite als gelesen markieren (2)' }).click();
+    const markAsRead = bar.getByRole('button', { name: 'Seite als gelesen markieren (2)' });
+    let confirmation = '';
+    page.once('dialog', async dialog => { confirmation = dialog.message(); await dialog.dismiss(); });
+    await markAsRead.click();
+    expect(confirmation).toBe('2 ungelesene Artikel auf dieser Seite als gelesen markieren?\n\nAndere Seiten und FreshRSS bleiben unverändert.');
+    expect(state.calls).not.toContain('POST /api/v1/articles/read-state');
+    await expect(markAsRead).toBeEnabled();
+    page.once('dialog', dialog => void dialog.accept());
+    await markAsRead.click();
     await expect(page.getByRole('status').filter({ hasText: '2 Artikel als gelesen markiert.' })).toBeVisible();
     await expect(bar.getByRole('button', { name: 'Seite als gelesen markieren' })).toBeDisabled();
     expect(state.calls.filter(call => call === 'POST /api/v1/articles/read-state')).toHaveLength(1);
