@@ -78,7 +78,7 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await expect(rows.nth(1)).toContainText('Browser rank: 0');
     await expect(rows.last()).toContainText('Unscored server article');
     await expect(rows.last()).toContainText('Browser rank: –');
-    await page.getByRole('button', { name: /^Filter/ }).click();
+    await page.getByRole('button', { name: /^Filter\d*$/ }).click();
     await page.getByRole('combobox', { name: 'Richtung' }).selectOption('asc');
     await expect(rows.first()).toContainText('Real server article');
     await sortBy.selectOption('date');

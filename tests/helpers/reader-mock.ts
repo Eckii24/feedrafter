@@ -104,8 +104,14 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       const favorite = url.searchParams.get('favorite') === 'true';
       const source = url.searchParams.get('source');
       const feedback = url.searchParams.get('feedback');
+      const kind = url.searchParams.get('kind');
+      const tag = url.searchParams.get('tag');
+      const category = url.searchParams.get('category');
+      const summary = url.searchParams.get('summary');
       const items = state.articles.filter(item => (read === 'all' || (read === 'read') === item.isRead) && (!favorite || item.isFavorite)
-        && (!source || item.sourceId === source) && (feedback === null || item.hasFeedback === (feedback === 'true'))).slice(0, limit);
+        && (!source || item.sourceId === source) && (feedback === null || item.hasFeedback === (feedback === 'true')) && (!kind || item.kind === kind)
+        && (!tag || (state.attached[item.id] ?? []).includes(tag)) && (!category || item.category?.id === category)
+        && (summary === null || withSummaryFlag(item).hasSummary === (summary === 'true'))).slice(0, limit);
       return json({ items: items.map(withSummaryFlag), nextCursor: null });
     }
     if (method === 'GET' && path === '/api/v1/article-scores') {

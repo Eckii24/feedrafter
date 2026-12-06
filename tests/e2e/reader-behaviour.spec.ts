@@ -253,7 +253,7 @@ test.describe('reader behaviour', () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await mockReader(page, [article(1, { title: 'Bekannt' }), article(2, { title: 'Unbekannt', sourceId: uuid(999) })]);
     await page.goto('/');
-    await page.getByRole('button', { name: /^Filter/ }).click();
+    await page.getByRole('button', { name: /^Filter\d*$/ }).click();
     await expect(row(page, 1)).toContainText('Quelle Eins');
     await expect(row(page, 2)).toContainText('Unbekannte Quelle');
     await expect(row(page, 2)).not.toContainText(uuid(999));
@@ -272,7 +272,7 @@ test.describe('reader behaviour', () => {
       return json(route, { items, nextCursor: null });
     });
     await page.goto('/');
-    await page.getByRole('button', { name: /^Filter/ }).click();
+    await page.getByRole('button', { name: /^Filter\d*$/ }).click();
     await page.getByRole('combobox', { name: 'Art' }).selectOption('video');
     await expect(page.locator('li[data-article-id]')).toHaveCount(1);
     await expect(page.getByRole('button', { name: /Film/ })).toBeVisible();
@@ -394,7 +394,7 @@ test.describe('reader behaviour', () => {
     await mockReader(page, [article(1, { title: 'Ohne Quelle', sourceId: uuid(999) })]);
     await page.route('**/api/v1/sources', route => json(route, { error: { code: 'INTERNAL', message: 'boom', requestId: 'r' } }, 500));
     await page.goto('/');
-    await page.getByRole('button', { name: /^Filter/ }).click();
+    await page.getByRole('button', { name: /^Filter\d*$/ }).click();
     await expect(row(page, 1)).toContainText('Unbekannte Quelle');
     await expect(row(page, 1)).not.toContainText(uuid(999));
     await expect(page.getByRole('combobox', { name: 'Quelle' })).toHaveValue('');

@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { HttpError, isAbort, request, type Activity, type Page } from './api';
 import type { ListScoreResult } from './ArticleScores';
+import type { Filters } from './filters';
+import type { TagRef } from './TagPicker';
 
-export type Filters = { read: 'unread' | 'read' | 'all' | 'favorites'; kind: '' | 'article' | 'video'; source: string; feedback: '' | 'with' | 'without'; title: string; sort: 'date' | 'title' | 'score'; scoreId: string; direction: 'desc' | 'asc' };
+export { defaultFilters, toggleFilters, type Filters, type OnFilter } from './filters';
+
 export type Source = { id: string; title: string | null; iconUrl: string | null };
 export type ScoreOption = { id: string; name: string; active: boolean; deletedAt: string | null };
-export const defaultFilters: Filters = { read: 'unread', kind: '', source: '', feedback: '', title: '', sort: 'date', scoreId: '', direction: 'desc' };
 export const pageSize = 30;
 
 const readStates: Filters['read'][] = ['unread', 'all', 'read', 'favorites'];
@@ -64,6 +66,9 @@ export function useArticleList(filters: Filters, cursor: string | null, online: 
     if (filters.read === 'favorites') query.set('favorite', 'true');
     if (filters.kind) query.set('kind', filters.kind);
     if (filters.source) query.set('source', filters.source);
+    if (filters.tag) query.set('tag', filters.tag);
+    if (filters.category) query.set('category', filters.category);
+    if (filters.summary) query.set('summary', String(filters.summary === 'with'));
     if (filters.feedback) query.set('feedback', String(filters.feedback === 'with'));
     if (filters.title) query.set('title', filters.title);
     if (filters.sort === 'score') query.set('scoreId', filters.scoreId);
@@ -153,4 +158,18 @@ export function useScoreOptions(online: boolean, reload: number) {
   }, [online, reload]);
   const active = useMemo(() => (items ?? []).filter(score => score.active && !score.deletedAt), [items]);
   return { active, loaded: items !== null };
+}
+
+/** Tags and categories for the filter selects; archived ones are included so a selected one keeps its label. */
+export function useCatalogOptions(online: boolean, reload: number) {
+  const [options, setOptions] = useState<{ tags: TagRef[]; categories: TagRef[] }>({ tags: [], categories: [] });
+  useEffect(() => {
+    if (!online) return;
+    const controller = new AbortController();
+    Promise.all([request<{ items: TagRef[] }>('/api/v1/tags', { signal: controller.signal }), request<{ items: TagRef[] }>('/api/v1/categories', { signal: controller.signal })])
+      .then(([tags, categories]) => setOptions({ tags: tags.items, categories: categories.items }))
+      .catch(() => { if (!controller.signal.aborted) setOptions({ tags: [], categories: [] }); });
+    return () => controller.abort();
+  }, [online, reload]);
+  return options;
 }

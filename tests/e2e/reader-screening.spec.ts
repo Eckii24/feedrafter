@@ -19,14 +19,15 @@ test.describe('reader screening core paths', () => {
     const first = rowButton(page, /Erster Artikel/);
     await expect(first).toHaveAttribute('aria-expanded', 'false');
     await expect(row(page, 1).getByRole('button', { name: 'Nach Quelle filtern: Quelle Eins', exact: true })).toBeVisible();
-    await expect(first).toContainText('Technik');
+    await expect(row(page, 1).getByRole('button', { name: 'Nach Kategorie filtern: Technik', exact: true })).toBeVisible();
+    await expect(first).not.toContainText('Technik');
     await expect(first).toContainText('Facts: 1');
     await expect(first).toContainText('Signal: 55');
     await expect(first).not.toContainText('veraltet');
     await expect(rowButton(page, /Zweiter Artikel/)).toContainText('Signal: 55 (veraltet)');
     await expect(first).toContainText('Persönliche Relevanz: fehlgeschlagen');
     await expect(rowButton(page, /Schon gelesen/)).toBeHidden();
-    await expect(rowButton(page, /Video-Beitrag/)).toContainText('Video');
+    await expect(row(page, 3).getByRole('button', { name: 'Nach Videos filtern', exact: true })).toBeVisible();
   });
 
   test('read and mail toggles work in the list without opening the article', async ({ page }) => {
@@ -104,7 +105,7 @@ test.describe('reader screening core paths', () => {
     await rowButton(page, /Erster Artikel/).click();
     await page.getByRole('combobox', { name: 'Kategorie' }).selectOption(uuid(302));
     await expect(page.getByRole('status').filter({ hasText: 'Kategorie gespeichert.' })).toBeVisible();
-    await expect(rowButton(page, /Erster Artikel/)).toContainText('Politik');
+    await expect(row(page, 1).getByRole('button', { name: 'Nach Kategorie filtern: Politik', exact: true })).toBeVisible();
     expect(state.calls).toContain(`PATCH /api/v1/articles/${uuid(1)}/category`);
   });
 

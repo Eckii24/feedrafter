@@ -8,7 +8,7 @@ import { CheckIcon } from './icons';
 import { ReaderHeader } from './ReaderHeader';
 import { SettingsPage } from './SettingsPage';
 import { Toolbar } from './Toolbar';
-import { defaultFilters, message, useActivity, useArticleList, useListScores, useReaderDefaults, useScoreOptions, useSources, type Filters } from './data';
+import { defaultFilters, message, toggleFilters, useActivity, useArticleList, useCatalogOptions, useListScores, useReaderDefaults, useScoreOptions, useSources, type Filters, type OnFilter } from './data';
 import { useLiveUpdates, useOnline, type Changes } from './live';
 import { useKarakeep } from './useKarakeep';
 
@@ -52,6 +52,7 @@ export default function App() {
   const { activity, failed: activityFailed } = useActivity(online && reader, pulse);
   const sources = useSources(online && reader, optionsVersion);
   const scoreOptions = useScoreOptions(online && reader, optionsVersion);
+  const catalog = useCatalogOptions(online && reader, optionsVersion);
   const karakeep = useKarakeep(expandedId, online);
   const expandedRef = useRef<string | null>(null);
   expandedRef.current = expandedId;
@@ -113,6 +114,12 @@ export default function App() {
     setCursors([]);
     setNotice('');
   }
+  /** Toggles filters from a chip: applies `next`, or clears it when already applied. Always restarts at the first page. */
+  const onFilter: OnFilter = next => {
+    setFilters(current => ({ ...current, ...toggleFilters(current, next) }));
+    setCursors([]);
+    setNotice('');
+  };
   function refreshList() {
     setCursors([]);
     setNotice('');
@@ -223,7 +230,7 @@ export default function App() {
     <main className="mx-auto w-full max-w-5xl space-y-3 px-3 py-4 sm:px-6">
       {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Bereits geladene Artikel bleiben sichtbar; Änderungen und Importe sind nicht möglich.</p>}
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}
-      <Toolbar filters={filters} sources={sources} scores={scoreOptions.active} status={notice} onChange={changeFilters} />
+      <Toolbar filters={filters} sources={sources} tags={catalog.tags} categories={catalog.categories} scores={scoreOptions.active} status={notice} onChange={changeFilters} />
       <section aria-labelledby="list-heading" aria-busy={list.loading}>
         <div className="flex items-center justify-between gap-3">
           <h2 id="list-heading" className="text-base font-semibold">Artikel</h2>
@@ -235,11 +242,11 @@ export default function App() {
         {page && page.items.length === 0 && <p className="mt-3 rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-slate-600">Keine passenden Artikel. Ändere Suche oder Filter oder importiere neue Artikel.</p>}
         <ul className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           {page?.items.map(item => <ArticleRow key={item.id} article={item} expanded={expandedId === item.id} online={online} busy={!!busy[item.id]}
-            sourceName={sourceName(item.sourceId)} sourceIcon={sourceIcon(item.sourceId)} sourceSelected={!!filters.source && filters.source === item.sourceId}
-            onSource={source => changeFilters({ source: filters.source === source ? '' : source })} scores={listScores.scores[item.id]} scoresFailed={listScores.failed} definitions={scoreOptions.active}
+            sourceName={sourceName(item.sourceId)} sourceIcon={sourceIcon(item.sourceId)} filters={filters} onFilter={onFilter}
+            scores={listScores.scores[item.id]} scoresFailed={listScores.failed} definitions={scoreOptions.active}
             onToggle={toggleExpanded} onRead={article => void toggleRead(article)} onFavorite={article => void toggleFavorite(article)} onMail={article => void toggleMail(article)}>
             {expandedId === item.id && <ExpandedArticle article={item} online={online} token={token} scores={scoreOptions.active}
-              karakeep={karakeep} onCategoryChanged={category => patchArticle(item.id, { category })}
+              karakeep={karakeep} onCategoryChanged={category => { patchArticle(item.id, { category }); if (filters.category) setListStale(true); }}
               onFeedbackChanged={() => { void refreshRows([item.id]); if (filters.feedback) setListStale(true); }} />}
           </ArticleRow>)}
         </ul>

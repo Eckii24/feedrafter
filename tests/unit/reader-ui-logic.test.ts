@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { activitySummary } from '../../src/web/activity.js';
+import { defaultFilters, toggleFilters } from '../../src/web/filters.js';
 import { relativeTime } from '../../src/web/format.js';
 
 const idle = { worker: { state: 'online' as const }, counts: { running: 0, queued: 0, waiting: 0, paused: 0 } };
@@ -31,5 +32,15 @@ describe('relativeTime', () => {
   it('picks the largest fitting unit', () => {
     expect(relativeTime('2026-12-05T10:00:00Z', now)).toBe('vor 5 Minuten');
     expect(relativeTime('2026-12-05T08:05:00Z', now)).toBe('vor 2 Stunden');
+  });
+});
+
+describe('toggleFilters', () => {
+  it('applies a filter that is not set and clears one that is already applied', () => {
+    expect(toggleFilters(defaultFilters, { category: 'c1' })).toEqual({ category: 'c1' });
+    expect(toggleFilters({ ...defaultFilters, category: 'c1' }, { category: 'c2' })).toEqual({ category: 'c2' });
+    expect(toggleFilters({ ...defaultFilters, category: 'c1' }, { category: 'c1' })).toEqual({ category: '' });
+    expect(toggleFilters({ ...defaultFilters, summary: 'without' }, { summary: 'with' })).toEqual({ summary: 'with' });
+    expect(toggleFilters({ ...defaultFilters, summary: 'with' }, { summary: 'with' })).toEqual({ summary: '' });
   });
 });

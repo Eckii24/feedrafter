@@ -127,7 +127,7 @@ test('clicking the source filters separately from the article and combines with 
   await expect(row(page, 2)).toHaveCount(0);
   await expect(source).toHaveAttribute('aria-pressed', 'true');
   await expect(row(page, 1).getByRole('button', { name: /Artikel A/ })).toHaveAttribute('aria-expanded', 'false');
-  await page.getByRole('button', { name: /^Filter/ }).click();
+  await page.getByRole('button', { name: /^Filter\d*$/ }).click();
   const feedback = page.getByRole('combobox', { name: 'Eigenes Feedback' });
   await feedback.selectOption('with');
   await expect(row(page, 3)).toHaveCount(0);
@@ -135,9 +135,192 @@ test('clicking the source filters separately from the article and combines with 
   await feedback.selectOption('without');
   await expect(row(page, 1)).toHaveCount(0);
   await expect(row(page, 3)).toBeVisible();
-  await page.getByRole('button', { name: 'Quellenfilter entfernen: Quelle Eins' }).click();
+  await page.getByRole('button', { name: 'Filter entfernen: Quelle Quelle Eins' }).click();
   await feedback.selectOption('');
   await expect(row(page, 2)).toBeVisible();
+});
+
+test.describe('row chips and active filters', () => {
+  const filterable = () => [
+    article(1, { title: 'Erster Artikel' }),
+    article(2, { title: 'Politik-Artikel', category: { id: uuid(302), label: 'Politik' } }),
+    article(3, { title: 'Video-Clip', kind: 'video', hasFeedback: true }),
+    article(4, { title: 'Zusammengefasst', category: { id: uuid(302), label: 'Politik' } }),
+  ];
+  const chips = (page: Page) => page.getByRole('list', { name: 'Aktive Filter' });
+  const panelToggle = (page: Page) => page.getByRole('button', { name: /^Filter\d*$/ });
+
+  test('every chip is its own button outside the expand button and filters without expanding', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, filterable());
+    state.summaries[uuid(4)] = { status: 'current', text: 'Text', contentRevision: 1, limitation: null, completedAt: '2026-12-05T10:00:00Z' };
+    const queries = await recordLists(page);
+    await page.goto('/');
+    await expect(page.locator('li[data-article-id]')).toHaveCount(4);
+    // Nothing interactive is nested inside the expand button, and the scores stay inside it.
+    await expect(page.locator('button[aria-expanded] button')).toHaveCount(0);
+    await expect(row(page, 1).getByRole('button', { name: /Erster Artikel/ })).toContainText('Facts: 1');
+    await expect(row(page, 1).getByRole('button', { name: /Erster Artikel/ })).not.toContainText('Technik');
+
+    // Category
+    const category = row(page, 2).getByRole('button', { name: 'Nach Kategorie filtern: Politik', exact: true });
+    await expect(category).toHaveAttribute('aria-pressed', 'false');
+    await category.click();
+    await expect(page.locator('li[data-article-id]')).toHaveCount(2);
+    await expect(row(page, 1)).toHaveCount(0);
+    expect(queries.at(-1)!.get('category')).toBe(uuid(302));
+    await expect(category).toHaveAttribute('aria-pressed', 'true');
+    await expect(row(page, 2).getByRole('button', { name: /Politik-Artikel/ })).toHaveAttribute('aria-expanded', 'false');
+    await expect(chips(page).getByRole('button', { name: 'Filter entfernen: Kategorie Politik', exact: true })).toBeVisible();
+    await category.click();
+    await expect(page.locator('li[data-article-id]')).toHaveCount(4);
+    expect(queries.at(-1)!.has('category')).toBe(false);
+    await expect(chips(page)).toHaveCount(0);
+
+    // Video
+    const video = row(page, 3).getByRole('button', { name: 'Nach Videos filtern', exact: true });
+    await video.click();
+    await expect(page.locator('li[data-article-id]')).toHaveCount(1);
+    expect(queries.at(-1)!.get('kind')).toBe('video');
+    await expect(video).toHaveAttribute('aria-pressed', 'true');
+    await expect(chips(page).getByRole('button', { name: 'Filter entfernen: Art Video', exact: true })).toBeVisible();
+    await expect(row(page, 3).getByRole('button', { name: /Video-Clip/ })).toHaveAttribute('aria-expanded', 'false');
+
+    // Feedback combines with the video filter
+    await row(page, 3).getByRole('button', { name: 'Nach Feedback filtern', exact: true }).click();
+    expect(queries.at(-1)!.get('feedback')).toBe('true');
+    expect(queries.at(-1)!.get('kind')).toBe('video');
+    await expect(chips(page).getByRole('button')).toHaveCount(2);
+    await video.click();
+    await expect(page.locator('li[data-article-id]')).toHaveCount(1);
+    expect(queries.at(-1)!.has('kind')).toBe(false);
+    await row(page, 3).getByRole('button', { name: 'Nach Feedback filtern', exact: true }).click();
+    await expect(page.locator('li[data-article-id]')).toHaveCount(4);
+
+    // Summary
+    const summary = row(page, 4).getByRole('button', { name: 'Nach Zusammenfassung filtern', exact: true });
+    await summary.click();
+    await expect(page.locator('li[data-article-id]')).toHaveCount(1);
+    expect(queries.at(-1)!.get('summary')).toBe('true');
+    await expect(summary).toHaveAttribute('aria-pressed', 'true');
+    await expect(chips(page).getByRole('button', { name: 'Filter entfernen: Zusammenfassung mit', exact: true })).toBeVisible();
+    await expect(row(page, 4).getByRole('button', { name: /Zusammengefasst/ })).toHaveAttribute('aria-expanded', 'false');
+    await summary.click();
+    await expect(page.locator('li[data-article-id]')).toHaveCount(4);
+  });
+
+  test('a chip click restarts at page one and keeps the list stable until then', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, filterable());
+    const queries: URLSearchParams[] = [];
+    await page.route('**/api/v1/articles?**', route => {
+      const params = new URL(route.request().url()).searchParams;
+      queries.push(params);
+      // The first page offers a cursor; the filtered list ends.
+      return json(route, { items: [article(2, { title: 'Politik-Artikel', category: { id: uuid(302), label: 'Politik' } })], nextCursor: params.has('category') ? null : 'c2' });
+    });
+    await page.goto('/');
+    const bar = page.getByRole('region', { name: 'Listenaktionen' });
+    await bar.getByRole('button', { name: 'Weiter →' }).click();
+    await expect(bar.getByRole('navigation', { name: 'Seiten' })).toContainText('Seite 2');
+    expect(queries.at(-1)!.get('cursor')).toBe('c2');
+    await row(page, 2).getByRole('button', { name: 'Nach Kategorie filtern: Politik', exact: true }).click();
+    await expect(bar.getByRole('navigation', { name: 'Seiten' })).toContainText('Seite 1');
+    expect(queries.at(-1)!.get('category')).toBe(uuid(302));
+    expect(queries.at(-1)!.has('cursor')).toBe(false);
+    // A live event does not touch the list or the filter.
+    const before = queries.length;
+    await page.evaluate(id => window.__feed.emit({ type: 'article.changed', entityId: id }), uuid(2));
+    await expect(row(page, 2)).toBeVisible();
+    await page.waitForTimeout(1300);
+    expect(queries.length).toBe(before);
+  });
+
+  test('the toolbar offers active tags and non-archived categories and requests the chosen ones', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, filterable());
+    state.attached[uuid(1)] = [uuid(202)];
+    state.attached[uuid(2)] = [uuid(201), uuid(202)];
+    state.categories.push({ id: uuid(303), label: 'Archiv', archivedAt: '2026-01-01T00:00:00Z' }, { id: uuid(304), label: 'Alpha', archivedAt: null });
+    const queries = await recordLists(page);
+    await page.goto('/');
+    await expect(row(page, 1)).toBeVisible();
+    await panelToggle(page).click();
+    const tag = page.getByRole('combobox', { name: 'Schlagwort' });
+    const category = page.getByRole('combobox', { name: 'Kategorie' });
+    const summary = page.getByRole('combobox', { name: 'Zusammenfassung' });
+    await expect(tag.locator('option')).toHaveText(['Alle Schlagwörter', 'Kubernetes', 'Sicherheit']);
+    await expect(category.locator('option')).toHaveText(['Alle Kategorien', 'Alpha', 'Politik', 'Technik']);
+    await expect(summary.locator('option')).toHaveText(['Alle', 'Mit Zusammenfassung', 'Ohne Zusammenfassung']);
+
+    await tag.selectOption(uuid(202));
+    await expect(page.locator('li[data-article-id]')).toHaveCount(2);
+    expect(queries.at(-1)!.get('tag')).toBe(uuid(202));
+    await expect(panelToggle(page)).toContainText('1');
+    await category.selectOption(uuid(302));
+    await expect(page.locator('li[data-article-id]')).toHaveCount(1);
+    await expect(row(page, 2)).toBeVisible();
+    expect(queries.at(-1)!.get('category')).toBe(uuid(302));
+    await summary.selectOption('without');
+    await expect(row(page, 2)).toBeVisible();
+    expect(queries.at(-1)!.get('summary')).toBe('false');
+    await expect(panelToggle(page)).toContainText('3');
+    await summary.selectOption('with');
+    await expect(page.locator('li[data-article-id]')).toHaveCount(0);
+    expect(queries.at(-1)!.get('summary')).toBe('true');
+
+    // One removable chip per active filter, in panel order, each with its own accessible name.
+    await expect(chips(page).getByRole('button')).toHaveText(['Schlagwort: Sicherheit×', 'Kategorie: Politik×', 'Zusammenfassung: mit×']);
+    await chips(page).getByRole('button', { name: 'Filter entfernen: Zusammenfassung mit', exact: true }).click();
+    await expect(summary).toHaveValue('');
+    await expect(row(page, 2)).toBeVisible();
+    await chips(page).getByRole('button', { name: 'Filter entfernen: Kategorie Politik', exact: true }).click();
+    await expect(category).toHaveValue('');
+    await chips(page).getByRole('button', { name: 'Filter entfernen: Schlagwort Sicherheit', exact: true }).click();
+    await expect(tag).toHaveValue('');
+    await expect(chips(page)).toHaveCount(0);
+    await expect(page.locator('li[data-article-id]')).toHaveCount(4);
+    expect(['tag', 'category', 'summary'].some(key => queries.at(-1)!.has(key))).toBe(false);
+  });
+
+  test('all six filter kinds show as chips and the badge counts them', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, filterable());
+    state.sources.push({ id: uuid(402), title: 'Quelle Zwei', iconUrl: null });
+    await page.goto('/');
+    await expect(row(page, 1)).toBeVisible();
+    await panelToggle(page).click();
+    await page.getByRole('combobox', { name: 'Quelle' }).selectOption(uuid(401));
+    await page.getByRole('combobox', { name: 'Schlagwort' }).selectOption(uuid(201));
+    await page.getByRole('combobox', { name: 'Kategorie' }).selectOption(uuid(301));
+    await page.getByRole('combobox', { name: 'Art' }).selectOption('article');
+    await page.getByRole('combobox', { name: 'Zusammenfassung' }).selectOption('without');
+    await page.getByRole('combobox', { name: 'Eigenes Feedback' }).selectOption('with');
+    await expect(chips(page).getByRole('button')).toHaveText(['Quelle: Quelle Eins×', 'Schlagwort: Kubernetes×', 'Kategorie: Technik×', 'Art: Artikel×', 'Zusammenfassung: ohne×', 'Feedback: mit×']);
+    await expect(panelToggle(page)).toContainText('6');
+    for (const name of ['Quelle Quelle Eins', 'Schlagwort Kubernetes', 'Kategorie Technik', 'Art Artikel', 'Zusammenfassung ohne', 'Feedback mit']) {
+      await expect(chips(page).getByRole('button', { name: `Filter entfernen: ${name}`, exact: true })).toBeVisible();
+    }
+    await chips(page).getByRole('button', { name: 'Filter entfernen: Kategorie Technik', exact: true }).click();
+    await expect(chips(page).getByRole('button')).toHaveCount(5);
+    await expect(panelToggle(page)).toContainText('5');
+  });
+
+  test('phone: chips keep a 44 px touch target and do not overflow', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    const state = await mockReader(page, [article(3, { title: 'Video-Clip mit einem ziemlich langen Titel', kind: 'video', hasFeedback: true, category: { id: uuid(302), label: 'Eine sehr lange Kategorie mit vielen Wörtern darin' } })]);
+    state.summaries[uuid(3)] = { status: 'current', text: 'Text', contentRevision: 1, limitation: null, completedAt: '2026-12-05T10:00:00Z' };
+    await page.goto('/');
+    for (const name of ['Nach Kategorie filtern: Eine sehr lange Kategorie mit vielen Wörtern darin', 'Nach Videos filtern', 'Nach Zusammenfassung filtern', 'Nach Feedback filtern']) {
+      const box = (await row(page, 3).getByRole('button', { name, exact: true }).boundingBox())!;
+      expect(box.height, name).toBeGreaterThanOrEqual(44);
+      expect(box.x + box.width, name).toBeLessThanOrEqual(390);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const small = (await row(page, 3).getByRole('button', { name: 'Nach Videos filtern', exact: true }).boundingBox())!;
+    expect(small.height).toBeLessThan(44);
+  });
 });
 
 test.describe('favorites filter', () => {
@@ -175,7 +358,7 @@ test.describe('reader defaults', () => {
     await page.goto('/');
     await expect(page.getByRole('group', { name: 'Status' }).getByRole('button', { name: '★ Favoriten' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('combobox', { name: 'Sortierung' })).toHaveValue(`score:${uuid(102)}`);
-    await page.getByRole('button', { name: /^Filter/ }).click();
+    await page.getByRole('button', { name: /^Filter\d*$/ }).click();
     await expect(page.getByRole('combobox', { name: 'Richtung' })).toHaveValue('asc');
     await expect(page.locator('li[data-article-id]')).toHaveCount(2);
     expect(state.calls.indexOf('GET /api/v1/settings/reader')).toBeGreaterThanOrEqual(0);
