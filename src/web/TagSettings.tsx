@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { mutation, request } from './api';
-import { AUTOMATIC_TAG_CATALOG_LIMIT, NEW_TAGS_PER_ARTICLE, TAG_CLEANUP_TARGET } from '../shared/tag-policy';
+import type { TagPolicy } from '../shared/tag-policy';
 import type { SectionProps } from './CatalogSettings';
 import { changedParts, clearParts, parseOffset, type CatalogDraft } from './settings-logic';
 import { archivedBadge, catalogError, CreateForm, decimal, field, input, NoteText, offsetError, primary, SaveBar, secondary, SettingHelp, useCatalogWrites } from './settings-ui';
@@ -19,7 +19,7 @@ const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlge
  * Tags: searchable, sortable and paginated compact list. A row opens one inline editor with every
  * setting of the tag: name, manual offset, archiving and merging into another tag.
  */
-export function TagSettings({ online, revision, openId, onOpen, barSlot }: SectionProps & { revision: number }) {
+export function TagSettings({ online, revision, openId, onOpen, barSlot, policy, onActiveTags }: SectionProps & { revision: number; policy: TagPolicy | null; onActiveTags: (count: number) => void }) {
   const [draftQuery, setDraftQuery] = useState('');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('name');
@@ -50,9 +50,9 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot }: Secti
     const current = ++optionsSequence.current;
     try {
       const result = await request<{ items: TagRef[] }>('/api/v1/tags');
-      if (current === optionsSequence.current) setOptions(result.items);
+      if (current === optionsSequence.current) { setOptions(result.items); onActiveTags(result.items.filter(tag => !tag.archivedAt).length); }
     } catch { /* The merge target list stays as it was; the list itself reports load problems. */ }
-  }, []);
+  }, [onActiveTags]);
   useEffect(() => {
     if (online) void loadOptions();
     return () => { optionsSequence.current++; suggestionsSequence.current++; };
@@ -147,8 +147,8 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot }: Secti
     }}>
       <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-brand-800">Bereinigungsvorschläge</summary>
       <div className="space-y-3 pb-3 text-sm text-slate-700">
-        <p>Ab {AUTOMATIC_TAG_CATALOG_LIMIT} aktiven Schlagwörtern schlägt der Worker ähnlich benannte Tags vor, mit Ziel {TAG_CLEANUP_TARGET}. Erst nach deiner Bestätigung werden Zuordnungen und Stimmen übertragen und die Quell-Tags gelöscht.</p>
-        <p>Automatisch höchstens {NEW_TAGS_PER_ARTICLE} neue Tags pro Artikel und keine weiteren ab {AUTOMATIC_TAG_CATALOG_LIMIT}. Manuelles Anlegen bleibt möglich.</p>
+        <p>{policy ? `Ab ${policy.catalogLimit} aktiven Schlagwörtern schlägt der Worker ähnlich benannte Tags vor, mit Ziel ${policy.cleanupTarget}.` : 'Ab der eingestellten Obergrenze aktiver Schlagwörter schlägt der Worker ähnlich benannte Tags vor, mit dem eingestellten Ziel.'} Erst nach deiner Bestätigung werden Zuordnungen und Stimmen übertragen und die Quell-Tags gelöscht. Die Werte stellst du unter „Regeln für automatische Schlagwörter“ ein.</p>
+        <p>{policy ? (policy.newTagsPerArticle === 0 ? 'Automatisch werden keine neuen Tags angelegt.' : `Automatisch höchstens ${policy.newTagsPerArticle} neue Tags pro Artikel und keine weiteren ab ${policy.catalogLimit}.`) : 'Automatisch werden nur so viele neue Tags pro Artikel angelegt, wie die Regeln erlauben.'} Manuelles Anlegen bleibt möglich.</p>
         {suggestions?.length ? <ul className="divide-y divide-slate-200">
           {suggestions.map(({ target, sources }) => <li key={target.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <p className="min-w-0 wrap-anywhere"><strong>{target.label}</strong> behalten; {sources.map(tag => `„${tag.label}“`).join(', ')} zusammenführen.</p>

@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import { DEFAULT_TAG_POLICY, tagPolicyProblem, type TagPolicy } from '../../src/shared/tag-policy.js';
 import type { SavedSummary } from '../../src/web/api.js';
 import { createProcessingState, handleProcessing } from './processing-api';
 
@@ -45,6 +46,10 @@ function createState(articles: MockArticle[]) {
     halfLifeDays: 90,
     /** Limits, usage and import schedule behind the Verarbeitung tab; see processing-api.ts. */
     processing: createProcessingState(),
+    /** Answer of GET/PATCH /api/v1/settings/tag-policy; PATCH validates like the server and merges partial bodies. */
+    tagPolicy: { ...DEFAULT_TAG_POLICY } as TagPolicy,
+    /** When set, the next tag-policy PATCH fails with this status instead of saving. */
+    tagPolicyFailure: null as { status: number; message: string } | null,
     summaries: {} as Record<string, SavedSummary>,
     activity: {
       worker: { state: 'online', lastSeenAt: new Date().toISOString(), processing: 'enabled' },
@@ -171,6 +176,16 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
     if (path === '/api/v1/settings/preferences') {
       if (method === 'PATCH') state.halfLifeDays = Number(body.halfLifeDays);
       return json({ halfLifeDays: state.halfLifeDays });
+    }
+    if (path === '/api/v1/settings/tag-policy' && (method === 'GET' || method === 'PATCH')) {
+      if (method === 'PATCH') {
+        if (state.tagPolicyFailure) { const { status, message } = state.tagPolicyFailure; state.tagPolicyFailure = null; return json({ error: { code: status === 400 ? 'INVALID_REQUEST' : 'INTERNAL', message, requestId: 'r' } }, status); }
+        const next = { ...state.tagPolicy, ...body } as TagPolicy;
+        const problem = tagPolicyProblem(next);
+        if (problem) return json({ error: { code: 'INVALID_REQUEST', message: problem, requestId: 'r' } }, 400);
+        state.tagPolicy = next;
+      }
+      return json(state.tagPolicy);
     }
     if (method === 'GET' && path === '/api/v1/scores') return json({ items: scoreDefinitions });
     if (method === 'GET' && path === '/api/v1/sources') return json({ items: state.sources });

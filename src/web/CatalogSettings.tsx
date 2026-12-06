@@ -5,6 +5,7 @@ import { mutation, request } from './api';
 import { loadPreferences, type Preference } from './preferences';
 import { changedParts, clearParts, parseOffset, type CatalogDraft } from './settings-logic';
 import { archivedBadge, catalogError, CreateForm, decimal, field, input, NoteText, offlineNotice, offsetError, primary, protectedBadge, SaveBar, secondary, SettingHelp, useCatalogWrites } from './settings-ui';
+import { TagPolicySettings, useTagPolicy } from './TagPolicySettings';
 import { TagSettings } from './TagSettings';
 import { OffsetToggle, Votes } from './Weighting';
 
@@ -16,12 +17,15 @@ export type SectionProps = { online: boolean; openId: string | null; onOpen: (id
 export function CatalogSettings({ online, revision }: { online: boolean; revision: number }) {
   const [open, setOpen] = useState<{ kind: 'category' | 'tag'; id: string } | null>(null);
   const [barSlot, setBarSlot] = useState<HTMLElement | null>(null);
+  const [activeTags, setActiveTags] = useState<number | null>(null);
+  const tagPolicy = useTagPolicy(online);
   const openIn = (kind: 'category' | 'tag') => open?.kind === kind ? open.id : null;
   const onOpen = (kind: 'category' | 'tag') => (id: string | null) => setOpen(id ? { kind, id } : null);
   return <div className="space-y-10">
     {!online && <p role="status" className={offlineNotice}>Offline. Änderungen am Katalog sind nicht möglich.</p>}
     <CategorySection online={online} revision={revision} openId={openIn('category')} onOpen={onOpen('category')} barSlot={barSlot} />
-    <TagSettings online={online} revision={revision} openId={openIn('tag')} onOpen={onOpen('tag')} barSlot={barSlot} />
+    <TagPolicySettings online={online} activeTags={activeTags} state={tagPolicy} />
+    <TagSettings online={online} revision={revision} openId={openIn('tag')} onOpen={onOpen('tag')} barSlot={barSlot} policy={tagPolicy.policy} onActiveTags={setActiveTags} />
     <div ref={setBarSlot} />
   </div>;
 }
