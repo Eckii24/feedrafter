@@ -115,6 +115,88 @@ it('filters by saved non-neutral source or tag votes before paginating, not by n
   expect((await inject('GET', `/api/v1/articles/${negative}`)).json()).toMatchObject({ hasFeedback: true });
 });
 
+describe('tag, category and summary filters', () => {
+  async function fixture() {
+    const feed = await source('Filter feed');
+    const other = await source('Other filter feed');
+    const ids = {
+      a: await article(feed, 'a', '2026-08-01T00:00:00Z', { isFavorite: true }),
+      b: await article(feed, 'b', '2026-08-02T00:00:00Z'),
+      c: await article(feed, 'c', '2026-08-03T00:00:00Z'),
+      d: await article(feed, 'd', '2026-08-04T00:00:00Z'),
+      x: await article(other, 'x', '2026-08-05T00:00:00Z'),
+    };
+    const tag = async (label: string) => (await db.pool.query("insert into tags(label,key) values ($1,'') returning id", [`${label} ${randomUUID().slice(0, 8)}`])).rows[0].id as string;
+    const category = async (label: string) => (await db.pool.query('insert into categories(label) values ($1) returning id', [`${label} ${randomUUID().slice(0, 8)}`])).rows[0].id as string;
+    const t1 = await tag('One'); const t2 = await tag('Two');
+    const c1 = await category('Cat one'); const c2 = await category('Cat two');
+    await db.pool.query('insert into article_tags(article_id,tag_id) values ($1,$3),($2,$3),($2,$4),($5,$3)', [ids.a, ids.b, t1, t2, ids.x]);
+    await db.pool.query('update articles set category_id = $2 where id = any($1)', [[ids.a, ids.c], c1]);
+    await db.pool.query('update articles set category_id = $2 where id = $1', [ids.d, c2]);
+    await db.pool.query("insert into article_summaries(article_id,text,content_revision,completed_at) values ($1,'S',1,now()),($2,'S',1,now())", [ids.a, ids.d]);
+    const list = async (query: string) => (await inject('GET', `/api/v1/articles?source=${feed}&read=all&${query}`)).json() as { items: Array<{ title: string; hasSummary: boolean; category: { id: string } | null }>; nextCursor: string | null };
+    const titles = async (query: string) => (await list(query)).items.map(x => x.title);
+    return { feed, ids, t1, t2, c1, c2, list, titles };
+  }
+
+  it('filters by tag, category and saved summary, alone and combined', async () => {
+    const { t1, t2, c1, c2, list, titles, feed } = await fixture();
+    expect(await titles(`tag=${t1}`)).toEqual(['b', 'a']);
+    expect(await titles(`tag=${t2}`)).toEqual(['b']);
+    expect(await titles(`tag=${randomUUID()}`)).toEqual([]);
+    expect(await titles(`category=${c1}`)).toEqual(['c', 'a']);
+    expect(await titles(`category=${c2}`)).toEqual(['d']);
+    expect(await titles('summary=true')).toEqual(['d', 'a']);
+    expect(await titles('summary=false')).toEqual(['c', 'b']);
+    expect((await list('summary=true')).items.every(x => x.hasSummary)).toBe(true);
+    expect((await list(`category=${c1}`)).items.every(x => x.category?.id === c1)).toBe(true);
+    // Filters narrow each other; the tag join never duplicates an article that carries several tags.
+    expect(await titles(`tag=${t1}&category=${c1}`)).toEqual(['a']);
+    expect(await titles(`tag=${t1}&summary=false`)).toEqual(['b']);
+    expect(await titles(`tag=${t1}&category=${c2}`)).toEqual([]);
+    expect(await titles(`category=${c1}&summary=true&favorite=true`)).toEqual(['a']);
+    expect(await titles(`tag=${t1}&category=${c1}&summary=true&kind=article`)).toEqual(['a']);
+    expect(await titles(`tag=${t1}&kind=video`)).toEqual([]);
+    // The source filter still applies: the tagged article of the other feed is excluded.
+    expect((await inject('GET', `/api/v1/articles?read=all&tag=${t1}`)).json().items).toHaveLength(3);
+    expect((await inject('GET', `/api/v1/articles?read=all&source=${feed}&tag=${t1}`)).json().items).toHaveLength(2);
+  });
+
+  it('rejects malformed values', async () => {
+    for (const query of ['tag=nope', 'tag=', 'category=nope', 'category=1234', 'summary=maybe', 'summary=1x']) {
+      expect((await inject('GET', `/api/v1/articles?${query}`)).statusCode, query).toBe(400);
+    }
+  });
+
+  it('binds cursors to tag, category and summary', async () => {
+    const { t1, t2, c1, c2, list, feed } = await fixture();
+    const get = async (query: string) => (await inject('GET', `/api/v1/articles?source=${feed}&read=all&limit=1&${query}`)).statusCode;
+    for (const [filter, other] of [[`tag=${t1}`, `tag=${t2}`], [`category=${c1}`, `category=${c2}`], ['summary=true', 'summary=false']] as const) {
+      const page = await list(`limit=1&${filter}`);
+      expect(page.nextCursor, filter).not.toBeNull();
+      expect(await get(`${filter}&cursor=${page.nextCursor}`), filter).toBe(200);
+      expect(await get(`${other}&cursor=${page.nextCursor}`), `${filter} -> ${other}`).toBe(400);
+      expect(await get(`cursor=${page.nextCursor}`), `${filter} -> none`).toBe(400);
+      const plain = await list('limit=1');
+      expect(await get(`${filter}&cursor=${plain.nextCursor}`), `none -> ${filter}`).toBe(400);
+    }
+    // Adding a filter to a paged list invalidates its cursor as well.
+    const tagged = await list(`limit=1&tag=${t1}`);
+    expect(await get(`tag=${t1}&category=${c1}&cursor=${tagged.nextCursor}`)).toBe(400);
+    expect(await get(`tag=${t1}&summary=false&cursor=${tagged.nextCursor}`)).toBe(400);
+  });
+
+  it('pages a filtered list to the end on every sort order', async () => {
+    const { ids, t1, feed } = await fixture();
+    for (const sort of ['date', 'title'] as const) for (const direction of ['asc', 'desc'] as const) {
+      const seen: string[] = []; let cursor: string | undefined;
+      do { const page = await listReaderArticles(db.db, { read: 'all', sort, direction, limit: 1, source: feed, tag: t1, ...(cursor ? { cursor } : {}) }); seen.push(...page.items.map(x => x.id)); cursor = page.nextCursor ?? undefined; } while (cursor);
+      expect(seen, `${sort} ${direction}`).toHaveLength(2);
+      expect(new Set(seen), `${sort} ${direction}`).toEqual(new Set([ids.a, ids.b]));
+    }
+  });
+});
+
 describe('reader defaults', () => {
   const def = { read: 'unread', sort: 'date', scoreId: null, direction: 'desc' };
   const score = async (active = true) => (await db.pool.query("insert into score_definitions(name, description, prompt, active) values ($1, 'd', 'p', $2) returning id", [`Reader ${randomUUID().slice(0, 8)}`, active])).rows[0].id as string;

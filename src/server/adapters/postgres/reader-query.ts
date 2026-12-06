@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto';
 import { sql, type SQL } from 'drizzle-orm';
 import type { Database } from './client.js';
 import { articleHasFeedback } from './reader-store.js';
-import { articles, articleScores, articleSummaries, categories, scoreDefinitions } from './schema/index.js';
+import { articles, articleScores, articleSummaries, articleTags, categories, scoreDefinitions } from './schema/index.js';
 
 export interface ReaderQuery {
   read: 'unread' | 'read' | 'all'; sort: 'date' | 'title' | 'score'; direction: 'asc' | 'desc'; limit: number;
   source?: string; kind?: 'article' | 'video'; title?: string; cursor?: string; scoreId?: string; favorite?: boolean; feedback?: boolean;
+  tag?: string; category?: string; summary?: boolean;
 }
 type Cursor = { v: 1; fingerprint: string; date: string; id: string; title: string | null }
   | { v: 2; fingerprint: string; date: string; id: string; titleHash: string | null }
@@ -14,8 +15,9 @@ type Cursor = { v: 1; fingerprint: string; date: string; id: string; title: stri
 export class InvalidCursor extends Error {}
 const dateKey = sql`coalesce(${articles.publishedAt}, ${articles.importedAt})`;
 const titleKey = sql`lower(${articles.title})`;
+const articleHasSummary = sql<boolean>`exists (select 1 from ${articleSummaries} where ${articleSummaries.articleId} = ${articles.id})`;
 function fingerprint(query: ReaderQuery): string {
-  return createHash('sha256').update(JSON.stringify([query.read, query.sort, query.direction, query.source ?? null, query.kind ?? null, query.title ?? null, ...(query.sort === 'score' || query.scoreId ? [query.scoreId ?? null] : []), ...(query.favorite ? ['favorite'] : []), ...(query.feedback === undefined ? [] : ['feedback', query.feedback])])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([query.read, query.sort, query.direction, query.source ?? null, query.kind ?? null, query.title ?? null, ...(query.sort === 'score' || query.scoreId ? [query.scoreId ?? null] : []), ...(query.favorite ? ['favorite'] : []), ...(query.feedback === undefined ? [] : ['feedback', query.feedback]), ...(query.tag ? ['tag', query.tag] : []), ...(query.category ? ['category', query.category] : []), ...(query.summary === undefined ? [] : ['summary', query.summary])])).digest('hex');
 }
 function decode(value: string, query: ReaderQuery): Cursor {
   try {
@@ -53,6 +55,9 @@ async function listReaderArticlesInTransaction(db: Pick<Database, 'execute'>, qu
   if (query.read !== 'all') predicates.push(sql`${articles.isRead} = ${query.read === 'read'}`);
   if (query.favorite) predicates.push(sql`${articles.isFavorite}`);
   if (query.feedback !== undefined) predicates.push(sql`${articleHasFeedback} = ${query.feedback}`);
+  if (query.summary !== undefined) predicates.push(sql`${articleHasSummary} = ${query.summary}`);
+  if (query.tag) predicates.push(sql`exists (select 1 from ${articleTags} where ${articleTags.articleId} = ${articles.id} and ${articleTags.tagId} = ${query.tag}::uuid)`);
+  if (query.category) predicates.push(sql`${articles.categoryId} = ${query.category}::uuid`);
   if (query.source) predicates.push(sql`${articles.sourceId} = ${query.source}::uuid`);
   if (query.kind) predicates.push(sql`${articles.kind} = ${query.kind}`);
   if (query.title) predicates.push(sql`${articles.title} ilike ${'%' + query.title.replace(/[\\%_]/g, '\\$&') + '%'} escape '\\'`);
@@ -93,7 +98,7 @@ async function listReaderArticlesInTransaction(db: Pick<Database, 'execute'>, qu
   const where = predicates.length ? sql`where ${sql.join(predicates, sql` and `)}` : sql``;
   const scoreJoin = query.sort === 'score' ? sql`left join ${articleScores} on ${articleScores.articleId} = ${articles.id} and ${articleScores.scoreId} = ${query.scoreId}::uuid` : sql``;
   const scoreValue = query.sort === 'score' ? sql`${articleScores.value}` : sql`null::float8`;
-  const result = await db.execute(sql`select ${articles.id} as id, ${articles.contextId} as "contextId", ${articles.freshrssId} as "freshrssId", ${articles.sourceId} as "sourceId", ${articles.title} as title, ${articles.url} as url, ${articles.author} as author, ${articles.publishedAt} as "publishedAt", ${articles.importedAt} as "importedAt", ${articles.kind} as kind, ${articles.isRead} as "isRead", ${articles.isFavorite} as "isFavorite", ${articles.mailState} as "mailState", exists(select 1 from ${articleSummaries} where ${articleSummaries.articleId} = ${articles.id}) as "hasSummary", ${articleHasFeedback} as "hasFeedback", to_char(${dateKey} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "cursorDate", ${titleKey} as "cursorTitle", ${scoreValue} as "scoreValue", ${categories.id} as "categoryId", ${categories.label} as "categoryLabel" from ${articles} ${scoreJoin} left join ${categories} on ${categories.id} = ${articles.categoryId} ${where} order by ${order} limit ${query.limit + 1}`);
+  const result = await db.execute(sql`select ${articles.id} as id, ${articles.contextId} as "contextId", ${articles.freshrssId} as "freshrssId", ${articles.sourceId} as "sourceId", ${articles.title} as title, ${articles.url} as url, ${articles.author} as author, ${articles.publishedAt} as "publishedAt", ${articles.importedAt} as "importedAt", ${articles.kind} as kind, ${articles.isRead} as "isRead", ${articles.isFavorite} as "isFavorite", ${articles.mailState} as "mailState", ${articleHasSummary} as "hasSummary", ${articleHasFeedback} as "hasFeedback", to_char(${dateKey} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "cursorDate", ${titleKey} as "cursorTitle", ${scoreValue} as "scoreValue", ${categories.id} as "categoryId", ${categories.label} as "categoryLabel" from ${articles} ${scoreJoin} left join ${categories} on ${categories.id} = ${articles.categoryId} ${where} order by ${order} limit ${query.limit + 1}`);
   const rows = result.rows as Array<Record<string, unknown> & { id: string; cursorDate: string; cursorTitle: string | null; scoreValue: number | null; categoryId: string | null; categoryLabel: string | null }>;
   const more = rows.length > query.limit;
   const page = rows.slice(0, query.limit);
