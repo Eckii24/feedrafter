@@ -128,12 +128,17 @@ test('rejects a non-positive half-life without a request', async ({ page }) => {
 });
 
 test('a failed load disables the forms until retried', async ({ page }) => {
-  let reads = 0;
+  // The reader also reads these defaults on app start; only the first read from the settings page fails.
+  let failNext = false;
   await mockSettingsApi(page, async (route, path, method) => {
-    if (path === '/api/v1/settings/reader' && method === 'GET' && ++reads === 1) { await route.fulfill({ status: 500, json: { error: { message: 'Reader read failed' } } }); return true; }
+    if (path === '/api/v1/settings/reader' && method === 'GET' && failNext) { failNext = false; await route.fulfill({ status: 500, json: { error: { message: 'Reader read failed' } } }); return true; }
     return false;
   });
-  await openGeneral(page);
+  const readerDefaults = page.waitForResponse(response => response.url().endsWith('/api/v1/settings/reader'));
+  await page.goto('/');
+  await readerDefaults;
+  failNext = true;
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Reader read failed');
   await expect(page.getByRole('button', { name: 'Standardansicht speichern' })).toBeDisabled();
   await page.getByRole('button', { name: 'Erneut laden' }).click();
