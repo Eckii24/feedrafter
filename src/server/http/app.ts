@@ -45,8 +45,9 @@ const catalogCreateBody = { type: 'object', additionalProperties: false, require
 const catalogPatchBody = { oneOf: [catalogCreateBody, { type: 'object', additionalProperties: false, required: ['archived'], properties: { archived: { const: true } } }] } as const;
 const scoreTextFields = { name: 200, description: 2000, prompt: 10000 } as const;
 const scoreBooleanFields = ['active', 'includeTitle', 'includeContent', 'includeCategory', 'includeTagWeights', 'includeSourceWeight'] as const;
-const scoreProperties = { name: { type: 'string', minLength: 1, maxLength: 200, pattern: '\\S' }, description: { type: 'string', minLength: 1, maxLength: 2000, pattern: '\\S' }, prompt: { type: 'string', minLength: 1, maxLength: 10000, pattern: '\\S' }, ...Object.fromEntries(scoreBooleanFields.map(key => [key, { type: 'boolean' }])) };
-const scoreBody = { type: 'object', additionalProperties: false, required: Object.keys(scoreProperties), properties: scoreProperties };
+const scoreProperties = { name: { type: 'string', minLength: 1, maxLength: 200, pattern: '\\S' }, description: { type: 'string', minLength: 1, maxLength: 2000, pattern: '\\S' }, prompt: { type: 'string', minLength: 1, maxLength: 10000, pattern: '\\S' }, autoSummaryMinScore: { type: ['number', 'null'], minimum: 0, maximum: 100 }, ...Object.fromEntries(scoreBooleanFields.map(key => [key, { type: 'boolean' }])) };
+// autoSummaryMinScore is optional on creation (null) so clients written before it keep working.
+const scoreBody = { type: 'object', additionalProperties: false, required: Object.keys(scoreProperties).filter(key => key !== 'autoSummaryMinScore'), properties: scoreProperties };
 const scorePatchBody = { type: 'object', additionalProperties: false, minProperties: 1, properties: scoreProperties };
 const scoreRecord = { type: 'object', required: ['id', ...Object.keys(scoreProperties), 'deletedAt'], properties: { id: uuid, ...scoreProperties, name: { type: 'string' }, description: { type: 'string' }, prompt: { type: 'string' }, deletedAt: nullableString } };
 const catalogRecord = (kind: 'categories' | 'tags') => ({ type: 'object', required: kind === 'tags' ? ['id', 'label', 'key', 'archivedAt'] : ['id', 'label', 'archivedAt'], properties: { id: uuid, label: { type: 'string' }, ...(kind === 'tags' ? { key: { type: 'string' } } : {}), archivedAt: nullableString } });
@@ -70,7 +71,7 @@ const summarySchema = { oneOf: [
 const mailContentSchema = { type: 'object', required: ['status', 'text', 'quality', 'limitation', 'failureCode', 'sourceUrl', 'capturedAt'], properties: { status: { enum: ['missing', 'limited', 'available'] }, text: nullableString, quality: nullableString, limitation: nullableString, failureCode: nullableString, sourceUrl: nullableString, capturedAt: nullableString } } as const;
 const missingContentSchema = { type: 'object', required: ['status', 'text'], properties: { status: { const: 'missing' }, text: { type: 'null' } } } as const;
 // Bump with every new migration (drizzle/meta/_journal.json "when").
-const LATEST_MIGRATION_VERSION = '1796559783418';
+const LATEST_MIGRATION_VERSION = '1796564966393';
 const mailItemSchema = { type: 'object', required: ['id', 'url', 'title', 'sourceId', 'sourceTitle', 'author', 'publishedAt', 'importedAt', 'kind', 'selectedAt', 'content', 'transcript', 'summary'], properties: { id: uuid, url: nullableString, title: nullableString, sourceId: nullableString, sourceTitle: nullableString, author: nullableString, publishedAt: nullableString, importedAt: { type: 'string' }, kind: { enum: ['article', 'video'] }, selectedAt: { type: 'string' }, content: mailContentSchema, transcript: missingContentSchema, summary: { oneOf: [missingContentSchema, { type: 'object', required: ['status', 'text'], properties: { status: { enum: ['available', 'limited'] }, text: { type: 'string' } } }] } } } as const;
 const runSchema = { type: 'object', required: ['id', 'contextId', 'status', 'phase', 'fetchedCount', 'confirmedCount', 'pendingCount', 'startedAt', 'endedAt', 'errorCode'], properties: {
   id: uuid, contextId: uuid, status: { type: 'string' }, phase: { type: 'string' }, fetchedCount: { type: 'integer' }, confirmedCount: { type: 'integer' }, pendingCount: { type: 'integer' }, startedAt: { type: 'string' }, endedAt: nullableString, errorCode: nullableString,
@@ -228,7 +229,7 @@ export async function buildHttpApp(deps: HttpDependencies) {
   }
   const scoreErrors = { 400: errorSchema, 403: errorSchema, 404: errorSchema, 409: errorSchema, 500: errorSchema };
   app.get('/api/v1/scores', { schema: { response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: scoreRecord } } }, ...scoreErrors } } }, async () => ({ items: await catalog.listScoreDefinitions() }));
-  app.post<{ Body: ScoreDefinitionInput }>('/api/v1/scores', { schema: { body: scoreBody, response: { 201: scoreRecord, ...scoreErrors } } }, async (request, reply) => reply.code(201).send(await catalog.createScoreDefinition(request.body)));
+  app.post<{ Body: Omit<ScoreDefinitionInput, 'autoSummaryMinScore'> & { autoSummaryMinScore?: number | null } }>('/api/v1/scores', { schema: { body: scoreBody, response: { 201: scoreRecord, ...scoreErrors } } }, async (request, reply) => reply.code(201).send(await catalog.createScoreDefinition({ ...request.body, autoSummaryMinScore: request.body.autoSummaryMinScore ?? null })));
   app.patch<{ Params: { id: string }; Body: Partial<ScoreDefinitionInput> }>('/api/v1/scores/:id', { schema: { params: idParams, body: scorePatchBody, response: { 200: scoreRecord, ...scoreErrors } } }, async (request, reply) => {
     const row = await catalog.updateScoreDefinition(request.params.id, request.body);
     if (row) return row;

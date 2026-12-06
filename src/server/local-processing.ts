@@ -6,7 +6,7 @@ import { createPiClassifier, createPiCodexGenerator } from './adapters/pi/runtim
 import { startArticleWorkers } from './adapters/postgres/article-worker.js';
 import type { Database } from './adapters/postgres/client.js';
 import { startExplicitPreparationWorker } from './adapters/postgres/explicit-article-processing.js';
-import { recoverInterruptedSummaries, startSummaryWorker } from './adapters/postgres/summary-jobs.js';
+import { recoverInterruptedSummaries, startSummaryWorker, SummaryRequests } from './adapters/postgres/summary-jobs.js';
 import { assertInferenceQueuesProvisioned, recoverInterruptedInference, startInferenceSweeper } from './adapters/postgres/inference-recovery.js';
 import { startAutomaticImportProcessing } from './adapters/postgres/import-jobs.js';
 import { startScoreWorker } from './adapters/postgres/score-worker.js';
@@ -94,7 +94,7 @@ export async function startLocalProcessing(deps: { db: Database; pool: pg.Pool; 
   const quality = createArticleQualityClassifier(ai, gatePolicy);
   const articles = await startArticleWorkers({ db, pool, boss, ai, resolveCategoryModel: async () => gatePolicy, resolveTagModel: async () => tagPolicy });
   try {
-    const scores = await startScoreWorker({ db, pool, boss, ai, resolveModels: async () => ({ classifier: scorePolicy, generator: longTextPolicy }) });
+    const scores = await startScoreWorker({ db, pool, boss, ai, resolveModels: async () => ({ classifier: scorePolicy, generator: longTextPolicy }), ...(summaryEnabled ? { summaries: new SummaryRequests(db) } : {}) });
     try {
       const web = overrides?.web ?? createPublicWeb();
       const automatic = await startAutomaticImportProcessing({ db, pool, boss, web, classifier: quality });

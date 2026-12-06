@@ -117,7 +117,9 @@ export const scoreDefinitions = pgTable("score_definitions", {
   includeSourceWeight: boolean("include_source_weight").notNull().default(false),
   /** Five descriptive levels for 0/25/50/75/100; null uses generic defaults. */
   levels: jsonb().$type<string[]>(),
-}, (t) => [check("score_definition_levels", sql`${t.levels} is null or (jsonb_typeof(${t.levels}) = 'array' and jsonb_array_length(${t.levels}) = 5)`), check("score_definition_nonempty", sql`length(trim(${t.name})) > 0 and length(trim(${t.prompt})) > 0`)]);
+  /** Request a summary automatically when a new result reaches this value; null disables it. */
+  autoSummaryMinScore: doublePrecision("auto_summary_min_score"),
+}, (t) => [check("score_definition_auto_summary", sql`${t.autoSummaryMinScore} is null or (${t.autoSummaryMinScore} >= 0 and ${t.autoSummaryMinScore} <= 100)`), check("score_definition_levels", sql`${t.levels} is null or (jsonb_typeof(${t.levels}) = 'array' and jsonb_array_length(${t.levels}) = 5)`), check("score_definition_nonempty", sql`length(trim(${t.name})) > 0 and length(trim(${t.prompt})) > 0`)]);
 
 export const scoreCategoryPrompts = pgTable("score_category_prompts", {
   scoreId: uuid("score_id").notNull().references(() => scoreDefinitions.id),

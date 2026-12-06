@@ -26,7 +26,7 @@ it('validates and soft-deletes score definitions without changing historical sco
   const app = await buildHttpApp({ db: database.db, pool: database.pool, origin: 'http://localhost:3000', trustedProxies: [] });
   const headers = { host: 'localhost:3000' };
   const call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, payload?: object) => app.inject({ method, url: `/api/v1/scores${path}`, headers, ...(payload === undefined ? {} : { payload }) });
-  const input = { name: 'Useful', description: 'Description', prompt: 'Prompt', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false };
+  const input = { name: 'Useful', description: 'Description', prompt: 'Prompt', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, autoSummaryMinScore: null };
   try {
     await app.ready();
     const paths = app.swagger().paths!;
@@ -74,7 +74,7 @@ it('validates and soft-deletes score definitions without changing historical sco
 it('persists category prompt overrides and rejects invalid or unavailable targets atomically', async () => {
   const app = await buildHttpApp({ db: database.db, pool: database.pool, origin: 'http://localhost:3000', trustedProxies: [] });
   const store = new CatalogStore(database.db);
-  const score = await store.createScoreDefinition({ name: 'Overrides', description: 'Description', prompt: 'Global', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false });
+  const score = await store.createScoreDefinition({ name: 'Overrides', description: 'Description', prompt: 'Global', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, autoSummaryMinScore: null });
   const category = await store.createCategory(`Override ${randomUUID()}`);
   const archived = await store.createCategory(`Archived ${randomUUID()}`);
   await store.archiveCategory(archived.id, new Date());
@@ -115,5 +115,44 @@ it('persists category prompt overrides and rejects invalid or unavailable target
     expect((await call('DELETE', `${base}/${category.id}`, {})).statusCode).toBe(409);
     expect((await database.pool.query('select prompt from score_category_prompts where score_id = $1', [score.id])).rows).toEqual([{ prompt: 'Preserved' }]);
     expect((await database.pool.query('select count(*)::int as n from processing_tasks')).rows[0].n).toBe(tasks);
+  } finally { await app.close(); }
+}, 30000);
+
+it('round-trips the automatic summary threshold, validates its range and leaves the catalog epoch alone', async () => {
+  const app = await buildHttpApp({ db: database.db, pool: database.pool, origin: 'http://localhost:3000', trustedProxies: [] });
+  const headers = { host: 'localhost:3000' };
+  const call = (method: 'GET' | 'POST' | 'PATCH', path: string, payload?: object) => app.inject({ method, url: `/api/v1/scores${path}`, headers, ...(payload === undefined ? {} : { payload }) });
+  const legacy = { name: 'Threshold', description: 'Description', prompt: 'Prompt', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false };
+  const epoch = async () => (await database.pool.query('select revision from catalog_epoch where id=1')).rows[0].revision as number;
+  try {
+    // Clients written before the field existed still create definitions; the threshold is off.
+    const plain = await call('POST', '', legacy);
+    expect(plain.statusCode, plain.body).toBe(201);
+    expect(plain.json().autoSummaryMinScore).toBeNull();
+    for (const bad of [101, -1, 100.5, 'x', [], {}]) {
+      expect((await call('POST', '', { ...legacy, autoSummaryMinScore: bad })).statusCode, JSON.stringify(bad)).toBe(400);
+      expect((await call('PATCH', `/${plain.json().id}`, { autoSummaryMinScore: bad })).statusCode, JSON.stringify(bad)).toBe(400);
+    }
+    expect((await call('GET', '')).json().items.find((item: { id: string }) => item.id === plain.json().id).autoSummaryMinScore).toBeNull();
+    for (const edge of [0, 80, 99.5, 100]) {
+      const created = await call('POST', '', { ...legacy, autoSummaryMinScore: edge });
+      expect(created.statusCode, created.body).toBe(201);
+      expect(created.json().autoSummaryMinScore).toBe(edge);
+    }
+    const id = plain.json().id as string;
+    const before = await epoch();
+    const tasksBefore = (await database.pool.query('select count(*)::int n from processing_tasks')).rows[0].n;
+    const patched = await call('PATCH', `/${id}`, { autoSummaryMinScore: 55.5 });
+    expect(patched.json()).toMatchObject({ autoSummaryMinScore: 55.5, name: 'Threshold' });
+    expect((await call('GET', '')).json().items).toContainEqual(expect.objectContaining({ id, autoSummaryMinScore: 55.5 }));
+    expect((await call('PATCH', `/${id}`, { autoSummaryMinScore: null })).json().autoSummaryMinScore).toBeNull();
+    // The threshold changes no score input: in-flight score tasks stay valid.
+    expect(await epoch()).toBe(before);
+    expect((await call('PATCH', `/${id}`, { prompt: 'Changed' })).statusCode).toBe(200);
+    expect(await epoch()).toBe(before + 1);
+    // The database refuses out-of-range values on its own.
+    await expect(database.pool.query('update score_definitions set auto_summary_min_score=100.01 where id=$1', [id])).rejects.toThrow(/score_definition_auto_summary/);
+    await expect(database.pool.query('update score_definitions set auto_summary_min_score=-0.01 where id=$1', [id])).rejects.toThrow(/score_definition_auto_summary/);
+    expect((await database.pool.query('select count(*)::int n from processing_tasks')).rows[0].n).toBe(tasksBefore);
   } finally { await app.close(); }
 }, 30000);

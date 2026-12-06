@@ -6,7 +6,8 @@ import { archivedBadge, SettingHelp } from './settings-ui';
 
 type Score = ScoreDefinitionInput & { id: string; deletedAt: string | null };
 type Category = { id: string; label: string; archivedAt: string | null };
-const empty: ScoreDefinitionInput = { name: '', description: '', prompt: '', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false };
+const empty: ScoreDefinitionInput = { name: '', description: '', prompt: '', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, autoSummaryMinScore: null };
+const defaultAutoSummaryScore = 80;
 const flags = [
   ['active', 'Aktiv', 'Nur aktive Bewertungen können neu berechnet und für die Sortierung der Artikel gewählt werden. Deaktivieren löscht keine Ergebnisse.'],
   ['includeTitle', 'Titel einbeziehen', 'Gibt den Artikeltitel als eigenes Feld an das Modell weiter.'],
@@ -169,8 +170,11 @@ function CategoryPrompts({ score, categories, online, disabled }: { score: Score
 
 function ScoreForm({ initial, title, submitLabel, disabled, save, remove, register }: { initial: ScoreDefinitionInput; title: string; submitLabel: string; disabled: boolean; save: (value: ScoreDefinitionInput) => Promise<boolean>; remove?: () => Promise<boolean>; register: (action: string, node: HTMLButtonElement | null) => void }) {
   const promptId = useId();
-  const [draft, setDraft] = useState<ScoreDefinitionInput>(() => ({ name: initial.name, description: initial.description, prompt: initial.prompt, active: initial.active, includeTitle: initial.includeTitle, includeContent: initial.includeContent, includeCategory: initial.includeCategory, includeTagWeights: initial.includeTagWeights, includeSourceWeight: initial.includeSourceWeight }));
-  return <form onSubmit={e => { e.preventDefault(); void save(draft).then(ok => { if (ok && !remove) setDraft(empty); }); }} className={remove ? undefined : 'rounded-xl border border-slate-200 bg-white p-4'}>
+  const [draft, setDraft] = useState<ScoreDefinitionInput>(() => ({ name: initial.name, description: initial.description, prompt: initial.prompt, active: initial.active, includeTitle: initial.includeTitle, includeContent: initial.includeContent, includeCategory: initial.includeCategory, includeTagWeights: initial.includeTagWeights, includeSourceWeight: initial.includeSourceWeight, autoSummaryMinScore: initial.autoSummaryMinScore ?? null }));
+  // The threshold is typed as text so it can be cleared while editing; a valid number is copied into the draft.
+  const [threshold, setThreshold] = useState(String(initial.autoSummaryMinScore ?? defaultAutoSummaryScore));
+  const reset = () => { setDraft(empty); setThreshold(String(defaultAutoSummaryScore)); };
+  return <form onSubmit={e => { e.preventDefault(); void save(draft).then(ok => { if (ok && !remove) reset(); }); }} className={remove ? undefined : 'rounded-xl border border-slate-200 bg-white p-4'}>
     <fieldset disabled={disabled} className="min-w-0 space-y-3"><legend className="text-sm font-semibold text-slate-900">{title}</legend>
       <label className={field}>Name<input required maxLength={200} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} className={input} /></label>
       <label className={field}>Beschreibung<textarea required maxLength={2000} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} className={area} /></label>
@@ -184,6 +188,21 @@ function ScoreForm({ initial, title, submitLabel, disabled, save, remove, regist
         beside={<label className="flex min-h-11 min-w-0 items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-5 shrink-0" checked={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.checked })} />{label}</label>}>
         {help}
       </SettingHelp>)}</div>
+      <div className="space-y-2">
+        <SettingHelp topic="Automatisch zusammenfassen"
+          beside={<label className="flex min-h-11 min-w-0 items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-5 shrink-0" checked={draft.autoSummaryMinScore !== null}
+            onChange={e => {
+              const value = Number(threshold);
+              const valid = threshold.trim() !== '' && Number.isFinite(value);
+              if (e.target.checked && !valid) setThreshold(String(defaultAutoSummaryScore));
+              setDraft({ ...draft, autoSummaryMinScore: !e.target.checked ? null : valid ? value : defaultAutoSummaryScore });
+            }} />Automatisch zusammenfassen</label>}>
+          Erreicht ein neues Ergebnis dieser Bewertung mindestens den Wert „ab Score“, wird automatisch eine Zusammenfassung angefordert, sofern der Artikel noch keine hat. Das verbraucht Kontingent wie eine manuelle Anforderung. Vorhandene Ergebnisse werden nicht nachträglich zusammengefasst.
+        </SettingHelp>
+        {draft.autoSummaryMinScore !== null && <label className={`${field} sm:max-w-48`}>ab Score
+          <input type="number" required min={0} max={100} step="any" inputMode="decimal" value={threshold} className={input}
+            onChange={e => { setThreshold(e.target.value); const value = Number(e.target.value); if (e.target.value.trim() !== '' && Number.isFinite(value)) setDraft({ ...draft, autoSummaryMinScore: value }); }} /></label>}
+      </div>
       <div className="flex flex-wrap gap-2">
         <button ref={node => register(remove ? 'save' : 'create', node)} type="submit" className={primary}>{submitLabel}</button>
         {remove && <button ref={node => register('delete', node)} type="button" onClick={() => void remove()} className={secondary}>Bewertung löschen</button>}

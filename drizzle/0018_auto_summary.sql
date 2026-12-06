@@ -1,0 +1,2 @@
+ALTER TABLE "score_definitions" ADD COLUMN "auto_summary_min_score" double precision;--> statement-breakpoint
+ALTER TABLE "score_definitions" ADD CONSTRAINT "score_definition_auto_summary" CHECK ("score_definitions"."auto_summary_min_score" is null or ("score_definitions"."auto_summary_min_score" >= 0 and "score_definitions"."auto_summary_min_score" <= 100));

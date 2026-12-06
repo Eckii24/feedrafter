@@ -106,6 +106,12 @@ The worker checks the catalog at startup and once a minute, recomputing suggesti
 
 Automatic tagging receives a bounded shortlist of active tags, prioritizing mentions in the article. Its publisher adds at most 3 new tags per tagging run and stops new automatic tags at 100 active tags. Existing tags can still be assigned. Manual tag creation is unchanged; existing data is not forcibly reduced to the cap.
 
+## Migration 0018 (automatic summaries)
+
+Back up the database before applying it via `migrate`; readiness reports 503 until migration 0018 is applied. The migration only adds the nullable column `score_definitions.auto_summary_min_score` (check: null or 0–100); every existing definition keeps it null, so nothing changes until a threshold is set in Einstellungen → Bewertungen ("Automatisch zusammenfassen", default 80). It backfills nothing: only results published after a threshold exists can request a summary.
+
+With a threshold, the worker queues a summary after publishing a result at or above it for an article without a saved summary or queued/running summary request. It uses the normal summary request and the interactive budget bucket, so automatic summaries spend the same provider budget as manual ones. Rollback, after stopping `app` and `worker`: `alter table score_definitions drop constraint score_definition_auto_summary, drop column auto_summary_min_score;`.
+
 ## Recovery after a stop or crash
 
 Nothing queued is deleted. When a worker starts, before any claim loop, it recovers work that a stopped process left mid-flight:

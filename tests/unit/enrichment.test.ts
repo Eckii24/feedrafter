@@ -15,7 +15,10 @@ describe("enrichment domain", () => {
     expect(() => normalizeTagLabel(" \u00a0 ")).toThrow();
   });
   it("validates score configuration and budget limits", () => {
-    const score = { name: "Facts", description: "", prompt: "prompt", active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false };
+    const score = { name: "Facts", description: "", prompt: "prompt", active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, autoSummaryMinScore: null };
+    expect(validateScoreDefinition({ ...score, autoSummaryMinScore: 0 }).autoSummaryMinScore).toBe(0);
+    expect(validateScoreDefinition({ ...score, autoSummaryMinScore: 100 }).autoSummaryMinScore).toBe(100);
+    for (const autoSummaryMinScore of [-0.1, 100.1, Number.NaN, Infinity, "80" as unknown as number]) expect(() => validateScoreDefinition({ ...score, autoSummaryMinScore })).toThrow();
     expect(validateScoreDefinition(score)).toEqual(score);
     expect(() => validateScoreDefinition({ ...score, prompt: " " })).toThrow();
     expect(() => validateScoreDefinition({ ...score, active: 1 as unknown as boolean })).toThrow();

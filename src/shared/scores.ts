@@ -1,5 +1,6 @@
 export type ScoreContext = { includeTitle: boolean; includeContent: boolean; includeCategory: boolean; includeTagWeights: boolean; includeSourceWeight: boolean };
-export type ScoreDefinitionInput = ScoreContext & { name: string; description: string; prompt: string; active: boolean };
+/** `autoSummaryMinScore`: a new result at or above it requests a summary when the article has none; null disables that. */
+export type ScoreDefinitionInput = ScoreContext & { name: string; description: string; prompt: string; active: boolean; autoSummaryMinScore: number | null };
 export type ScoreDefinition = ScoreDefinitionInput & { id: string; deletedAt: Date | null };
 export type ArticleScore = { articleId: string; scoreId: string; value: number; calculatedAt: Date; contentRevision: number; assignmentRevision: number; condensed: boolean; limited: boolean };
 
@@ -10,6 +11,7 @@ export function validateScore(value: unknown): number {
 
 export function validateScoreDefinition(input: ScoreDefinitionInput): ScoreDefinitionInput {
   if (!input || typeof input.name !== "string" || !input.name.trim() || typeof input.prompt !== "string" || !input.prompt.trim() || typeof input.description !== "string" || [input.active, input.includeTitle, input.includeContent, input.includeCategory, input.includeTagWeights, input.includeSourceWeight].some(value => typeof value !== "boolean")) throw new RangeError("invalid score definition");
+  if (input.autoSummaryMinScore !== null) validateScore(input.autoSummaryMinScore);
   return input;
 }
 

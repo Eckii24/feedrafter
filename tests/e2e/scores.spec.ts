@@ -9,7 +9,7 @@ const openScores = async (page: Page) => {
 
 test('edits context flags and soft-deletes a score definition', async ({ page }) => {
   const id = '10000000-0000-4000-8000-000000000001';
-  let score = { id, name: 'Signal', description: 'Signal description', prompt: 'Assess signal', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, deletedAt: null as string | null };
+  let score = { id, name: 'Signal', description: 'Signal description', prompt: 'Assess signal', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, autoSummaryMinScore: null as number | null, deletedAt: null as string | null };
   const writes: string[] = [];
   const failOnce = new Set(['PATCH', 'DELETE']);
   await mockSettingsApi(page, async (route, path, method) => {
@@ -57,7 +57,7 @@ test('lists category prompts compactly; the form appears on demand and offers on
   const writes: { method: string; category: string; body: unknown }[] = [];
   let failNext = false;
   await mockSettingsApi(page, async (route, path, method) => {
-    if (path === '/api/v1/scores') { await route.fulfill({ json: { items: [{ id, name: 'Signal', description: 'Description', prompt: 'Global', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, deletedAt: null }] } }); return true; }
+    if (path === '/api/v1/scores') { await route.fulfill({ json: { items: [{ id, name: 'Signal', description: 'Description', prompt: 'Global', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, autoSummaryMinScore: null, deletedAt: null }] } }); return true; }
     if (path === '/api/v1/categories') { await route.fulfill({ json: { items: [{ id: science, label: 'Science', archivedAt: null }, { id: tech, label: 'Technik', archivedAt: null }, { id: '00000000-0000-4000-8000-000000000001', label: 'Fallback', archivedAt: null }, { id: old, label: 'Old', archivedAt: '2026-01-01' }] } }); return true; }
     if (path === `/api/v1/scores/${id}/category-prompts`) { await route.fulfill({ json: { items: [...prompts].map(([categoryId, prompt]) => ({ scoreId: id, categoryId, prompt })) } }); return true; }
     const match = new RegExp(`^/api/v1/scores/${id}/category-prompts/([^/]+)$`).exec(path);
@@ -147,4 +147,56 @@ test('lists category prompts compactly; the form appears on demand and offers on
   await expect(list.getByRole('button', { name: 'Bearbeiten: Technik', exact: true })).toBeDisabled();
   await expect(list.getByRole('button', { name: 'Entfernen: Technik', exact: true })).toBeDisabled();
   await context.setOffline(false);
+});
+
+test('configures the automatic summary threshold of a score definition', async ({ page }) => {
+  const id = '10000000-0000-4000-8000-000000000001';
+  let score = { id, name: 'Signal', description: 'Description', prompt: 'Global', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, autoSummaryMinScore: null as number | null, deletedAt: null };
+  const created: unknown[] = [];
+  const patches: unknown[] = [];
+  await mockSettingsApi(page, async (route, path, method) => {
+    if (path === '/api/v1/scores' && method === 'GET') { await route.fulfill({ json: { items: [score] } }); return true; }
+    if (path === '/api/v1/scores' && method === 'POST') { created.push(route.request().postDataJSON()); await route.fulfill({ status: 201, json: { ...score, id: '10000000-0000-4000-8000-000000000002' } }); return true; }
+    if (path === `/api/v1/scores/${id}` && method === 'PATCH') { patches.push(route.request().postDataJSON()); score = { ...score, ...route.request().postDataJSON() }; await route.fulfill({ json: score }); return true; }
+    if (path === `/api/v1/scores/${id}/category-prompts`) { await route.fulfill({ json: { items: [] } }); return true; }
+    return false;
+  });
+  await openScores(page);
+  const editor = page.getByRole('group', { name: 'Signal', exact: true });
+  const auto = editor.getByRole('checkbox', { name: 'Automatisch zusammenfassen', exact: true });
+  const threshold = editor.getByRole('spinbutton', { name: 'ab Score', exact: true });
+  await expect(auto).not.toBeChecked();
+  await expect(threshold).toHaveCount(0);
+  await editor.getByRole('button', { name: 'Info: Automatisch zusammenfassen' }).click();
+  await expect(editor.getByText(/Zusammenfassung angefordert, sofern der Artikel noch keine hat/)).toBeVisible();
+  await expect(editor.getByText(/nicht nachträglich zusammengefasst/)).toBeVisible();
+  await auto.check();
+  await expect(threshold).toHaveValue('80');
+  // Out of range values are refused by the form before any request.
+  await threshold.fill('101');
+  await editor.getByRole('button', { name: 'Bewertung speichern' }).click();
+  await expect(threshold).toHaveJSProperty('validity.rangeOverflow', true);
+  expect(patches).toEqual([]);
+  await threshold.fill('65.5');
+  await editor.getByRole('button', { name: 'Bewertung speichern' }).click();
+  await expect(page.getByText('Bewertung gespeichert.')).toBeVisible();
+  expect(patches).toEqual([expect.objectContaining({ autoSummaryMinScore: 65.5 })]);
+  const saved = page.getByRole('group', { name: 'Signal', exact: true });
+  await expect(saved.getByRole('checkbox', { name: 'Automatisch zusammenfassen', exact: true })).toBeChecked();
+  await expect(saved.getByRole('spinbutton', { name: 'ab Score', exact: true })).toHaveValue('65.5');
+  await saved.getByRole('checkbox', { name: 'Automatisch zusammenfassen', exact: true }).uncheck();
+  await expect(saved.getByRole('spinbutton', { name: 'ab Score' })).toHaveCount(0);
+  await saved.getByRole('button', { name: 'Bewertung speichern' }).click();
+  await expect.poll(() => patches.length).toBe(2);
+  expect(patches[1]).toEqual(expect.objectContaining({ autoSummaryMinScore: null }));
+  // A new definition starts without automatic summaries and sends the threshold with it.
+  const fresh = page.getByRole('group', { name: 'Neue Bewertung', exact: true });
+  await fresh.getByLabel('Name', { exact: true }).fill('Neu');
+  await fresh.getByLabel('Beschreibung', { exact: true }).fill('Beschreibung');
+  await fresh.getByRole('textbox', { name: 'Standard-Prompt', exact: true }).fill('Prompt');
+  await fresh.getByRole('checkbox', { name: 'Automatisch zusammenfassen', exact: true }).check();
+  await fresh.getByRole('button', { name: 'Bewertung anlegen' }).click();
+  await expect.poll(() => created.length).toBe(1);
+  expect(created[0]).toEqual(expect.objectContaining({ name: 'Neu', autoSummaryMinScore: 80 }));
+  await expect(fresh.getByRole('checkbox', { name: 'Automatisch zusammenfassen', exact: true })).not.toBeChecked();
 });

@@ -88,6 +88,8 @@ async function advanceEpoch(tx: Transaction) {
   await tx.update(catalogEpoch).set({ revision: sql`${catalogEpoch.revision} + 1` }).where(eq(catalogEpoch.id, 1));
 }
 const changed = <T extends object>(before: T, after: T, keys: readonly (keyof T)[]) => keys.some(key => before[key] !== after[key]);
+// Fields that change what a score task sends or how it is chosen; edits advance the catalog epoch and stale in-flight tasks.
+// autoSummaryMinScore is read at publication time and changes no score input, so it is deliberately absent.
 const scoreFields: (keyof ScoreDefinitionInput)[] = ['name', 'description', 'prompt', 'active', 'includeTitle', 'includeContent', 'includeCategory', 'includeTagWeights', 'includeSourceWeight'];
 
 export class CatalogCollision extends Error {}

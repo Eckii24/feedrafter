@@ -127,6 +127,13 @@
       "when": 1796559783418,
       "tag": "0017_tag_cleanup",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796564966393,
+      "tag": "0018_auto_summary",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Database } from './client.js';
-import { appSettings, articleContents, articles, processingTasks } from './schema/index.js';
+import { appSettings, articleContents, articles, articleSummaries, processingTasks } from './schema/index.js';
 import { SummaryStore } from './summary-store.js';
 import { summarizeArticle } from '../../application/summarize-article.js';
 import { UsageAbortError, UsageAttemptError } from '../../application/usage.js';
@@ -20,7 +20,9 @@ export type SummaryRequestResult =
   | { kind: 'started' | 'already_running'; taskId: string }
   | { kind: 'not_found' }
   | { kind: 'content_missing' }
-  | { kind: 'confirmation_required'; taskId: string };
+  | { kind: 'confirmation_required'; taskId: string }
+  /** Only with `onlyIfNoSummary`: a saved summary exists, so nothing was queued. */
+  | { kind: 'summary_exists' };
 
 /** Base prompt in settings: editable, durable, never applied without an explicit request. */
 export class SummarySettings {
@@ -46,13 +48,15 @@ export class SummarySettings {
 export class SummaryRequests {
   constructor(private readonly db: Database) {}
 
-  async request(articleId: string, options: { confirmRetry?: boolean } = {}, now = new Date()): Promise<SummaryRequestResult> {
+  async request(articleId: string, options: { confirmRetry?: boolean; onlyIfNoSummary?: boolean } = {}, now = new Date()): Promise<SummaryRequestResult> {
     if (!uuid.test(articleId)) return { kind: 'not_found' };
     return this.db.transaction(async tx => {
       const [article] = await tx.select({ id: articles.id, revision: articles.contentRevision }).from(articles).where(eq(articles.id, articleId)).for('update');
       if (!article) return { kind: 'not_found' as const };
       const [content] = await tx.select({ revision: articleContents.revision, quality: articleContents.quality }).from(articleContents).where(eq(articleContents.articleId, article.id));
       if (!content || content.revision !== article.revision || !isProcessableContentQuality(content.quality)) return { kind: 'content_missing' as const };
+      // Checked under the article lock, so a summary that is being saved cannot slip in between check and insert.
+      if (options.onlyIfNoSummary && (await tx.select({ id: articleSummaries.articleId }).from(articleSummaries).where(eq(articleSummaries.articleId, article.id))).length) return { kind: 'summary_exists' as const };
       const history = await tx.select().from(processingTasks).where(and(eq(processingTasks.articleId, article.id), eq(processingTasks.action, 'summary'))).orderBy(desc(processingTasks.generation));
       const active = history.find(task => unfinished.includes(task.state));
       if (active) return { kind: 'already_running' as const, taskId: active.id };

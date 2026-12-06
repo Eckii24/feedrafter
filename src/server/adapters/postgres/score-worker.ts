@@ -4,6 +4,7 @@ import { runStoredScoreTask } from '../../application/run-stored-score-task.js';
 import type { AiPort } from '../../ports/ai.js';
 import type { Database } from './client.js';
 import { SCORE_QUEUE } from './score-admission.js';
+import type { SummaryRequests } from './summary-jobs.js';
 import { ScoreStore } from './score-store.js';
 import { ScoreTaskInputStore, type ScoreTaskModels } from './score-task-input-store.js';
 import { TaskStore } from './task-store.js';
@@ -15,12 +16,14 @@ export type ScoreWorkerDependencies = {
   boss: PgBoss;
   ai: AiPort;
   resolveModels: () => Promise<ScoreTaskModels | null>;
+  /** Present only where the summary worker runs; enables automatic summaries after a score. */
+  summaries?: Pick<SummaryRequests, 'request'>;
 };
 
 /** Register only; the caller owns queue provisioning and the boss lifecycle. */
-export async function startScoreWorker({ db, pool, boss, ai, resolveModels }: ScoreWorkerDependencies): Promise<{ close(): Promise<void> }> {
+export async function startScoreWorker({ db, pool, boss, ai, resolveModels, summaries }: ScoreWorkerDependencies): Promise<{ close(): Promise<void> }> {
   const inputs = new ScoreTaskInputStore(pool);
-  const scores = new ScoreStore(db);
+  const scores = new ScoreStore(db, summaries);
   const tasks = new TaskStore(db);
   const context = new ContextStore(db);
   const id = await boss.work<{ taskId: string }>(SCORE_QUEUE, { batchSize: 1, localConcurrency: 1 }, async ([job]) => {
