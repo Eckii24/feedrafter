@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { fallbackCategoryId } from '../shared/taxonomy';
 import { HttpError, mutation, request } from './api';
-import { changedSections, choiceOf, clearSaved, overrideOf, parseOffset, type Choice, type Draft, type Section } from './settings-logic';
+import { changedSections, choiceOf, clearSaved, overrideOf, parseOffset, without, type Choice, type Draft, type Section } from './settings-logic';
+import { decimal, SaveBar, useFocusRestore } from './settings-ui';
 import { createTag, TagChips, TagPicker, type TagRef } from './TagPicker';
 
 type SourceRow = { id: string; title: string | null; articleCount: number; unreadCount: number; defaultCategory: TagRef | null; defaultTags: TagRef[]; manualOffset: number };
@@ -12,7 +13,6 @@ type Note = { tone: 'ok' | 'error'; text: string };
 
 const sectionLabel: Record<Section, string> = { defaults: 'Standardwerte', weight: 'Ausgleich', permission: 'Fallback-Freigabe' };
 const errorText = (e: unknown) => e instanceof HttpError && e.status === 400 ? 'Ungültige Eingabe' : e instanceof HttpError && e.status === 404 ? 'Quelle nicht gefunden' : e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
-const decimal = (value: number) => value.toLocaleString('de-DE', { maximumFractionDigits: 2 });
 
 async function loadWeights(): Promise<Record<string, Weight>> {
   const weights: Record<string, Weight> = {};
@@ -63,6 +63,7 @@ export function SourceSettings({ online }: { online: boolean }) {
   const [hostNote, setHostNote] = useState<Note | null>(null);
   const generation = useRef(0);
   const writes = useRef(false);
+  const focus = useFocusRestore(writing);
   const locked = !online || !navigator.onLine || writing || loading || stale;
 
   async function load() {
@@ -121,6 +122,7 @@ export function SourceSettings({ online }: { online: boolean }) {
     const sections = changedSections(row, override, draft);
     if (sections.length === 0) return;
     writes.current = true; setWriting(true);
+    focus.start(document.body);
     const saved: Section[] = []; const failed: string[] = [];
     for (const section of sections) {
       try { const apply = await write(section, row, draft, data); saved.push(section); setData(current => current && apply(current)); }
@@ -132,6 +134,7 @@ export function SourceSettings({ online }: { online: boolean }) {
       : { tone: 'ok', text: `${name}: gespeichert (${saved.map(section => sectionLabel[section]).join(', ')}).` } }));
     await load();
     writes.current = false; setWriting(false);
+    focus.finish(document.getElementById(`source-panel-${row.id}-category`));
   }
 
   async function saveHost(event: FormEvent) {
@@ -156,95 +159,100 @@ export function SourceSettings({ online }: { online: boolean }) {
   const chip = 'inline-flex max-w-full items-center rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-900 ring-1 ring-brand-100';
 
   const names = data ? displayNames(data.sources) : new Map<string, string>();
+  const openRow = data?.sources.find(row => row.id === openId);
+  const openDirty = data && openRow ? changedSections(openRow, data.permissions.sources.find(source => source.id === openRow.id)?.override ?? null, drafts[openRow.id] ?? {}).length > 0 : false;
 
-  return <section aria-labelledby="sources-heading" className="space-y-4">
-    <div>
-      <h2 id="sources-heading" className="text-lg font-semibold text-slate-900">Quellen</h2>
-      <p className="mt-1 text-sm text-slate-600">Standard-Kategorie und Standard-Schlagwörter gelten für künftig klassifizierte Artikel der Quelle; „KI entscheidet“ lässt die Kategorie vom Klassifikator wählen. Bestehende Artikel werden nicht geändert. Das effektive Gewicht ergibt sich aus den Stimmen und dem manuellen Ausgleich.</p>
-    </div>
-    {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Änderungen an Quellen sind nicht möglich.</p>}
-    {loading && <p role="status" className="text-sm text-slate-600">Quellen werden geladen…</p>}
-    {error && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-red-800">{error}</p>
-      <button type="button" disabled={!online || !navigator.onLine || writing || loading} onClick={() => void load()} className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium">Erneut laden</button></div>}
-    {data && <>
-      {data.sources.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-slate-600">Keine Quellen.</p>}
-      <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">{data.sources.map(row => {
-        const name = names.get(row.id) ?? 'Unbenannte Quelle';
-        const permission = data.permissions.sources.find(source => source.id === row.id);
-        const weight = data.weights[row.id];
-        const draft = drafts[row.id] ?? {};
-        const isOpen = openId === row.id;
-        const panelId = `source-panel-${row.id}`;
-        const dirty = changedSections(row, permission?.override ?? null, draft).length > 0;
-        const category = draft.categoryId ?? row.defaultCategory?.id ?? '';
-        const tags = draft.tags ?? row.defaultTags;
-        const offset = draft.offset ?? String(row.manualOffset);
-        const choice = draft.permission ?? choiceOf(permission?.override ?? null);
-        const active = data.categories.filter(item => !item.archivedAt && item.id !== fallbackCategoryId);
-        const current = data.categories.find(item => item.id === category);
-        const options = current && !active.some(item => item.id === current.id) ? [current, ...active] : active;
-        const blocked = locked || !permission;
-        const defaultCategoryText = row.defaultCategory ? `${row.defaultCategory.label}${row.defaultCategory.archivedAt ? ' (archiviert)' : ''}` : 'KI entscheidet';
-        return <li key={row.id}>
-          <button type="button" aria-expanded={isOpen} aria-controls={panelId} onClick={() => setOpenId(isOpen ? null : row.id)}
-            className="grid min-h-11 w-full gap-1.5 px-4 py-3 text-left hover:bg-slate-50 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.6fr)] sm:items-center sm:gap-4">
-            <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-              <span className="min-w-0 wrap-anywhere font-semibold text-slate-900">{name}</span>
-              {dirty && <span className="text-xs font-medium text-amber-800">ungespeichert</span>}
-            </span>
-            <span className="text-sm text-slate-600">{row.articleCount} Artikel · {row.unreadCount} ungelesen · Kategorie: {defaultCategoryText}</span>
-            <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-              {tags.length === 0 ? <span className="text-sm text-slate-500">Keine Standard-Schlagwörter</span>
-                : tags.map(tag => <span key={tag.id} className={chip}><span className="wrap-anywhere">{tag.label}{tag.archivedAt ? ' (archiviert)' : ''}</span></span>)}
-              <span className="basis-full text-sm text-slate-700">{weight ? `Effektives Gewicht ${decimal(weight.weight)} (Stimmen +${weight.positive} / −${weight.negative})` : 'Gewicht nicht verfügbar'}</span>
-            </span>
-          </button>
-          {isOpen && <div id={panelId} className="border-t border-slate-200 bg-slate-50 px-4 py-4">
-            <form className="space-y-4" onSubmit={event => void save(row, name, event)}>
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-category`} className="text-sm font-medium text-slate-700">Kategorie</label>
-                  <select id={`${panelId}-category`} value={category} disabled={blocked} onChange={event => setDraft(row.id, { categoryId: event.target.value })} className={inputClass}>
-                    <option value="">KI entscheidet</option>
-                    {options.map(item => <option key={item.id} value={item.id} disabled={!!item.archivedAt}>{item.label}{item.archivedAt ? ' (archiviert)' : ''}</option>)}
-                  </select></div>
-                <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-offset`} className="text-sm font-medium text-slate-700">Manueller Ausgleich</label>
-                  <input id={`${panelId}-offset`} type="number" step="any" inputMode="decimal" aria-describedby={`${panelId}-offset-hint`} value={offset} disabled={blocked} onChange={event => setDraft(row.id, { offset: event.target.value })} className={inputClass} />
-                  <span id={`${panelId}-offset-hint`} className="text-xs text-slate-600">Wird zu den abklingenden Stimmen addiert.</span></div>
-                <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-permission`} className="text-sm font-medium text-slate-700">Fallback-Freigabe</label>
-                  <select id={`${panelId}-permission`} value={choice} disabled={blocked} onChange={event => setDraft(row.id, { permission: event.target.value as Choice })} className={inputClass}>
-                    <option value="inherit">Standardregel</option><option value="allow">Erlauben</option><option value="deny">Verbieten</option>
-                  </select></div>
-              </div>
-              <fieldset className="min-w-0 space-y-2">
-                <legend className="mb-2 text-sm font-medium text-slate-700">Standard-Schlagwörter</legend>
-                <TagChips tags={tags} disabled={blocked} empty="Keine Standard-Schlagwörter." onRemove={tag => setDraft(row.id, { tags: tags.filter(item => item.id !== tag.id) })} />
-                <TagPicker label="Schlagwort hinzufügen" options={data.tags} attached={new Set(tags.map(tag => tag.id))} disabled={blocked}
-                  onPick={async tag => { setDraft(row.id, { tags: [...tags, tag] }); return true; }}
-                  onCreate={async label => { const tag = await createTag(label); setDraft(row.id, { tags: [...tags, tag] }); await load(); return true; }} />
-              </fieldset>
-              <div className="flex flex-wrap items-center gap-3">
-                <button type="submit" disabled={blocked || !dirty || writing} className={primary}>Speichern</button>
-                {dirty && !writing && <span className="text-sm text-slate-700">Ungespeicherte Änderungen</span>}
-                {note(notes[row.id])}
-              </div>
-            </form>
-          </div>}
-        </li>;
-      })}</ul>
+  return <>
+    <section aria-labelledby="sources-heading" className="space-y-4">
+      <div>
+        <h2 id="sources-heading" className="text-lg font-semibold text-slate-900">Quellen</h2>
+        <p className="mt-1 text-sm text-slate-600">Standard-Kategorie und Standard-Schlagwörter gelten für künftig klassifizierte Artikel der Quelle; „KI entscheidet“ lässt die Kategorie vom Klassifikator wählen. Bestehende Artikel werden nicht geändert. Das effektive Gewicht ergibt sich aus den Stimmen und dem manuellen Ausgleich.</p>
+      </div>
+      {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Änderungen an Quellen sind nicht möglich.</p>}
+      {loading && <p role="status" className="text-sm text-slate-600">Quellen werden geladen…</p>}
+      {error && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-red-800">{error}</p>
+        <button type="button" disabled={!online || !navigator.onLine || writing || loading} onClick={() => void load()} className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium">Erneut laden</button></div>}
+      {data && <>
+        {data.sources.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-slate-600">Keine Quellen.</p>}
+        <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">{data.sources.map(row => {
+          const name = names.get(row.id) ?? 'Unbenannte Quelle';
+          const permission = data.permissions.sources.find(source => source.id === row.id);
+          const weight = data.weights[row.id];
+          const draft = drafts[row.id] ?? {};
+          const isOpen = openId === row.id;
+          const panelId = `source-panel-${row.id}`;
+          const dirty = changedSections(row, permission?.override ?? null, draft).length > 0;
+          const category = draft.categoryId ?? row.defaultCategory?.id ?? '';
+          const tags = draft.tags ?? row.defaultTags;
+          const offset = draft.offset ?? String(row.manualOffset);
+          const choice = draft.permission ?? choiceOf(permission?.override ?? null);
+          const active = data.categories.filter(item => !item.archivedAt && item.id !== fallbackCategoryId);
+          const current = data.categories.find(item => item.id === category);
+          const options = current && !active.some(item => item.id === current.id) ? [current, ...active] : active;
+          const blocked = locked || !permission;
+          const defaultCategoryText = row.defaultCategory ? `${row.defaultCategory.label}${row.defaultCategory.archivedAt ? ' (archiviert)' : ''}` : 'KI entscheidet';
+          return <li key={row.id}>
+            <button type="button" aria-expanded={isOpen} aria-controls={panelId} onClick={() => setOpenId(isOpen ? null : row.id)}
+              className="grid min-h-11 w-full gap-1.5 px-4 py-3 text-left hover:bg-slate-50 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.6fr)] sm:items-center sm:gap-4">
+              <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                <span className="min-w-0 wrap-anywhere font-semibold text-slate-900">{name}</span>
+                {dirty && <span className="text-xs font-medium text-amber-800">ungespeichert</span>}
+              </span>
+              <span className="text-sm text-slate-600">{row.articleCount} Artikel · {row.unreadCount} ungelesen · Kategorie: {defaultCategoryText}</span>
+              <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                {tags.length === 0 ? <span className="text-sm text-slate-500">Keine Standard-Schlagwörter</span>
+                  : tags.map(tag => <span key={tag.id} className={chip}><span className="wrap-anywhere">{tag.label}{tag.archivedAt ? ' (archiviert)' : ''}</span></span>)}
+                <span className="basis-full text-sm text-slate-700">{weight ? `Effektives Gewicht ${decimal(weight.weight)} (Stimmen +${weight.positive} / −${weight.negative})` : 'Gewicht nicht verfügbar'}</span>
+              </span>
+            </button>
+            {isOpen && <div id={panelId} className="border-t border-slate-200 bg-slate-50 px-4 py-4">
+              <form id={`source-form-${row.id}`} className="space-y-4" onSubmit={event => void save(row, name, event)}>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-category`} className="text-sm font-medium text-slate-700">Kategorie</label>
+                    <select id={`${panelId}-category`} value={category} disabled={blocked} onChange={event => setDraft(row.id, { categoryId: event.target.value })} className={inputClass}>
+                      <option value="">KI entscheidet</option>
+                      {options.map(item => <option key={item.id} value={item.id} disabled={!!item.archivedAt}>{item.label}{item.archivedAt ? ' (archiviert)' : ''}</option>)}
+                    </select></div>
+                  <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-offset`} className="text-sm font-medium text-slate-700">Manueller Ausgleich</label>
+                    <input id={`${panelId}-offset`} type="number" step="any" inputMode="decimal" aria-describedby={`${panelId}-offset-hint`} value={offset} disabled={blocked} onChange={event => setDraft(row.id, { offset: event.target.value })} className={inputClass} />
+                    <span id={`${panelId}-offset-hint`} className="text-xs text-slate-600">Wird zu den abklingenden Stimmen addiert.</span></div>
+                  <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-permission`} className="text-sm font-medium text-slate-700">Fallback-Freigabe</label>
+                    <select id={`${panelId}-permission`} value={choice} disabled={blocked} onChange={event => setDraft(row.id, { permission: event.target.value as Choice })} className={inputClass}>
+                      <option value="inherit">Standardregel</option><option value="allow">Erlauben</option><option value="deny">Verbieten</option>
+                    </select></div>
+                </div>
+                <fieldset className="min-w-0 space-y-2">
+                  <legend className="mb-2 text-sm font-medium text-slate-700">Standard-Schlagwörter</legend>
+                  <TagChips tags={tags} disabled={blocked} empty="Keine Standard-Schlagwörter." onRemove={tag => setDraft(row.id, { tags: tags.filter(item => item.id !== tag.id) })} />
+                  <TagPicker label="Schlagwort hinzufügen" options={data.tags} attached={new Set(tags.map(tag => tag.id))} disabled={blocked}
+                    onPick={async tag => { setDraft(row.id, { tags: [...tags, tag] }); return true; }}
+                    onCreate={async label => { const tag = await createTag(label); setDraft(row.id, { tags: [...tags, tag] }); await load(); return true; }} />
+                </fieldset>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button type="submit" disabled={blocked || !dirty || writing} className={primary}>Speichern</button>
+                  {note(notes[row.id])}
+                </div>
+              </form>
+            </div>}
+          </li>;
+        })}</ul>
 
-      <section aria-labelledby="host-rules-heading" className="space-y-3 border-t border-slate-200 pt-6">
-        <h3 id="host-rules-heading" className="text-base font-semibold text-slate-900">Exakte Host-Regeln</h3>
-        <p className="text-sm text-slate-600">Für den Original-Host haben Quellen-Freigaben Vorrang. Verlinkte und weitergeleitete Hosts brauchen eine eigene Regel. Ohne Regel gilt „verboten“. Regeln gelten nur für den exakten Host, nicht für Subdomains. Diese Einstellungen aktivieren den erweiterten Abruf noch nicht.</p>
-        {data.permissions.hostRules.length === 0 ? <p className="text-sm text-slate-500">Keine Host-Regeln.</p> :
-          <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white text-sm">{data.permissions.hostRules.map(rule => <li key={rule.host} className="flex flex-wrap justify-between gap-2 px-4 py-2 break-all">
-            <span>{rule.host}</span><span className="text-slate-600">{rule.allowed ? 'erlaubt' : 'verboten'}</span></li>)}</ul>}
-        <form className="grid gap-3 sm:grid-cols-[1fr_12rem_auto] sm:items-end" onSubmit={event => void saveHost(event)}>
-          <label className="flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-700">Exakter Host<input required maxLength={1024} value={host} disabled={locked} onChange={event => setHost(event.target.value)} className={inputClass} /></label>
-          <div className="flex min-w-0 flex-col gap-1"><label htmlFor="host-permission" className="text-sm font-medium text-slate-700">Freigabe</label><select id="host-permission" value={hostAllowed} disabled={locked} onChange={event => setHostAllowed(event.target.value as 'allow' | 'deny')} className={inputClass}><option value="allow">Erlauben</option><option value="deny">Verbieten</option></select></div>
-          <button type="submit" disabled={locked || !host.trim()} className={primary}>Host-Regel speichern</button>
-        </form>
-        {note(hostNote)}
-      </section>
-    </>}
-  </section>;
+        <section aria-labelledby="host-rules-heading" className="space-y-3 border-t border-slate-200 pt-6">
+          <h3 id="host-rules-heading" className="text-base font-semibold text-slate-900">Exakte Host-Regeln</h3>
+          <p className="text-sm text-slate-600">Für den Original-Host haben Quellen-Freigaben Vorrang. Verlinkte und weitergeleitete Hosts brauchen eine eigene Regel. Ohne Regel gilt „verboten“. Regeln gelten nur für den exakten Host, nicht für Subdomains. Diese Einstellungen aktivieren den erweiterten Abruf noch nicht.</p>
+          {data.permissions.hostRules.length === 0 ? <p className="text-sm text-slate-500">Keine Host-Regeln.</p> :
+            <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white text-sm">{data.permissions.hostRules.map(rule => <li key={rule.host} className="flex flex-wrap justify-between gap-2 px-4 py-2 break-all">
+              <span>{rule.host}</span><span className="text-slate-600">{rule.allowed ? 'erlaubt' : 'verboten'}</span></li>)}</ul>}
+          <form className="grid gap-3 sm:grid-cols-[1fr_12rem_auto] sm:items-end" onSubmit={event => void saveHost(event)}>
+            <label className="flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-700">Exakter Host<input required maxLength={1024} value={host} disabled={locked} onChange={event => setHost(event.target.value)} className={inputClass} /></label>
+            <div className="flex min-w-0 flex-col gap-1"><label htmlFor="host-permission" className="text-sm font-medium text-slate-700">Freigabe</label><select id="host-permission" value={hostAllowed} disabled={locked} onChange={event => setHostAllowed(event.target.value as 'allow' | 'deny')} className={inputClass}><option value="allow">Erlauben</option><option value="deny">Verbieten</option></select></div>
+            <button type="submit" disabled={locked || !host.trim()} className={primary}>Host-Regel speichern</button>
+          </form>
+          {note(hostNote)}
+        </section>
+      </>}
+    </section>
+  {openRow && openDirty && <SaveBar name={names.get(openRow.id) ?? 'Unbenannte Quelle'} formId={`source-form-${openRow.id}`} canSave={!locked}
+    onDiscard={() => { setDrafts(current => clearSaved(current, openRow.id, ['defaults', 'weight', 'permission'])); setNotes(current => without(current, openRow.id)); }} />}
+  </>;
 }

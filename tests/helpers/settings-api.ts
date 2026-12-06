@@ -13,6 +13,7 @@ export async function mockSettingsApi(page: Page, custom: (route: Route, path: s
       '/api/v1/categories': { items: [] },
       '/api/v1/tags': { items: [] },
       '/api/v1/settings/preferences': { halfLifeDays: 90 },
+      '/api/v1/settings/reader': { read: 'unread', sort: 'date', scoreId: null, direction: 'desc' },
       '/api/v1/preferences/tags': page,
       '/api/v1/preferences/sources': page,
       '/api/v1/settings/sources': { items: [] },

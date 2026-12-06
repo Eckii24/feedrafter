@@ -1,81 +1,113 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { fallbackCategoryId } from '../shared/taxonomy';
-import { HttpError, request } from './api';
+import { mutation, request } from './api';
+import { changedParts, clearParts, type CatalogDraft } from './settings-logic';
+import { archivedBadge, CreateForm, field, input, NoteText, offlineNotice, primary, protectedBadge, SaveBar, secondary, useCatalogWrites } from './settings-ui';
+import { TagSettings } from './TagSettings';
 
-type Kind = 'categories' | 'tags';
-type Item = { id: string; label: string; archivedAt: string | null };
-type Save = (kind: Kind, id: string | null, body: object) => Promise<boolean>;
+type Category = { id: string; label: string; archivedAt: string | null };
+/** Props shared by both sections: only one editor is open on the whole tab, so one save bar suffices. */
+export type SectionProps = { online: boolean; openId: string | null; onOpen: (id: string | null) => void; barSlot: HTMLElement | null };
 
-const field = 'wrap-anywhere flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-700';
-const input = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900 disabled:bg-slate-100';
-const button = 'min-h-11 shrink-0 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50';
-const primary = 'min-h-11 shrink-0 rounded-lg border border-brand-700 bg-brand-700 px-3 text-sm font-semibold text-white disabled:opacity-40';
-
-/** Categories and tags: create, rename and archive. The fallback category is protected. */
-export function CatalogSettings({ online }: { online: boolean }) {
-  const [items, setItems] = useState<Record<Kind, Item[]>>({ categories: [], tags: [] });
-  const [error, setError] = useState('');
-  const [status, setStatus] = useState('');
-  const [busy, setBusy] = useState(false);
-  const sequence = useRef(0);
-  const inputs = useRef(new Map<string, HTMLInputElement>());
-  const [focusRow, setFocusRow] = useState<string | null>(null);
-  useEffect(() => { if (focusRow) { inputs.current.get(focusRow)?.focus(); setFocusRow(null); } }, [focusRow, items]);
-  const load = useCallback(async () => {
-    const current = ++sequence.current;
-    const [categories, tags] = await Promise.all([request<{ items: Item[] }>('/api/v1/categories'), request<{ items: Item[] }>('/api/v1/tags')]);
-    if (current === sequence.current) setItems({ categories: categories.items, tags: tags.items });
-  }, []);
-  useEffect(() => {
-    if (online) void load().catch(e => setError(e instanceof Error ? e.message : 'Katalog konnte nicht geladen werden.'));
-    return () => { sequence.current++; };
-  }, [load, online]);
-  const save: Save = async (kind, id, body) => {
-    if (!online || !navigator.onLine || busy) return false;
-    setBusy(true); setError(''); setStatus('');
-    try {
-      await request(`/api/v1/${kind}${id ? `/${encodeURIComponent(id)}` : ''}`, { method: id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      await load(); if (id) setFocusRow(`${kind}:${id}`); setStatus('Katalog gespeichert.'); return true;
-    } catch (e) {
-      setError(e instanceof HttpError && e.status === 409 ? 'Dieser Name existiert bereits.' : e instanceof HttpError && e.status === 400 ? 'Der Name ist ungültig.' : e instanceof Error ? e.message : 'Katalog konnte nicht gespeichert werden.');
-      if (id) setFocusRow(`${kind}:${id}`);
-      return false;
-    } finally { setBusy(false); }
-  };
-  return <div className="space-y-8">
-    {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Änderungen am Katalog sind nicht möglich.</p>}
-    {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}
-    {status && <p role="status" className="text-sm text-emerald-800">{status}</p>}
-    {(['categories', 'tags'] as const).map(kind => <section key={kind} aria-labelledby={`${kind}-heading`} className="space-y-3">
-      <h3 id={`${kind}-heading`} className="text-base font-semibold text-slate-900">{kind === 'categories' ? 'Kategorien' : 'Schlagwörter'}</h3>
-      <CreateForm kind={kind} disabled={!online || busy} save={save} />
-      <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">{items[kind].map(item => <li key={item.id} className="p-3">
-        <RenameForm key={`${item.id}-${item.label}`} kind={kind} item={item} disabled={!online || busy} save={save} inputRef={node => { const key = `${kind}:${item.id}`; if (node) inputs.current.set(key, node); else inputs.current.delete(key); }} />
-        <div className="mt-2 text-sm">
-          {item.id === fallbackCategoryId && kind === 'categories' ? <span className="text-slate-600">Geschützt: Standardkategorie für nicht zugeordnete Artikel</span>
-            : item.archivedAt ? <span className="text-slate-600">Archiviert</span>
-            : <button type="button" disabled={!online || busy} aria-label={`Archivieren: ${item.label}`} onClick={() => void save(kind, item.id, { archived: true })} className={button}>Archivieren</button>}
-        </div>
-      </li>)}</ul>
-      {items[kind].length === 0 && <p className="text-sm text-slate-500">Noch keine Einträge.</p>}
-    </section>)}
+/** Categories and tags as compact lists; a click opens one inline editor with every setting of the entry. */
+export function CatalogSettings({ online, revision }: { online: boolean; revision: number }) {
+  const [open, setOpen] = useState<{ kind: 'category' | 'tag'; id: string } | null>(null);
+  const [barSlot, setBarSlot] = useState<HTMLElement | null>(null);
+  const openIn = (kind: 'category' | 'tag') => open?.kind === kind ? open.id : null;
+  const onOpen = (kind: 'category' | 'tag') => (id: string | null) => setOpen(id ? { kind, id } : null);
+  return <div className="space-y-10">
+    {!online && <p role="status" className={offlineNotice}>Offline. Änderungen am Katalog sind nicht möglich.</p>}
+    <CategorySection online={online} openId={openIn('category')} onOpen={onOpen('category')} barSlot={barSlot} />
+    <TagSettings online={online} revision={revision} openId={openIn('tag')} onOpen={onOpen('tag')} barSlot={barSlot} />
+    <div ref={setBarSlot} />
   </div>;
 }
 
-function CreateForm({ kind, disabled, save }: { kind: Kind; disabled: boolean; save: Save }) {
-  const [label, setLabel] = useState('');
-  const fieldRef = useRef<HTMLInputElement>(null);
-  const [name, newLabel] = kind === 'categories' ? ['Kategorie', 'Neue Kategorie'] : ['Schlagwort', 'Neues Schlagwort'];
-  return <form className="flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); void save(kind, null, { label }).then(ok => { if (ok) setLabel(''); fieldRef.current?.focus(); }); }}>
-    <label className={`${field} min-w-0 flex-1 basis-56`}>{newLabel}<input ref={fieldRef} required maxLength={200} value={label} onChange={e => setLabel(e.target.value)} className={input} /></label>
-    <button disabled={disabled} className={primary}>{name} anlegen</button>
-  </form>;
-}
+function CategorySection({ online, openId, onOpen, barSlot }: SectionProps) {
+  const [items, setItems] = useState<Category[]>([]);
+  const [loadError, setLoadError] = useState('');
+  const [drafts, setDrafts] = useState<Record<string, CatalogDraft>>({});
+  const sequence = useRef(0);
+  const load = useCallback(async () => {
+    const current = ++sequence.current;
+    try {
+      const result = await request<{ items: Category[] }>('/api/v1/categories');
+      if (current === sequence.current) { setItems(result.items); setLoadError(''); }
+    } catch (e) {
+      if (current === sequence.current) setLoadError(e instanceof Error ? e.message : 'Kategorien konnten nicht geladen werden.');
+    }
+  }, []);
+  useEffect(() => {
+    if (online) void load();
+    return () => { sequence.current++; };
+  }, [load, online]);
+  const { locked, status, notes, write } = useCatalogWrites(online, load);
 
-function RenameForm({ kind, item, disabled, save, inputRef }: { kind: Kind; item: Item; disabled: boolean; save: Save; inputRef: (node: HTMLInputElement | null) => void }) {
-  const [label, setLabel] = useState(item.label);
-  return <form className="flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); void save(kind, item.id, { label }); }}>
-    <label className={`${field} min-w-0 flex-1 basis-56`}>Umbenennen: {item.label}<input ref={inputRef} required maxLength={200} value={label} disabled={disabled} onChange={e => setLabel(e.target.value)} className={input} /></label>
-    <button disabled={disabled || label === item.label} aria-label={`Speichern: ${item.label}`} className={primary}>Speichern</button>
-  </form>;
+  const path = (id: string) => `/api/v1/categories/${encodeURIComponent(id)}`;
+  const nameField = (id: string) => `category-panel-${id}-label`;
+  const focusName = (id: string) => () => document.getElementById(nameField(id));
+  const create = (label: string) => write(async () => { await request('/api/v1/categories', mutation('POST', { label })); return 'Kategorie angelegt.'; });
+  function save(item: Category, event: FormEvent) {
+    event.preventDefault();
+    const label = drafts[item.id]?.label;
+    if (label === undefined || !changedParts(item, drafts[item.id]!).length) return;
+    void write(async () => {
+      const saved = await request<Category>(path(item.id), mutation('PATCH', { label }));
+      setItems(current => current.map(entry => entry.id === item.id ? { ...entry, label: saved.label } : entry));
+      setDrafts(current => clearParts(current, item.id, ['label']));
+      return `Kategorie „${saved.label}“ gespeichert.`;
+    }, { id: item.id, focus: focusName(item.id) });
+  }
+  const archive = (item: Category) => write(async () => { await request(path(item.id), mutation('PATCH', { archived: true })); return `Kategorie „${item.label}“ archiviert.`; }, { id: `${item.id}:actions`, focus: focusName(item.id) });
+
+  const openItem = items.find(item => item.id === openId);
+  const openDirty = openItem ? changedParts(openItem, drafts[openItem.id] ?? {}).length > 0 : false;
+
+  return <section aria-labelledby="categories-heading" className="space-y-3">
+    <div>
+      <h2 id="categories-heading" className="text-lg font-semibold text-slate-900">Kategorien</h2>
+      <p className="mt-1 text-sm text-slate-600">Jeder Artikel hat genau eine Kategorie. Archivierte Kategorien werden nicht mehr vergeben; die Standardkategorie für nicht zugeordnete Artikel ist geschützt.</p>
+    </div>
+    <CreateForm label="Neue Kategorie" button="Kategorie anlegen" disabled={locked} create={create} />
+    <NoteText note={status} />
+    {loadError && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-red-800">{loadError}</p>
+      <button type="button" disabled={!online} onClick={() => void load()} className={secondary}>Erneut laden</button></div>}
+    {items.length === 0 && !loadError && <p className="text-sm text-slate-500">Noch keine Kategorien.</p>}
+    {items.length > 0 && <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">{items.map(item => {
+      const isOpen = openId === item.id;
+      const panelId = `category-panel-${item.id}`;
+      const draft = drafts[item.id] ?? {};
+      const dirty = changedParts(item, draft).length > 0;
+      return <li key={item.id}>
+        <button type="button" aria-expanded={isOpen} aria-controls={panelId} onClick={() => onOpen(isOpen ? null : item.id)}
+          className="flex min-h-11 w-full flex-wrap items-center gap-x-2 gap-y-1 px-4 py-3 text-left hover:bg-slate-50">
+          <span className="min-w-0 wrap-anywhere font-semibold text-slate-900">{item.label}</span>
+          {item.id === fallbackCategoryId && <span className={protectedBadge}>Geschützt</span>}
+          {item.archivedAt && <span className={archivedBadge}>Archiviert</span>}
+          {dirty && <span className="text-xs font-medium text-amber-800">ungespeichert</span>}
+        </button>
+        {isOpen && <div id={panelId} role="group" aria-label={`${item.label} bearbeiten`} className="space-y-4 border-t border-slate-200 bg-slate-50 px-4 py-4">
+          <form id={`category-form-${item.id}`} className="space-y-4" onSubmit={event => save(item, event)}>
+            <label className={`${field} max-w-md`}>Name
+              <input id={nameField(item.id)} required maxLength={200} value={draft.label ?? item.label} disabled={locked}
+                onChange={event => setDrafts(current => ({ ...current, [item.id]: { ...current[item.id], label: event.target.value } }))} className={input} /></label>
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="submit" disabled={locked || !dirty} className={primary}>Speichern</button>
+              <NoteText note={notes[item.id]} />
+            </div>
+          </form>
+          <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4 text-sm text-slate-700">
+            {item.id === fallbackCategoryId ? <span>Geschützt: Standardkategorie für nicht zugeordnete Artikel; sie kann nicht archiviert werden.</span>
+              : item.archivedAt ? <span>Archiviert: wird nicht mehr vergeben.</span>
+              : <><button type="button" disabled={locked} onClick={() => void archive(item)} className={secondary}>Archivieren</button>
+                <span>Archivierte Kategorien werden nicht mehr vergeben.</span></>}
+            <NoteText note={notes[`${item.id}:actions`]} />
+          </div>
+        </div>}
+      </li>;
+    })}</ul>}
+    {barSlot && openItem && openDirty && createPortal(
+      <SaveBar name={openItem.label} formId={`category-form-${openItem.id}`} canSave={!locked} onDiscard={() => setDrafts(current => clearParts(current, openItem.id, ['label', 'offset']))} />, barSlot)}
+  </section>;
 }
