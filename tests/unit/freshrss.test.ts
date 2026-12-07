@@ -81,7 +81,7 @@ describe('FreshRSS read adapter', () => {
     const transport: typeof fetch = async (input, init = {}) => {
       requests.push({ url: String(input), init });
       if (String(input).endsWith('/ClientLogin')) return new Response('Auth=token\n');
-      return new Response(String(input).endsWith('/token') ? 'write-token' : 'OK');
+      return new Response(String(input).endsWith('/token') ? 'write-token\n' : 'OK\n');
     };
     const client = new FreshRssClient({ baseUrl, email: 'u', password: 'p', transport });
     await client.markRead(['item'], new AbortController().signal);
@@ -89,6 +89,7 @@ describe('FreshRSS read adapter', () => {
     const form = new URLSearchParams(String(requests[2]!.init.body));
     expect(form.getAll('i')).toEqual(['item']);
     expect(form.get('a')).toBe('user/-/state/com.google/read');
+    expect(form.get('T')).toBe('write-token');
     expect(new Headers(requests[2]!.init.headers).get('authorization')).toBe('GoogleLogin auth=token');
   });
 

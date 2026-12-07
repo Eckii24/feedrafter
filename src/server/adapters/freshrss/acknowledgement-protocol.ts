@@ -8,7 +8,8 @@ export async function sendExactReadAcknowledgement(
 ): Promise<void> {
   const form = idForm(ids);
   const headers = { Authorization: authorization };
-  const token = await request('/reader/api/0/token', { method: 'GET', headers }, signal);
+  // FreshRSS answers with the token plus a trailing newline; only surrounding whitespace is tolerated.
+  const token = (await request('/reader/api/0/token', { method: 'GET', headers }, signal)).trim();
   if (!token || token.length > 4096 || /\s/.test(token)) throw new Error('Invalid FreshRSS response');
   form.set('a', readCategory);
   form.set('T', token);
