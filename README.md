@@ -2,7 +2,7 @@
 
 D1 is a private, same-origin reader for durably imported FreshRSS metadata. Node serves the reader and API (`serve`); a separate `worker` process runs all background work; production Compose uses external PostgreSQL. No application login exists. **Never expose this service publicly:** a private VPN/network, HTTPS termination and access controls are operator prerequisites.
 
-See [operations](docs/operations.md) for setup, migrations, security, health, backup and restore; [API reference](docs/api.md) and [server configuration](docs/server-api.md) for D1 behavior; and [verification](docs/verification.md) for actual evidence and outstanding gates. FreshRSS acknowledgement is hard-disabled; no live provider is required for normal tests.
+See [operations](docs/operations.md) for setup, migrations, security, health, backup and restore; [API reference](docs/api.md) and [server configuration](docs/server-api.md) for D1 behavior; and [verification](docs/verification.md) for actual evidence and outstanding gates. FreshRSS read marking is off by default and switched on in Einstellungen → Verarbeitung → „Übernommene Artikel in FreshRSS als gelesen markieren“; no live provider is required for normal tests.
 
 ## Local Docker Compose
 
@@ -56,7 +56,7 @@ Add `FRESHRSS_BASE_URL`, `FRESHRSS_EMAIL` and absolute `FRESHRSS_PASSWORD_PATH` 
 docker compose --env-file .env.local -f compose.local.yaml -f compose.local.freshrss.yaml up -d --wait app worker
 ```
 
-Enabling FreshRSS can immediately scan the entire unread backlog. Read acknowledgements remain disabled. To disable scheduled imports before enabling FreshRSS, run the PATCH command in [the manual-scan instructions](#optional-connect-freshrss-for-metadata-import) against the already-running local Compose app, then stop it with `docker compose --env-file .env.local -f compose.local.yaml stop app worker` before starting with the override. Do not use a real account for tests.
+Enabling FreshRSS can immediately scan the entire unread backlog. Read marking in FreshRSS stays off until switched on in the settings. To disable scheduled imports before enabling FreshRSS, run the PATCH command in [the manual-scan instructions](#optional-connect-freshrss-for-metadata-import) against the already-running local Compose app, then stop it with `docker compose --env-file .env.local -f compose.local.yaml stop app worker` before starting with the override. Do not use a real account for tests.
 
 Normal serving does not enable inference. For the optional local-only activation and its safety prerequisites, see [local processing](#local-processing-opt-in). Never bake credentials into the image or commit them.
 
@@ -89,7 +89,7 @@ The database uses temporary storage; stopping it deletes its data. Normal serve 
 
 ### Optional: connect FreshRSS for metadata import
 
-This connects the existing reader/importer only, **not** Pi or automatic article preparation. Use a private FreshRSS instance with its Google Reader API enabled and an API password. The importer scans unread entries and can process an entire unread backlog; there is no per-run item limit. FreshRSS read acknowledgements are disabled. Use HTTPS for a remote instance; HTTP credentials are sent in clear text. Do not point a disposable test database at real data unless you accept importing that metadata and scanning the backlog.
+This connects the existing reader/importer only, **not** Pi or automatic article preparation. Use a private FreshRSS instance with its Google Reader API enabled and an API password. The importer scans unread entries and can process an entire unread backlog; there is no per-run item limit. FreshRSS read marking is off by default. Use HTTPS for a remote instance; HTTP credentials are sent in clear text. Do not point a disposable test database at real data unless you accept importing that metadata and scanning the backlog.
 
 Import scheduling defaults to enabled and enabling FreshRSS can start a scan immediately. To request a manual scan instead, start the server without FreshRSS as above, then run in another terminal:
 

@@ -65,7 +65,7 @@ describe('budget form', () => {
 });
 
 describe('import interval', () => {
-  const saved: ImportSettings = { importEnabled: true, importIntervalSeconds: 14400, nextImportAt: null };
+  const saved: ImportSettings = { importEnabled: true, importIntervalSeconds: 14400, nextImportAt: null, freshrssMarkRead: false };
 
   it('shows whole hours as hours and everything else as minutes', () => {
     expect(splitInterval(14400)).toEqual({ value: '4', unit: 'hours' });
@@ -110,6 +110,8 @@ describe('import interval', () => {
     expect(importPatch(saved, { value: '240', unit: 'minutes' })).toEqual({ patch: {} });
     expect(importPatch(saved, { enabled: false, value: '2' })).toEqual({ patch: { importEnabled: false, importIntervalSeconds: 7200 } });
     expect(importPatch(saved, { value: '30', unit: 'minutes' })).toEqual({ patch: { importIntervalSeconds: 1800 } });
+    expect(importPatch(saved, { markRead: false })).toEqual({ patch: {} });
+    expect(importPatch(saved, { markRead: true })).toEqual({ patch: { freshrssMarkRead: true } });
   });
 
   it('rejects an interval below one minute and reports edits as changed', () => {

@@ -2,7 +2,7 @@ import { idForm, readCategory } from './schemas.js';
 
 type Request = (path: string, init: RequestInit, signal: AbortSignal) => Promise<string>;
 
-/** Wire protocol only. The production client must keep its acknowledgement gate closed until V5. */
+/** Marks exactly the given IDs read via `edit-tag`; never a feed-wide mark-all-as-read. */
 export async function sendExactReadAcknowledgement(
   request: Request, authorization: string, ids: readonly string[], signal: AbortSignal,
 ): Promise<void> {

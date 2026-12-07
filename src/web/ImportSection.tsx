@@ -7,8 +7,8 @@ import { field, input, NoteText, primary, secondary, SettingHelp, useFocusRestor
 const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
 
 /**
- * Switch and interval of the automatic FreshRSS import, saved together. The server restarts the interval on every
- * save, so only changed fields are sent and the schedule line shows what the server confirmed.
+ * Switches and interval of the FreshRSS import, saved together. The server restarts the interval when the import switch
+ * or interval is sent, so only changed fields are sent and the schedule line shows what the server confirmed.
  */
 export function ImportSection({ online }: { online: boolean }) {
   const [data, setData] = useState<ImportSettings | null>(null);
@@ -53,6 +53,7 @@ export function ImportSection({ online }: { online: boolean }) {
   }
 
   const enabled = draft.enabled ?? data?.importEnabled ?? false;
+  const markRead = draft.markRead ?? data?.freshrssMarkRead ?? false;
   const interval = data ? intervalField(data, draft) : { value: '', unit: 'hours' as IntervalUnit };
 
   return <section aria-labelledby="import-heading" className="space-y-3">
@@ -70,7 +71,7 @@ export function ImportSection({ online }: { online: boolean }) {
       </SettingHelp>
       <div className={field}>
         <SettingHelp topic="Import-Intervall" beside={<label htmlFor="import-interval">Intervall</label>}>
-          Abstand zwischen zwei automatischen Importen, mindestens 1 Minute. Beim Speichern beginnt das Intervall neu: Der nächste Import startet frühestens nach einem vollen Intervall ab dem Speichern, auch wenn du nur den Schalter änderst.
+          Abstand zwischen zwei automatischen Importen, mindestens 1 Minute. Beim Speichern beginnt das Intervall neu: Der nächste Import startet frühestens nach einem vollen Intervall ab dem Speichern, auch wenn du nur den Schalter „Automatisch importieren“ änderst.
         </SettingHelp>
         <div className="flex gap-2">
           <input id="import-interval" type="number" inputMode="decimal" min="1" step="any" value={interval.value} disabled={locked}
@@ -85,6 +86,10 @@ export function ImportSection({ online }: { online: boolean }) {
         {data && <span className="text-xs font-normal text-slate-600">Gespeichert: alle {intervalText(data.importIntervalSeconds)}</span>}
       </div>
       {data && <NextImport settings={data} />}
+      <SettingHelp topic="In FreshRSS als gelesen markieren" beside={<label className="flex min-h-11 min-w-0 items-center gap-2 text-sm font-medium text-slate-800">
+        <input type="checkbox" className="size-5 shrink-0" checked={markRead} disabled={locked} onChange={event => setDraft(current => ({ ...current, markRead: event.target.checked }))} />Übernommene Artikel in FreshRSS als gelesen markieren</label>}>
+        Gilt für jeden Import, automatisch oder manuell. Ist der Schalter an, markiert der Import jeden Artikel erst nach dem dauerhaften Speichern hier einzeln in FreshRSS als gelesen, nie einen ganzen Feed. „Gelesen“ heißt in FreshRSS dann „übernommen“; dein Lesestatus hier bleibt davon unberührt. Beim ersten Import mit Schalter an werden auch alle früher übernommenen, in FreshRSS noch ungelesenen Artikel markiert. Ist er aus, ändert der Import nichts in FreshRSS. Das Speichern dieses Schalters verschiebt den nächsten Import nicht.
+      </SettingHelp>
       <div className="flex flex-wrap items-center gap-3">
         <button ref={saveButton} type="submit" disabled={locked || !data || !importChanged(data, draft)} className={primary}>Speichern</button>
         <NoteText note={note} />

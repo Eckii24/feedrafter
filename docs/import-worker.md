@@ -11,6 +11,6 @@ DATABASE_URL=... APP_ORIGIN=... FRESHRSS_ENABLED=true FRESHRSS_BASE_URL=... FRES
 
 Runtime does not run migrations or create queues. The worker schedules a wake each minute; persisted settings control the elapsed interval (default four hours) and enablement. Startup coalesces overdue work into one import for the configured context. The worker refuses to start while another worker holds its lock, and it accepts SIGTERM/SIGINT for shutdown.
 
-Production FreshRSS mutations remain hard-disabled in `FreshRssClient`, regardless of configuration. Failed or disabled acknowledgements stay pending with run counts; no production acknowledgement may be enabled until V5 and digest compatibility are independently established. No live FreshRSS access is required by tests.
+FreshRSS read marking is controlled by the `freshrss_mark_read` setting (default off; Einstellungen → Verarbeitung → „Übernommene Artikel in FreshRSS als gelesen markieren“), read once per run before the acknowledgement phase. Failed or switched-off acknowledgements stay pending with run counts and are retried on later runs; switching it on acknowledges that backlog on the next import. No live FreshRSS access is required by tests.
 
 The worker is scoped to its configured context. `startImportWorkers` accepts a context-to-client factory for hosts supporting multiple contexts; historical contexts are not scheduled by the worker.

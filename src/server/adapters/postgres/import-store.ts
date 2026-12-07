@@ -97,15 +97,18 @@ export class ImportStore {
 
   async getSettings() {
     const [row] = await this.db.select().from(appSettings).where(eq(appSettings.id, 1));
-    return row ?? { id: 1, importEnabled: true, importIntervalSeconds: 14400, nextImportAt: null, preferenceHalfLifeDays: 90 };
+    return row ?? { id: 1, importEnabled: true, importIntervalSeconds: 14400, nextImportAt: null, preferenceHalfLifeDays: 90, freshrssMarkRead: false };
   }
 
-  async patchSettings(patch: { importEnabled?: boolean; importIntervalSeconds?: number }, now: Date) {
+  /** Only a changed switch or interval restarts the schedule; the FreshRSS read-marking switch leaves it alone. */
+  async patchSettings(patch: { importEnabled?: boolean; importIntervalSeconds?: number; freshrssMarkRead?: boolean }, now: Date) {
     return this.db.transaction(async tx => {
       await tx.insert(appSettings).values({ id: 1 }).onConflictDoNothing();
       const [old] = await tx.select().from(appSettings).where(eq(appSettings.id, 1)).for('update');
       const interval = patch.importIntervalSeconds ?? old!.importIntervalSeconds;
-      const [row] = await tx.update(appSettings).set({ importEnabled: patch.importEnabled ?? old!.importEnabled, importIntervalSeconds: interval, nextImportAt: new Date(now.getTime() + interval * 1000) }).where(eq(appSettings.id, 1)).returning();
+      const schedule = patch.importEnabled !== undefined || patch.importIntervalSeconds !== undefined;
+      const [row] = await tx.update(appSettings).set({ importEnabled: patch.importEnabled ?? old!.importEnabled, importIntervalSeconds: interval,
+        freshrssMarkRead: patch.freshrssMarkRead ?? old!.freshrssMarkRead, nextImportAt: schedule ? new Date(now.getTime() + interval * 1000) : old!.nextImportAt }).where(eq(appSettings.id, 1)).returning();
       return row!;
     });
   }

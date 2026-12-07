@@ -281,6 +281,21 @@ test.describe('Verarbeitung', () => {
     expect(patches(state).at(-1)).toEqual({ path: '/api/v1/settings/import', body: { importIntervalSeconds: 7200 } });
   });
 
+  test('the FreshRSS read-marking switch saves alone and keeps the schedule', async ({ page }) => {
+    const state = await seed(page);
+    await openProcessing(page);
+    const section = importer(page);
+    const markRead = section.getByLabel('Übernommene Artikel in FreshRSS als gelesen markieren', { exact: true });
+    const before = await section.locator('time').getAttribute('datetime');
+    await expect(markRead).not.toBeChecked();
+    await markRead.check();
+    await section.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await expect(section.getByText('Gespeichert.')).toBeVisible();
+    expect(patches(state)).toEqual([{ path: '/api/v1/settings/import', body: { freshrssMarkRead: true } }]);
+    await expect(markRead).toBeChecked();
+    expect(await section.locator('time').getAttribute('datetime')).toBe(before);
+  });
+
   test('an import interval below one minute is reported without a request', async ({ page }) => {
     const state = await seed(page);
     await openProcessing(page);

@@ -155,6 +155,14 @@ The policy is edited in Einstellungen → Kategorien & Schlagwörter → “Rege
 
 Rollback, after stopping `app` and `worker`: `alter table app_settings drop constraint settings_tag_cleanup_target, drop constraint settings_tag_new_per_article, drop constraint settings_tag_catalog_limit, drop column tag_cleanup_target, drop column tag_new_per_article, drop column tag_catalog_limit; delete from drizzle.__drizzle_migrations where created_at = 1796585373092;`. This returns to the fixed 100/3/80 behavior of the previous release.
 
+## Migration 0021 (FreshRSS read marking)
+
+Back up the database before applying it via `migrate`; readiness reports 503 until migration 0021 is applied. The migration only adds `app_settings.freshrss_mark_read boolean not null default false`, so behavior is unchanged: nothing is sent to FreshRSS until someone switches it on in Einstellungen → Verarbeitung → „Übernommene Artikel in FreshRSS als gelesen markieren“ or via `PATCH /api/v1/settings/import` `{ "freshrssMarkRead": true }`.
+
+When on, every import (automatic or manual) marks each durably imported, still-unread FreshRSS ID read after the full scan, including all acknowledgements left pending by earlier runs. Check the existing FreshRSS favorites digest job before switching it on: it must not depend on unread state. Switching it off again stops further marks; entries already marked read in FreshRSS are not reverted.
+
+Rollback, after stopping `app` and `worker`: `alter table app_settings drop column freshrss_mark_read; delete from drizzle.__drizzle_migrations where created_at = 1796623871836;`.
+
 ## Recovery after a stop or crash
 
 Nothing queued is deleted. When a worker starts, before any claim loop, it recovers work that a stopped process left mid-flight:

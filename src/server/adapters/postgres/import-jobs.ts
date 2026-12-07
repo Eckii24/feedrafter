@@ -271,6 +271,8 @@ export async function runImport(pool: pg.Pool, runId: string, freshSource: Fresh
     // Reconcile all durable intents, not just IDs observed on this scan. Each intent
     // gets at most one attempt per run; failures remain visible for a later run.
     const pending = await store.pendingAcknowledgements(run.contextId);
+    // Read once per run: without the switch, still-unread entries stay pending and nothing is sent to FreshRSS.
+    const markRead = (await store.getSettings()).freshrssMarkRead;
     let confirmed = run.confirmedCount;
     for (const item of pending) {
       signal.throwIfAborted();
@@ -284,7 +286,10 @@ export async function runImport(pool: pg.Pool, runId: string, freshSource: Fresh
         const states = await fresh.getReadState([id], signal);
         signal.throwIfAborted();
         if (!states.has(id)) throw new Error('Unknown read state');
-        if (!states.get(id)) await fresh.markRead([id], signal);
+        if (!states.get(id)) {
+          if (!markRead) throw new Error('FreshRSS read marking is off');
+          await fresh.markRead([id], signal);
+        }
         signal.throwIfAborted();
         await db.transaction(async (tx) => {
           await fence(tx, { confirmedCount: confirmed + 1 });

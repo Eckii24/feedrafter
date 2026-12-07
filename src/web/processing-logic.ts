@@ -19,7 +19,7 @@ export type BudgetDraft = { unlimited?: boolean; daily?: string; concurrency?: s
 /** `GET /api/v1/usage`: requests per UTC day, newest day first. */
 export type Usage = { today: string; days: string[]; items: { bucket: UsageBucket; dailyLimit: number | null; days: { dayUtc: string; requests: number }[] }[] };
 
-export type ImportSettings = { importEnabled: boolean; importIntervalSeconds: number; nextImportAt: string | null };
+export type ImportSettings = { importEnabled: boolean; importIntervalSeconds: number; nextImportAt: string | null; freshrssMarkRead: boolean };
 
 /** German names and what runs in each bucket. `short` heads the usage table columns. */
 export const bucketTexts: Record<UsageBucket, { name: string; short: string; runs: string }> = {
@@ -127,7 +127,7 @@ export function intervalText(seconds: number): string {
 export const dayLabel = (dayUtc: string) => new Date(`${dayUtc}T00:00:00Z`).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' });
 
 /** Unsaved edits of the import settings; a field is present only when the user changed it. */
-export type ImportDraft = { enabled?: boolean; value?: string; unit?: IntervalUnit };
+export type ImportDraft = { enabled?: boolean; value?: string; unit?: IntervalUnit; markRead?: boolean };
 
 /** The interval fields as the form shows them: the saved interval unless the user edited them. */
 export function intervalField(saved: ImportSettings, draft: ImportDraft): { value: string; unit: IntervalUnit } {
@@ -144,11 +144,13 @@ export function convertInterval(value: string, from: IntervalUnit, to: IntervalU
 
 /**
  * The PATCH body for the import settings: only fields that differ from the saved value, because the server
- * restarts the interval on every save. Returns the message for an invalid interval; an empty patch means nothing changed.
+ * restarts the interval whenever the switch or interval is sent. Returns the message for an invalid interval; an empty
+ * patch means nothing changed.
  */
-export function importPatch(saved: ImportSettings, draft: ImportDraft): { patch: { importEnabled?: boolean; importIntervalSeconds?: number } } | { error: string } {
-  const patch: { importEnabled?: boolean; importIntervalSeconds?: number } = {};
+export function importPatch(saved: ImportSettings, draft: ImportDraft): { patch: { importEnabled?: boolean; importIntervalSeconds?: number; freshrssMarkRead?: boolean } } | { error: string } {
+  const patch: { importEnabled?: boolean; importIntervalSeconds?: number; freshrssMarkRead?: boolean } = {};
   if (draft.enabled !== undefined && draft.enabled !== saved.importEnabled) patch.importEnabled = draft.enabled;
+  if (draft.markRead !== undefined && draft.markRead !== saved.freshrssMarkRead) patch.freshrssMarkRead = draft.markRead;
   if (draft.value !== undefined || draft.unit !== undefined) {
     const { value, unit } = intervalField(saved, draft);
     const seconds = intervalSeconds(value, unit);

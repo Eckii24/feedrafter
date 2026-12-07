@@ -1,0 +1,1 @@
+ALTER TABLE "app_settings" ADD COLUMN "freshrss_mark_read" boolean DEFAULT false NOT NULL;

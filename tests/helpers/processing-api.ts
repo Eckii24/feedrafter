@@ -42,7 +42,7 @@ export type ProcessingState = {
   /** Requests per UTC day, `usage[bucket][dayUtc]`; days without an entry count 0. */
   usage: Partial<Record<Bucket, Record<string, number>>>;
   today: string;
-  import: { importEnabled: boolean; importIntervalSeconds: number; nextImportAt: string | null };
+  import: { importEnabled: boolean; importIntervalSeconds: number; nextImportAt: string | null; freshrssMarkRead: boolean };
   /** Written by PATCH, newest last, so a test can assert exactly what the page sent. */
   patches: { path: string; body: Record<string, unknown> }[];
 };
@@ -56,7 +56,7 @@ export const createProcessingState = (): ProcessingState => ({
   ],
   usage: { automatic: { '2026-12-07': 6, '2026-12-06': 120, '2026-12-04': 33 }, interactive: { '2026-12-07': 2, '2026-12-05': 9 }, classifier: { '2026-12-07': 41, '2026-12-06': 380 } },
   today: '2026-12-07',
-  import: { importEnabled: true, importIntervalSeconds: 14400, nextImportAt: new Date(Date.now() + 90 * 60_000).toISOString() },
+  import: { importEnabled: true, importIntervalSeconds: 14400, nextImportAt: new Date(Date.now() + 90 * 60_000).toISOString(), freshrssMarkRead: false },
   patches: [],
   models: modelRoles.map(role => {
     const value = roleKinds[role].kind === 'classifier' ? classifier : roleKinds[role].kind === 'generator' && role !== 'summary' ? generator : null;
@@ -152,14 +152,16 @@ export function handleProcessing(state: ProcessingState, method: string, path: s
   if (path === '/api/v1/settings/import' && (method === 'GET' || method === 'PATCH')) {
     if (method === 'PATCH') {
       const keys = Object.keys(body);
-      if (!keys.length || keys.some(key => key !== 'importEnabled' && key !== 'importIntervalSeconds')) return failure('Body must contain importEnabled and/or importIntervalSeconds');
+      if (!keys.length || keys.some(key => key !== 'importEnabled' && key !== 'importIntervalSeconds' && key !== 'freshrssMarkRead')) return failure('Body must contain importEnabled, importIntervalSeconds and/or freshrssMarkRead');
       if ('importEnabled' in body && typeof body.importEnabled !== 'boolean') return failure('importEnabled must be a boolean');
+      if ('freshrssMarkRead' in body && typeof body.freshrssMarkRead !== 'boolean') return failure('freshrssMarkRead must be a boolean');
       if ('importIntervalSeconds' in body && !isWhole(body.importIntervalSeconds, 60, 2147483647)) return failure('importIntervalSeconds must be an integer of at least 60');
       state.patches.push({ path, body });
       if ('importEnabled' in body) state.import.importEnabled = body.importEnabled as boolean;
       if ('importIntervalSeconds' in body) state.import.importIntervalSeconds = body.importIntervalSeconds as number;
-      // The server restarts the interval on every save, even when only the switch changed.
-      state.import.nextImportAt = new Date(Date.now() + state.import.importIntervalSeconds * 1000).toISOString();
+      if ('freshrssMarkRead' in body) state.import.freshrssMarkRead = body.freshrssMarkRead as boolean;
+      // The server restarts the interval when the import switch or interval is sent, even when only the switch changed.
+      if ('importEnabled' in body || 'importIntervalSeconds' in body) state.import.nextImportAt = new Date(Date.now() + state.import.importIntervalSeconds * 1000).toISOString();
     }
     return { status: 200, body: state.import };
   }

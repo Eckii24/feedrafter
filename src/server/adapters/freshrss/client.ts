@@ -76,7 +76,7 @@ export interface FreshRssClientOptions {
   transport?: typeof fetch;
 }
 
-/** Read-only until the isolated FreshRSS and digest compatibility gates are met. */
+/** `markRead` is the only mutation; the import worker calls it only when the `freshrss_mark_read` setting is on. */
 export class FreshRssClient implements FreshRssPort {
   private readonly baseUrl: string;
   private readonly transport: typeof fetch;
@@ -152,13 +152,8 @@ export class FreshRssClient implements FreshRssPort {
   }
 
   async markRead(ids: readonly string[], signal: AbortSignal): Promise<void> {
-    // Hard gate: no configuration can enable production mutations before V5 and digest evidence.
-    if (!acknowledgementEnabled()) throw new Error('FreshRSS acknowledgement is disabled');
     const token = await this.authenticate(signal);
     await sendExactReadAcknowledgement(this.request.bind(this), `GoogleLogin auth=${token}`, ids, signal);
   }
 }
 
-function acknowledgementEnabled(): boolean {
-  return false;
-}

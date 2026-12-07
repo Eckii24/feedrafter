@@ -274,7 +274,12 @@ describe("PostgreSQL persistence", () => {
       const settings = await app.inject({ method: 'PATCH', url: '/api/v1/settings/import', headers: { host: 'localhost:3000' }, payload: { importEnabled: false, importIntervalSeconds: 120 } });
       expect(settings.statusCode).toBe(200);
       expect(settings.json()).toMatchObject({ importEnabled: false, importIntervalSeconds: 120 });
-      expect((await app.inject({ method: 'GET', url: '/api/v1/settings/import', headers: { host: 'localhost:3000' } })).json()).toMatchObject({ importEnabled: false, importIntervalSeconds: 120 });
+      expect((await app.inject({ method: 'GET', url: '/api/v1/settings/import', headers: { host: 'localhost:3000' } })).json()).toMatchObject({ importEnabled: false, importIntervalSeconds: 120, freshrssMarkRead: false });
+      // The read-marking switch alone leaves the schedule untouched.
+      const marked = await app.inject({ method: 'PATCH', url: '/api/v1/settings/import', headers: { host: 'localhost:3000' }, payload: { freshrssMarkRead: true } });
+      expect(marked.json()).toEqual({ ...settings.json(), freshrssMarkRead: true });
+      expect((await app.inject({ method: 'PATCH', url: '/api/v1/settings/import', headers: { host: 'localhost:3000' }, payload: { freshrssMarkRead: 'yes' } })).statusCode).toBe(400);
+      await store.patchSettings({ freshrssMarkRead: false }, new Date());
       await store.saveSettings({ importEnabled: true, importIntervalSeconds: 14400, nextImportAt: null });
     } finally { await app.close(); }
   });

@@ -70,6 +70,8 @@ describe('usage migration', () => {
       expect(migratedScores.every(row => row.auto_summary_min_score === null)).toBe(true);
       // 0019 adds the optional category weight; existing definitions keep it off.
       expect(migratedScores.every(row => row.include_category_weight === false)).toBe(true);
+      // 0021 adds FreshRSS read marking, off for existing settings rows.
+      expect((await database.pool.query('select freshrss_mark_read from app_settings')).rows.every(row => row.freshrss_mark_read === false)).toBe(true);
       // 0020 adds the tag policy with the previously fixed values; existing settings rows keep behaving as before.
       const migratedSettings = (await database.pool.query('select tag_catalog_limit, tag_new_per_article, tag_cleanup_target from app_settings')).rows;
       expect(migratedSettings.every(row => row.tag_catalog_limit === 100 && row.tag_new_per_article === 3 && row.tag_cleanup_target === 80)).toBe(true);
@@ -131,10 +133,10 @@ describe('usage migration', () => {
     const other = await createUsageDatabase();
     try {
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(21);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(22);
       expect((await other.pool.query("select column_name from information_schema.columns where table_name='usage_ledger' and column_name='owner_token'")).rowCount).toBe(1);
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(21);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(22);
     } finally { await other.dispose(); }
   }, 30000);
 });

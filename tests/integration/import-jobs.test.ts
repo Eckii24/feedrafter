@@ -36,6 +36,8 @@ beforeAll(async () => {
   database = createDatabase(url);
   await eventually(async () => { try { await database.pool.query('select 1'); return true; } catch { return false; } });
   await migrateDatabase(database.pool);
+  // These tests cover acknowledgement with FreshRSS read marking switched on; one test switches it off.
+  await database.pool.query('insert into app_settings (id, freshrss_mark_read) values (1, true) on conflict (id) do update set freshrss_mark_read = true');
   boss = new PgBoss({ connectionString: url });
   boss.on('error', () => {});
   await boss.start();
@@ -315,6 +317,32 @@ describe('real import coordinator', () => {
     await eventually(async () => (await database.pool.query('select status from processing_runs where id=$1', [next.run.id])).rows[0].status === 'succeeded');
     expect(reads).toBe(2); expect(marks).toEqual([]);
     expect((await database.pool.query('select status from freshrss_acknowledgements where context_id=$1', [context.id])).rows).toEqual([{ status: 'confirmed' }]);
+  }, 30000);
+
+  it('never marks read in FreshRSS while the switch is off and catches up once it is on', async () => {
+    const store = new ImportStore(database.db);
+    const context = await store.ensureContext('mark-read-switch', 'account');
+    const marks: string[] = [];
+    clients.set(context.id, {
+      async listUnreadPage() { return { items: [entry('kept-unread')], continuation: null }; },
+      async getReadState(ids) { return new Map(ids.map(id => [id, marks.includes(id)])); },
+      async markRead(ids) { marks.push(...ids); },
+    });
+    const imports = new ImportJobs(database.db, boss);
+    const ackStatus = async () => (await database.pool.query('select status, diagnostic from freshrss_acknowledgements where context_id=$1', [context.id])).rows;
+    const run = async () => {
+      const started = await imports.startImport(context.id);
+      await eventually(async () => (await database.pool.query('select status from processing_runs where id=$1', [started.run.id])).rows[0].status === 'succeeded');
+    };
+    await store.patchSettings({ freshrssMarkRead: false }, new Date());
+    try {
+      await run();
+      expect(marks).toEqual([]);
+      expect(await ackStatus()).toEqual([{ status: 'pending', diagnostic: 'acknowledgement_unconfirmed' }]);
+    } finally { await store.patchSettings({ freshrssMarkRead: true }, new Date()); }
+    await run();
+    expect(marks).toEqual(['kept-unread']);
+    expect(await ackStatus()).toEqual([{ status: 'confirmed', diagnostic: null }]);
   }, 30000);
 
   it('resumes a checkpointed acknowledgement after coordinator connection loss without rescanning', async () => {

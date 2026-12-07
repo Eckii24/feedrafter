@@ -102,6 +102,8 @@ export const appSettings = pgTable("app_settings", {
   importEnabled: boolean("import_enabled").notNull().default(true),
   importIntervalSeconds: integer("import_interval_seconds").notNull().default(14400),
   nextImportAt: time("next_import_at"),
+  /** Mark durably imported entries read in FreshRSS. Off by default: the worker then never sends a FreshRSS mutation. */
+  freshrssMarkRead: boolean("freshrss_mark_read").notNull().default(false),
   preferenceHalfLifeDays: doublePrecision("preference_half_life_days").notNull().default(90),
   summaryPrompt: text("summary_prompt").notNull().default(defaultSummaryPrompt),
   /** Reader defaults applied on app load. `default_score_id` is set exactly when the sort is `score`. */

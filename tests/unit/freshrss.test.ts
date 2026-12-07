@@ -76,12 +76,20 @@ describe('FreshRSS read adapter', () => {
     expect(tokens).toEqual(['GoogleLogin auth=token-1', 'GoogleLogin auth=token-2']);
   });
 
-  it('never sends a mutation while acknowledgement is disabled', async () => {
-    let calls = 0;
-    const transport: typeof fetch = async () => { calls++; return new Response(''); };
+  it('marks exactly the given IDs read with an authenticated edit-tag', async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const transport: typeof fetch = async (input, init = {}) => {
+      requests.push({ url: String(input), init });
+      if (String(input).endsWith('/ClientLogin')) return new Response('Auth=token\n');
+      return new Response(String(input).endsWith('/token') ? 'write-token' : 'OK');
+    };
     const client = new FreshRssClient({ baseUrl, email: 'u', password: 'p', transport });
-    await expect(client.markRead(['item'], new AbortController().signal)).rejects.toThrow('disabled');
-    expect(calls).toBe(0);
+    await client.markRead(['item'], new AbortController().signal);
+    expect(requests.map(r => new URL(r.url).pathname.replace(/^.*greader\.php/, ''))).toEqual(['/accounts/ClientLogin', '/reader/api/0/token', '/reader/api/0/edit-tag']);
+    const form = new URLSearchParams(String(requests[2]!.init.body));
+    expect(form.getAll('i')).toEqual(['item']);
+    expect(form.get('a')).toBe('user/-/state/com.google/read');
+    expect(new Headers(requests[2]!.init.headers).get('authorization')).toBe('GoogleLogin auth=token');
   });
 
   it('reconciles only exact requested string IDs with validated categories', async () => {
