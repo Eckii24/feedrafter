@@ -1,5 +1,5 @@
 import { maxBucketConcurrency, maxDailyRequests, type BudgetPatch } from '../shared/budgets.js';
-import type { UsageBucket } from '../shared/settings.js';
+import type { ModelRole, UsageBucket } from '../shared/settings.js';
 
 /** One bucket as `GET /api/v1/settings/budgets` and `PATCH /api/v1/settings/budgets/:bucket` return it. */
 export type Budget = {
@@ -162,4 +162,74 @@ export function importPatch(saved: ImportSettings, draft: ImportDraft): { patch:
 export function importChanged(saved: ImportSettings, draft: ImportDraft): boolean {
   const result = importPatch(saved, draft);
   return 'error' in result || Object.keys(result.patch).length > 0;
+}
+
+/** `GET /api/v1/settings/models` and `PATCH /api/v1/settings/models/:role`: one role as the server describes it. */
+export type ModelOption = { provider: string; model: string; label: string };
+export type ModelValue = { provider: string | null; model: string | null };
+export type ModelItem = {
+  role: ModelRole;
+  kind: 'classifier' | 'generator' | null;
+  provider: string | null;
+  model: string | null;
+  fallbackProvider: string | null;
+  fallbackModel: string | null;
+  used: boolean;
+  editable: boolean;
+  nullable: boolean;
+  supported: boolean;
+  defaultValue: ModelValue | null;
+  options: ModelOption[];
+  restartRequired: boolean;
+};
+
+/** German names and what each role does. */
+export const modelTexts: Record<ModelRole, { name: string; runs: string }> = {
+  quality: { name: 'Qualitätsprüfung', runs: 'Beurteilt, ob ein gespeicherter Artikeltext brauchbar ist.' },
+  category: { name: 'Kategorie', runs: 'Ordnet Artikel einer Kategorie zu.' },
+  tags: { name: 'Schlagwörter', runs: 'Schlägt Schlagwörter für Artikel vor.' },
+  scores: { name: 'Bewertungen', runs: 'Bewertet Artikel nach deinen Bewertungskriterien.' },
+  context_reduction: { name: 'Textverdichtung', runs: 'Verdichtet lange Artikeltexte, bevor sie bewertet werden.' },
+  summary: { name: 'Zusammenfassung', runs: 'Fasst einen Artikel zusammen, wenn du es anforderst.' },
+  extraction_agent: { name: 'Inhaltsextraktion', runs: 'Ist vorgesehen, wird aber noch nicht ausgeführt.' },
+  chat: { name: 'Chat', runs: 'Ist vorgesehen, wird aber noch nicht ausgeführt.' },
+  transcription: { name: 'Transkription', runs: 'Ist vorgesehen, wird aber noch nicht ausgeführt.' },
+};
+
+/** The select value of a stored or offered pair; "" is unset. */
+export const modelKey = (value: ModelValue | null | undefined): string => value?.provider && value.model ? `${value.provider}/${value.model}` : '';
+
+/** The pair as people read it: the server's label when it offers the pair, otherwise provider and model as stored. */
+export function modelText(item: Pick<ModelItem, 'options'>, value: ModelValue | null | undefined): string {
+  const key = modelKey(value);
+  if (!key) return 'Nicht festgelegt';
+  return item.options.find(option => modelKey(option) === key)?.label ?? key;
+}
+
+/** The select shows the saved pair unless the user picked another. */
+export const modelChoice = (item: ModelItem, draft: string | undefined): string => draft ?? modelKey(item);
+export const modelChanged = (item: ModelItem, draft: string | undefined): boolean => draft !== undefined && draft !== modelKey(item);
+
+/** The pair a select value stands for: "" is unset where the role allows it; anything the server does not offer is undefined. */
+export function modelTarget(item: ModelItem, key: string): ModelValue | undefined {
+  if (key === '') return item.nullable ? { provider: null, model: null } : undefined;
+  const option = item.options.find(candidate => modelKey(candidate) === key);
+  return option ? { provider: option.provider, model: option.model } : undefined;
+}
+
+/** The deployment default, when the role is not at it. Also repairs a stored value the server cannot serve. */
+export function modelRestore(item: ModelItem): ModelValue | null {
+  if (!item.used || !item.defaultValue) return null;
+  return modelKey(item.defaultValue) === modelKey(item) ? null : item.defaultValue;
+}
+
+/** Which process has to restart; the web process reads the summary role once at startup, the worker reads all of them. */
+export const restartText = (item: Pick<ModelItem, 'role'>): string => item.role === 'summary' ? 'Neustart von Web und Worker nötig' : 'Neustart von Worker nötig';
+
+/** Why a saved value is not usable; null when it is. */
+export function modelProblem(item: ModelItem): string | null {
+  if (item.supported) return null;
+  return item.role === 'summary'
+    ? 'Gespeichert ist ein Modell, das der Server nicht bedienen kann. Zusammenfassungen sind damit abgeschaltet.'
+    : 'Gespeichert ist ein Modell, das der Server nicht bedienen kann. Der Worker startet damit die KI-Verarbeitung nicht, und Aufgaben dieser Art schlagen fehl.';
 }

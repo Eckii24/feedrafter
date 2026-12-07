@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { budgetChanged, budgetPatch, ceilingText, concurrencyField, convertInterval, dailyField, dayLabel, effectiveText, importChanged, importPatch, intervalSeconds, intervalText, splitInterval, type Budget, type ImportSettings } from '../../src/web/processing-logic.js';
+import { modelRoleNames } from '../../src/shared/settings.js';
+import { budgetChanged, budgetPatch, ceilingText, concurrencyField, convertInterval, dailyField, dayLabel, effectiveText, importChanged, importPatch, intervalSeconds, intervalText, splitInterval, modelChanged, modelChoice, modelKey, modelProblem, modelRestore, modelTarget, modelText, modelTexts, restartText, type Budget, type ImportSettings, type ModelItem } from '../../src/web/processing-logic.js';
 
 const budget = (overrides: Partial<Budget> = {}): Budget => ({
   bucket: 'automatic', dailyRequests: 250, concurrency: 1, dailyEditable: true, concurrencyEditable: true, inUse: true, serverCeiling: null,
@@ -125,5 +126,72 @@ describe('usage table labels', () => {
   it('labels a UTC day in the UTC zone, whatever the browser zone is', () => {
     expect(dayLabel('2026-12-07')).toBe('Mo., 07.12.');
     expect(dayLabel('2026-03-01')).toBe('So., 01.03.');
+  });
+});
+
+const classifierPair = { provider: 'typesafe', model: 'jev-latest', label: 'TypeSafe · jev-latest (Klassifizierer)' };
+const generatorPair = { provider: 'openai-codex', model: 'gpt-6-luna', label: 'OpenAI Codex · gpt-6-luna (Textmodell)' };
+const summaryItem = (overrides: Partial<ModelItem> = {}): ModelItem => ({
+  role: 'summary', kind: 'generator', provider: null, model: null, fallbackProvider: null, fallbackModel: null, used: true, editable: true, nullable: true,
+  supported: true, defaultValue: { provider: null, model: null }, options: [generatorPair], restartRequired: false, ...overrides,
+});
+const qualityItem = (overrides: Partial<ModelItem> = {}): ModelItem => ({
+  ...summaryItem(), role: 'quality', kind: 'classifier', provider: 'typesafe', model: 'jev-latest', editable: false, nullable: false,
+  defaultValue: { provider: 'typesafe', model: 'jev-latest' }, options: [classifierPair], ...overrides,
+});
+
+describe('model form', () => {
+  it('names every role the server can send', () => {
+    for (const role of modelRoleNames) expect(modelTexts[role].name.length).toBeGreaterThan(0);
+  });
+
+  it('keys a pair as provider/model and unset as an empty string', () => {
+    expect(modelKey({ provider: 'typesafe', model: 'jev-latest' })).toBe('typesafe/jev-latest');
+    expect(modelKey({ provider: null, model: null })).toBe('');
+    expect(modelKey(null)).toBe('');
+    expect(modelKey(summaryItem())).toBe('');
+    expect(modelKey(qualityItem())).toBe('typesafe/jev-latest');
+  });
+
+  it('shows the saved pair until the user picks another one', () => {
+    expect(modelChoice(summaryItem(), undefined)).toBe('');
+    expect(modelChoice(summaryItem(), 'openai-codex/gpt-6-luna')).toBe('openai-codex/gpt-6-luna');
+    expect(modelChanged(summaryItem(), undefined)).toBe(false);
+    expect(modelChanged(summaryItem(), '')).toBe(false);
+    expect(modelChanged(summaryItem(), 'openai-codex/gpt-6-luna')).toBe(true);
+    expect(modelChanged(summaryItem({ provider: 'openai-codex', model: 'gpt-6-luna' }), '')).toBe(true);
+  });
+
+  it('turns a select value into the pair to send, only for what the server offers', () => {
+    expect(modelTarget(summaryItem(), 'openai-codex/gpt-6-luna')).toEqual({ provider: 'openai-codex', model: 'gpt-6-luna' });
+    expect(modelTarget(summaryItem(), '')).toEqual({ provider: null, model: null });
+    expect(modelTarget(summaryItem(), 'openai/gpt-4.1-mini')).toBeUndefined();
+    // The five processing roles cannot be unset.
+    expect(modelTarget(qualityItem(), '')).toBeUndefined();
+    expect(modelTarget(qualityItem(), 'typesafe/jev-latest')).toEqual({ provider: 'typesafe', model: 'jev-latest' });
+  });
+
+  it('offers the deployment default only when the role is not at it', () => {
+    expect(modelRestore(summaryItem())).toBeNull();
+    expect(modelRestore(summaryItem({ provider: 'openai-codex', model: 'gpt-6-luna' }))).toEqual({ provider: null, model: null });
+    expect(modelRestore(qualityItem())).toBeNull();
+    expect(modelRestore(qualityItem({ model: 'jev-old', supported: false }))).toEqual({ provider: 'typesafe', model: 'jev-latest' });
+    // No default in code, or no use: nothing to restore.
+    expect(modelRestore(summaryItem({ provider: 'openai-codex', model: 'gpt-6-luna', defaultValue: null }))).toBeNull();
+    expect(modelRestore(qualityItem({ model: 'jev-old', used: false }))).toBeNull();
+  });
+
+  it('prints a pair with the server label when it offers it', () => {
+    expect(modelText(summaryItem(), { provider: 'openai-codex', model: 'gpt-6-luna' })).toBe(generatorPair.label);
+    expect(modelText(summaryItem(), { provider: null, model: null })).toBe('Nicht festgelegt');
+    expect(modelText(summaryItem(), { provider: 'openai', model: 'gpt-4.1-mini' })).toBe('openai/gpt-4.1-mini');
+  });
+
+  it('names the processes that need a restart and explains an unsupported value', () => {
+    expect(restartText({ role: 'summary' })).toBe('Neustart von Web und Worker nötig');
+    expect(restartText({ role: 'tags' })).toBe('Neustart von Worker nötig');
+    expect(modelProblem(summaryItem())).toBeNull();
+    expect(modelProblem(summaryItem({ supported: false }))).toContain('Zusammenfassungen sind damit abgeschaltet');
+    expect(modelProblem(qualityItem({ supported: false }))).toContain('Der Worker startet damit die KI-Verarbeitung nicht');
   });
 });
