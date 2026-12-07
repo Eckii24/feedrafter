@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { activitySummary } from '../../src/web/activity.js';
-import { defaultFilters, toggleFilters } from '../../src/web/filters.js';
+import { defaultFilters, filterApplied, normalizeFilters, sameFilters, toggleFilters } from '../../src/web/filters.js';
 import { relativeTime } from '../../src/web/format.js';
 
 const idle = { worker: { state: 'online' as const }, counts: { running: 0, queued: 0, waiting: 0, paused: 0 } };
@@ -37,11 +37,28 @@ describe('relativeTime', () => {
 
 describe('toggleFilters', () => {
   it('applies a filter that is not set and clears one that is already applied', () => {
-    expect(toggleFilters(defaultFilters, { category: 'c1' })).toEqual({ category: 'c1' });
-    expect(toggleFilters({ ...defaultFilters, category: 'c1' }, { category: 'c2' })).toEqual({ category: 'c2' });
-    expect(toggleFilters({ ...defaultFilters, category: 'c1' }, { category: 'c1' })).toEqual({ category: '' });
     expect(toggleFilters({ ...defaultFilters, summary: 'without' }, { summary: 'with' })).toEqual({ summary: 'with' });
     expect(toggleFilters({ ...defaultFilters, summary: 'with' }, { summary: 'with' })).toEqual({ summary: '' });
+  });
+  it('adds an ID to a list filter, keeps the others, and removes it again', () => {
+    expect(toggleFilters(defaultFilters, { categories: ['c1'] })).toEqual({ categories: ['c1'] });
+    expect(toggleFilters({ ...defaultFilters, categories: ['c1'] }, { categories: ['c2'] })).toEqual({ categories: ['c1', 'c2'] });
+    expect(toggleFilters({ ...defaultFilters, categories: ['c1', 'c2'] }, { categories: ['c1'] })).toEqual({ categories: ['c2'] });
+    expect(filterApplied({ ...defaultFilters, tags: ['t1', 't2'] }, { tags: ['t2'] })).toBe(true);
+    expect(filterApplied({ ...defaultFilters, tags: ['t1'] }, { tags: ['t2'] })).toBe(false);
+  });
+});
+
+describe('saved view filters', () => {
+  it('compares list filters regardless of order', () => {
+    expect(sameFilters({ ...defaultFilters, tags: ['a', 'b'] }, { ...defaultFilters, tags: ['b', 'a'] })).toBe(true);
+    expect(sameFilters({ ...defaultFilters, tags: ['a'] }, { ...defaultFilters, tags: ['a', 'b'] })).toBe(false);
+    expect(sameFilters({ ...defaultFilters, read: 'all' }, defaultFilters)).toBe(false);
+  });
+  it('normalizes stored filters field by field', () => {
+    expect(normalizeFilters(null)).toEqual(defaultFilters);
+    expect(normalizeFilters({ read: 'favorites', tags: ['t', 't', 3], kind: 'podcast', sort: 'score', scoreId: '' })).toEqual({ ...defaultFilters, read: 'favorites', tags: ['t'] });
+    expect(normalizeFilters({ sort: 'score', scoreId: 's1', direction: 'asc' })).toEqual({ ...defaultFilters, sort: 'score', scoreId: 's1', direction: 'asc' });
   });
 });
 

@@ -10,7 +10,7 @@ import { pullThreshold, usePullToRefresh } from './pull';
 import { ReaderHeader } from './ReaderHeader';
 import { SettingsPage } from './SettingsPage';
 import { Toolbar } from './Toolbar';
-import { defaultFilters, message, toggleFilters, useActivity, useArticleList, useCatalogOptions, useListScores, useReaderDefaults, useScoreOptions, useSources, type Filters, type OnFilter } from './data';
+import { defaultFilters, message, toggleFilters, useActivity, useArticleList, useCatalogOptions, useListScores, useReaderViews, useScoreOptions, useSources, type Filters, type OnFilter, type ReaderView } from './data';
 import { useLiveUpdates, useOnline, type Changes } from './live';
 import { useKarakeep } from './useKarakeep';
 
@@ -20,13 +20,16 @@ export default function App() {
   const online = useOnline();
   const [view, setView] = useState<View>('reader');
   const [filters, setFilters] = useState<Filters>(defaultFilters);
-  // The saved reader defaults are the starting filters. The list waits until they arrived or failed.
-  const readerDefaults = useReaderDefaults(online);
+  // The first saved view is the start view. The list waits until the views arrived or failed.
+  const views = useReaderViews(online);
+  // The view last chosen; it can be overwritten with the current filters.
+  const [viewId, setViewId] = useState<string | null>(null);
   const [defaultsApplied, setDefaultsApplied] = useState(false);
-  if (readerDefaults.settled && !defaultsApplied) {
-    // Adjusted while rendering, so the first list request already uses them. A filter the user changed meanwhile wins.
+  if (views.settled && !defaultsApplied) {
+    // Adjusted while rendering, so the first list request already uses it. A filter the user changed meanwhile wins.
     setDefaultsApplied(true);
-    setFilters(current => current === defaultFilters ? { ...current, ...readerDefaults.defaults } : current);
+    const start = views.views[0];
+    if (start && filters === defaultFilters) { setFilters(start.filters); setViewId(start.id); }
   }
   const [cursors, setCursors] = useState<string[]>([]);
   // In-place reloads: bump these instead of clearing state, so page and scroll stay put.
@@ -118,6 +121,12 @@ export default function App() {
   const sourceIcon = (id: string | null) => sources.find(source => source.id === id)?.iconUrl ?? null;
   const summary = activitySummary(activity, activityFailed, online, live);
 
+  function selectView(view: ReaderView) {
+    setFilters(view.filters);
+    setViewId(view.id);
+    setCursors([]);
+    setNotice('');
+  }
   function changeFilters(next: Partial<Filters>) {
     setFilters(current => ({ ...current, ...next }));
     setCursors([]);
@@ -162,6 +171,7 @@ export default function App() {
   }
   function backToReader() {
     setView('reader');
+    views.reload();
     setOptionsVersion(n => n + 1);
     setListStale(true);
     requestAnimationFrame(() => {
@@ -246,7 +256,7 @@ export default function App() {
     <main className="mx-auto w-full max-w-5xl space-y-3 px-3 py-4 sm:px-6">
       {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Bereits geladene Artikel bleiben sichtbar; Änderungen und Importe sind nicht möglich.</p>}
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}
-      <Toolbar filters={filters} sources={sources} tags={catalog.tags} categories={catalog.categories} scores={scoreOptions.active} status={notice} onChange={changeFilters} />
+      <Toolbar filters={filters} views={views.views} viewId={viewId} online={online} onSelectView={selectView} onViewsChanged={id => { views.reload(); setViewId(id); }} sources={sources} tags={catalog.tags} categories={catalog.categories} scores={scoreOptions.active} status={notice} onChange={changeFilters} />
       <section aria-labelledby="list-heading" aria-busy={list.loading}>
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-1">
@@ -272,7 +282,7 @@ export default function App() {
             selected={selected.has(item.id)} onSelect={selectArticle}
             karakeep={karakeep.available || karakeep.stateOf(item) !== 'none' ? { state: karakeep.stateOf(item), canSave: karakeep.canSave(item), busy: !!karakeep.submitting[item.id], onSave: article => void karakeep.save(article.id) } : undefined}>
             {expandedId === item.id && <ExpandedArticle article={item} online={online} token={token} scores={scoreOptions.active}
-              karakeep={karakeep} filters={filters} sourceIcon={sourceIcon(item.sourceId)} onFilter={onFilter} onCategoryChanged={category => { patchArticle(item.id, { category }); if (filters.category) setListStale(true); }}
+              karakeep={karakeep} filters={filters} sourceIcon={sourceIcon(item.sourceId)} onFilter={onFilter} onCategoryChanged={category => { patchArticle(item.id, { category }); if (filters.categories.length) setListStale(true); }}
               onFeedbackChanged={() => { void refreshRows([item.id]); if (filters.feedback) setListStale(true); }} />}
           </ArticleRow>)}
         </ul>

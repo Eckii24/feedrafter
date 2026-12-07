@@ -41,7 +41,7 @@ export function ArticleRow({ article, expanded, online, busy, sourceName, source
   const link = safeLink(article.url);
   const title = article.title || 'Ohne Titel';
   const disabled = !online || busy;
-  const sourceSelected = !!filters.source && filters.source === article.sourceId;
+  const sourceSelected = !!article.sourceId && filters.sources.includes(article.sourceId);
   return <li className={`border-b border-l-4 border-b-slate-200 last:border-b-0 ${expanded ? 'border-l-brand-600 bg-brand-50/40' : selected ? 'border-l-transparent bg-brand-50/30' : 'border-l-transparent bg-white'}`} data-article-id={article.id}>
     <div className="grid grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center">
       <label title={selected ? 'Auswahl aufheben' : 'Auswählen'} className="flex w-11 cursor-pointer items-start justify-center pt-2.5 sm:items-center sm:pt-0">
@@ -51,12 +51,12 @@ export function ArticleRow({ article, expanded, online, busy, sourceName, source
       <div className="min-w-0 pr-4 pb-2 sm:py-2">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
           {article.sourceId ? <button type="button" aria-label={`Nach Quelle filtern: ${sourceName}`} aria-pressed={sourceSelected} title={sourceSelected ? 'Quellenfilter entfernen' : 'Nach dieser Quelle filtern'} disabled={!online}
-            onClick={() => { if (article.sourceId) onFilter({ source: article.sourceId }); }}
+            onClick={() => { if (article.sourceId) onFilter({ sources: [article.sourceId] }); }}
             className={`inline-flex min-h-11 min-w-0 items-center gap-1.5 rounded px-1 text-left font-medium text-brand-700 underline decoration-brand-200 underline-offset-2 hover:bg-brand-100 disabled:opacity-70 sm:min-h-7 ${sourceSelected ? 'bg-brand-100' : ''}`}>
             <SourceIcon key={sourceIcon ?? ''} src={sourceIcon} /><span className="min-w-0 wrap-anywhere">{sourceName}</span>
           </button> : <span className="inline-flex min-h-11 items-center gap-1.5 font-medium sm:min-h-7"><SourceIcon src={null} />{sourceName}</span>}
           <span aria-hidden="true">·</span><span>{dateText(article.publishedAt || article.importedAt)}</span>
-          {article.category && <FilterChip label={article.category.label} aria={`Nach Kategorie filtern: ${article.category.label}`} pressed={filters.category === article.category.id} disabled={!online} tone="bg-brand-50 text-brand-800" ring="ring-brand-100" onClick={() => onFilter({ category: article.category!.id })} />}
+          {article.category && <FilterChip label={article.category.label} aria={`Nach Kategorie filtern: ${article.category.label}`} pressed={filters.categories.includes(article.category.id)} disabled={!online} tone="bg-brand-50 text-brand-800" ring="ring-brand-100" onClick={() => onFilter({ categories: [article.category!.id] })} />}
           {article.kind === 'video' && <FilterChip label="Video" aria="Nach Videos filtern" pressed={filters.kind === 'video'} disabled={!online} tone="bg-violet-50 text-violet-800" ring="ring-violet-200" onClick={() => onFilter({ kind: 'video' })} />}
           {article.hasSummary && <FilterChip label="Zusammenfassung" aria="Nach Zusammenfassung filtern" pressed={filters.summary === 'with'} disabled={!online} tone="bg-sky-50 text-sky-800" ring="ring-sky-200" onClick={() => onFilter({ summary: 'with' })} />}
           {article.hasFeedback && <FilterChip label="Feedback" aria="Nach Feedback filtern" pressed={filters.feedback === 'with'} disabled={!online} tone="bg-emerald-50 text-emerald-900" ring="ring-emerald-200" onClick={() => onFilter({ feedback: 'with' })} />}

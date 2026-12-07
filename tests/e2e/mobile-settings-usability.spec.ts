@@ -66,8 +66,8 @@ test.describe('setting help', () => {
     page.on('request', request => { if (request.method() !== 'GET' && request.url().includes('/api/v1/')) writes.push(request.method()); });
     await page.goto('/');
     await openSettings(page);
-    const filter = page.getByRole('button', { name: 'Info: Standard-Filter', exact: true });
-    const text = page.getByText('Legt fest, welche Artikel beim Öffnen angezeigt werden.', { exact: false });
+    const filter = page.getByRole('button', { name: 'Info: Halbwertszeit der Stimmen', exact: true });
+    const text = page.getByText('Bei 90 Tagen zählt eine Stimme nach 90 Tagen halb', { exact: false });
     await expect(filter).toHaveAttribute('aria-expanded', 'false');
     await expect(text).toBeHidden();
     expect((await filter.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(44);
@@ -81,7 +81,7 @@ test.describe('setting help', () => {
     await page.keyboard.press('Escape');
     await expect(text).toBeHidden();
     await expect(filter).toBeFocused();
-    await expect(page.getByRole('combobox', { name: 'Standard-Filter', exact: true })).toHaveValue('unread');
+    await expect(page.getByLabel('Halbwertszeit der Stimmen (Tage)')).toHaveValue('90');
 
     await page.getByRole('tab', { name: 'Quellen & Import', exact: true }).click();
     await page.getByRole('button', { name: /Readable News/ }).click();

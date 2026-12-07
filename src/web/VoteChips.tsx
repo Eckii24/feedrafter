@@ -11,9 +11,9 @@ export type VoteTarget = { type: Kind; id: string; label: string; detached: bool
 type Chip = { key: string; type: Kind; id: string; label: string; detached: boolean; value: VoteTarget['value']; weight: number | null };
 
 const kinds: Record<Kind, { caption: string; noun: string; path: string; filter(id: string): Partial<Filters>; applied(filters: Filters, id: string): boolean }> = {
-  source: { caption: 'Quelle', noun: 'Quelle', path: 'sources', filter: id => ({ source: id }), applied: (filters, id) => filters.source === id },
-  category: { caption: 'Kategorie', noun: 'Kategorie', path: 'categories', filter: id => ({ category: id }), applied: (filters, id) => filters.category === id },
-  tag: { caption: 'Schlagwörter', noun: 'Schlagwort', path: 'tags', filter: id => ({ tag: id }), applied: (filters, id) => filters.tag === id },
+  source: { caption: 'Quelle', noun: 'Quelle', path: 'sources', filter: id => ({ sources: [id] }), applied: (filters, id) => filters.sources.includes(id) },
+  category: { caption: 'Kategorie', noun: 'Kategorie', path: 'categories', filter: id => ({ categories: [id] }), applied: (filters, id) => filters.categories.includes(id) },
+  tag: { caption: 'Schlagwörter', noun: 'Schlagwort', path: 'tags', filter: id => ({ tags: [id] }), applied: (filters, id) => filters.tags.includes(id) },
 };
 const order: Kind[] = ['source', 'category', 'tag'];
 

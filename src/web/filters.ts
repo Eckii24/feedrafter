@@ -1,10 +1,88 @@
 // Reader list filters: pure, so unit tests can import them without the web data layer.
-export type Filters = { read: 'unread' | 'read' | 'all' | 'favorites'; kind: '' | 'article' | 'video'; source: string; tag: string; category: string; summary: '' | 'with' | 'without'; feedback: '' | 'with' | 'without'; title: string; sort: 'date' | 'title' | 'score'; scoreId: string; direction: 'desc' | 'asc' };
-export const defaultFilters: Filters = { read: 'unread', kind: '', source: '', tag: '', category: '', summary: '', feedback: '', title: '', sort: 'date', scoreId: '', direction: 'desc' };
+export type Filters = {
+  read: 'unread' | 'read' | 'all' | 'favorites'; kind: '' | 'article' | 'video';
+  /** Alternatives: an article matches when it has any of the listed sources, tags or categories. */
+  sources: string[]; tags: string[]; categories: string[];
+  summary: '' | 'with' | 'without'; feedback: '' | 'with' | 'without'; title: string;
+  sort: 'date' | 'title' | 'score'; scoreId: string; direction: 'desc' | 'asc';
+};
+export const defaultFilters: Filters = { read: 'unread', kind: '', sources: [], tags: [], categories: [], summary: '', feedback: '', title: '', sort: 'date', scoreId: '', direction: 'desc' };
+
+type ListKey = 'sources' | 'tags' | 'categories';
+const listKeys: readonly ListKey[] = ['sources', 'tags', 'categories'];
+const isList = (key: keyof Filters): key is ListKey => (listKeys as readonly string[]).includes(key);
+
+/** A saved view: a name and the complete filter it applies. */
+export type ReaderView = { id: string; name: string; filters: Filters };
 
 /** Toggle callback for list filters, e.g. from a chip: applies `next`, or clears those fields when it is already applied. */
 export type OnFilter = (next: Partial<Filters>) => void;
+
+/** True when every field of `next` is already in effect; list fields count as applied when they contain every given ID. */
+export function filterApplied(current: Filters, next: Partial<Filters>): boolean {
+  return (Object.keys(next) as (keyof Filters)[]).every(key => isList(key)
+    ? (next[key] as string[]).every(id => current[key].includes(id))
+    : current[key] === next[key]);
+}
+
+/**
+ * The change a chip click makes. Applied already: scalar fields return to their default and list IDs are removed.
+ * Otherwise: scalar fields take the given value and list IDs are added to the current selection.
+ */
 export function toggleFilters(current: Filters, next: Partial<Filters>): Partial<Filters> {
-  const keys = Object.keys(next) as (keyof Filters)[];
-  return keys.every(key => current[key] === next[key]) ? Object.fromEntries(keys.map(key => [key, defaultFilters[key]])) : next;
+  const applied = filterApplied(current, next);
+  const result: Partial<Filters> = {};
+  for (const key of Object.keys(next) as (keyof Filters)[]) {
+    if (isList(key)) {
+      const ids = next[key] as string[];
+      result[key] = applied ? current[key].filter(id => !ids.includes(id)) : [...current[key], ...ids.filter(id => !current[key].includes(id))];
+    } else Object.assign(result, { [key]: applied ? defaultFilters[key] : next[key] });
+  }
+  return result;
+}
+
+/** Same filter, ignoring the order of list IDs. */
+export function sameFilters(a: Filters, b: Filters): boolean {
+  return (Object.keys(defaultFilters) as (keyof Filters)[]).every(key => isList(key)
+    ? a[key].length === b[key].length && a[key].every(id => b[key].includes(id))
+    : a[key] === b[key]);
+}
+
+const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T => allowed.includes(value as T) ? value as T : fallback;
+const ids = (value: unknown): string[] => Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string' && id.length > 0))] : [];
+
+/** A complete filter from stored data; anything unexpected falls back to the default for that field. */
+export function normalizeFilters(value: unknown): Filters {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const sort = oneOf(raw.sort, ['date', 'title', 'score'] as const, 'date');
+  const scoreId = typeof raw.scoreId === 'string' ? raw.scoreId : '';
+  const scored = sort === 'score' && scoreId !== '';
+  return {
+    read: oneOf(raw.read, ['unread', 'read', 'all', 'favorites'] as const, 'unread'),
+    kind: oneOf(raw.kind, ['', 'article', 'video'] as const, ''),
+    sources: ids(raw.sources), tags: ids(raw.tags), categories: ids(raw.categories),
+    summary: oneOf(raw.summary, ['', 'with', 'without'] as const, ''),
+    feedback: oneOf(raw.feedback, ['', 'with', 'without'] as const, ''),
+    title: typeof raw.title === 'string' ? raw.title.slice(0, 200) : '',
+    sort: scored ? 'score' : sort === 'score' ? 'date' : sort, scoreId: scored ? scoreId : '',
+    direction: oneOf(raw.direction, ['desc', 'asc'] as const, 'desc'),
+  };
+}
+
+const describedRead: Record<Filters['read'], string> = { unread: 'Ungelesen', all: 'Alle', read: 'Gelesen', favorites: 'Favoriten' };
+const count = (n: number, one: string, many: string) => n === 1 ? `1 ${one}` : `${n} ${many}`;
+
+/** One line describing what a view filters, e.g. "Ungelesen · 2 Schlagwörter · Titel absteigend". */
+export function describeFilters(filters: Filters, scoreName: (id: string) => string | undefined): string {
+  const parts = [describedRead[filters.read]];
+  if (filters.sources.length) parts.push(count(filters.sources.length, 'Quelle', 'Quellen'));
+  if (filters.tags.length) parts.push(count(filters.tags.length, 'Schlagwort', 'Schlagwörter'));
+  if (filters.categories.length) parts.push(count(filters.categories.length, 'Kategorie', 'Kategorien'));
+  if (filters.kind) parts.push(filters.kind === 'video' ? 'Videos' : 'Artikel');
+  if (filters.summary) parts.push(filters.summary === 'with' ? 'mit Zusammenfassung' : 'ohne Zusammenfassung');
+  if (filters.feedback) parts.push(filters.feedback === 'with' ? 'mit Feedback' : 'ohne Feedback');
+  if (filters.title) parts.push(`Titel enthält „${filters.title}“`);
+  const sort = filters.sort === 'score' ? `Bewertung ${scoreName(filters.scoreId) ?? '(inaktiv)'}` : filters.sort === 'title' ? 'Titel' : 'Datum';
+  parts.push(`${sort} ${filters.direction === 'asc' ? 'aufsteigend' : 'absteigend'}`);
+  return parts.join(' · ');
 }

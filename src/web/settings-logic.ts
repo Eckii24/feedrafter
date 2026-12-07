@@ -60,19 +60,6 @@ export function clearParts(drafts: Record<string, CatalogDraft>, id: string, sav
   return next;
 }
 
-export type ReaderRead = 'unread' | 'all' | 'read' | 'favorites';
-export type ReaderDefaults = { read: ReaderRead; sort: 'date' | 'title' | 'score'; scoreId: string | null; direction: 'desc' | 'asc' };
-
-/** Value of the sort select: `date`, `title` or `score:<id>`. A score sort without a score reads as date. */
-export const sortKeyOf = (value: Pick<ReaderDefaults, 'sort' | 'scoreId'>): string =>
-  value.sort === 'score' ? (value.scoreId ? `score:${value.scoreId}` : 'date') : value.sort;
-
-/** Request body for PUT /settings/reader from the form's select values. */
-export function readerBody(read: ReaderRead, sortKey: string, direction: ReaderDefaults['direction']): ReaderDefaults {
-  if (sortKey.startsWith('score:')) return { read, sort: 'score', scoreId: sortKey.slice('score:'.length), direction };
-  return { read, sort: sortKey === 'title' ? 'title' : 'date', scoreId: null, direction };
-}
-
 /** Copy of `record` without `key`. */
 export function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   const next = { ...record };

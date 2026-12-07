@@ -286,8 +286,8 @@ test.describe('reader behaviour', () => {
     await expect(row(page, 1)).toContainText('Quelle Eins');
     await expect(row(page, 2)).toContainText('Unbekannte Quelle');
     await expect(row(page, 2)).not.toContainText(uuid(999));
-    const options = await page.getByRole('combobox', { name: 'Quelle' }).locator('option').allTextContents();
-    expect(options).toEqual(['Alle Quellen', 'Quelle Eins']);
+    await page.locator('#filter-panel').getByRole('button', { name: /^Quellen/ }).click();
+    expect(await page.getByRole('group', { name: 'Quellen' }).getByRole('listitem').allTextContents()).toEqual(['Quelle Eins']);
   });
 
   test('the Art filter narrows the list to videos', async ({ page }) => {
@@ -427,6 +427,6 @@ test.describe('reader behaviour', () => {
     await page.getByRole('button', { name: /^Filter\d*$/ }).click();
     await expect(row(page, 1)).toContainText('Unbekannte Quelle');
     await expect(row(page, 1)).not.toContainText(uuid(999));
-    await expect(page.getByRole('combobox', { name: 'Quelle' })).toHaveValue('');
+    await expect(page.locator('#filter-panel').getByRole('button', { name: /^Quellen/ })).toHaveText(/Alle Quellen/);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changedParts, changedSections, choiceOf, clearParts, clearSaved, overrideOf, parseOffset, readerBody, sortKeyOf, without } from '../../src/web/settings-logic.js';
+import { changedParts, changedSections, choiceOf, clearParts, clearSaved, overrideOf, parseOffset, without } from '../../src/web/settings-logic.js';
 
 const saved = { defaultCategory: { id: 'c1', label: 'Tech', archivedAt: null }, defaultTags: [{ id: 't1', label: 'A', archivedAt: null }], manualOffset: 1.5 };
 
@@ -57,13 +57,12 @@ describe('catalog settings logic', () => {
   });
 });
 
-describe('reader defaults logic', () => {
-  it('maps the stored sort to the select value and back to the request body', () => {
-    expect(sortKeyOf({ sort: 'date', scoreId: null })).toBe('date');
-    expect(sortKeyOf({ sort: 'score', scoreId: 's1' })).toBe('score:s1');
-    expect(sortKeyOf({ sort: 'score', scoreId: null })).toBe('date');
-    expect(readerBody('favorites', 'score:s1', 'asc')).toEqual({ read: 'favorites', sort: 'score', scoreId: 's1', direction: 'asc' });
-    expect(readerBody('all', 'title', 'desc')).toEqual({ read: 'all', sort: 'title', scoreId: null, direction: 'desc' });
-    expect(readerBody('unread', 'date', 'desc')).toEqual({ read: 'unread', sort: 'date', scoreId: null, direction: 'desc' });
+describe('reader view description', () => {
+  it('names status, filters and sort in one line', async () => {
+    const { describeFilters } = await import('../../src/web/filters.js');
+    const { defaultFilters } = await import('../../src/web/filters.js');
+    expect(describeFilters(defaultFilters, () => undefined)).toBe('Ungelesen · Datum absteigend');
+    expect(describeFilters({ ...defaultFilters, read: 'favorites', tags: ['a', 'b'], sources: ['s'], sort: 'score', scoreId: 'x', direction: 'asc' }, () => 'Relevanz'))
+      .toBe('Favoriten · 1 Quelle · 2 Schlagwörter · Bewertung Relevanz aufsteigend');
   });
 });

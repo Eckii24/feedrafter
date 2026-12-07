@@ -30,13 +30,22 @@ export type MockVoteTarget = 'tag' | 'source' | 'category';
 /** One article's vote on a tag, the source or a category; `votedAt` is an ISO timestamp. */
 export type MockVote = { articleId: string; type: MockVoteTarget; targetId: string; value: -1 | 0 | 1; votedAt: string };
 
+export type MockViewFilters = { read: string; kind: string; sources: string[]; tags: string[]; categories: string[]; summary: string; feedback: string; title: string; sort: string; scoreId: string; direction: string };
+export type MockView = { id: string; name: string; filters: MockViewFilters };
+export const viewFilters = (patch: Partial<MockViewFilters> = {}): MockViewFilters =>
+  ({ read: 'unread', kind: '', sources: [], tags: [], categories: [], summary: '', feedback: '', title: '', sort: 'date', scoreId: '', direction: 'desc', ...patch });
+/** The four views the migration seeds from the former status buttons. */
+export const defaultViews = (patch: Partial<MockViewFilters> = {}): MockView[] =>
+  ([['Ungelesen', 'unread'], ['Alle', 'all'], ['Gelesen', 'read'], ['★ Favoriten', 'favorites']] as const)
+    .map(([name, read], index) => ({ id: uuid(501 + index), name, filters: viewFilters({ ...patch, read }) }));
+
 function createState(articles: MockArticle[]) {
   return {
     articles,
     calls: [] as string[],
     sources: [{ id: uuid(401), title: 'Quelle Eins', iconUrl: `/api/v1/sources/${uuid(401)}/icon` as string | null }],
-    /** Answer of GET /api/v1/settings/reader; the list starts from these filters. */
-    readerSettings: { read: 'unread', sort: 'date', scoreId: null, direction: 'desc' } as { read: string; sort: string; scoreId: string | null; direction: string },
+    /** Saved reader views (GET/POST/PATCH/DELETE /api/v1/reader-views); the first is the start view. Seeded like migration 0022. */
+    views: defaultViews(),
     tags: [{ id: uuid(201), label: 'Kubernetes', archivedAt: null }, { id: uuid(202), label: 'Sicherheit', archivedAt: null }, { id: uuid(203), label: 'Altlast', archivedAt: '2026-01-01T00:00:00Z' }],
     categories: [{ id: uuid(301), label: 'Technik', archivedAt: null }, { id: uuid(302), label: 'Politik', archivedAt: null }],
     attached: {} as Record<string, string[]>,
@@ -123,15 +132,16 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       const read = url.searchParams.get('read') ?? 'unread';
       const limit = Number(url.searchParams.get('limit') ?? 50);
       const favorite = url.searchParams.get('favorite') === 'true';
-      const source = url.searchParams.get('source');
+      const list = (key: string) => url.searchParams.get(key)?.split(',') ?? null;
+      const sources = list('source');
       const feedback = url.searchParams.get('feedback');
       const kind = url.searchParams.get('kind');
-      const tag = url.searchParams.get('tag');
-      const category = url.searchParams.get('category');
+      const tags = list('tag');
+      const categories = list('category');
       const summary = url.searchParams.get('summary');
       const items = state.articles.filter(item => (read === 'all' || (read === 'read') === item.isRead) && (!favorite || item.isFavorite)
-        && (!source || item.sourceId === source) && (feedback === null || item.hasFeedback === (feedback === 'true')) && (!kind || item.kind === kind)
-        && (!tag || (state.attached[item.id] ?? []).includes(tag)) && (!category || item.category?.id === category)
+        && (!sources || sources.includes(item.sourceId ?? '')) && (feedback === null || item.hasFeedback === (feedback === 'true')) && (!kind || item.kind === kind)
+        && (!tags || (state.attached[item.id] ?? []).some(id => tags.includes(id))) && (!categories || categories.includes(item.category?.id ?? ''))
         && (summary === null || withSummaryFlag(item).hasSummary === (summary === 'true'))).slice(0, limit);
       return json({ items: items.map(withSummaryFlag), nextCursor: null });
     }
@@ -195,7 +205,25 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
     // Source settings: one row per source, no defaults and no permission rules.
     if (method === 'GET' && path === '/api/v1/settings/sources') return json({ items: state.sources.map(source => ({ id: source.id, title: source.title, articleCount: state.articles.filter(item => item.sourceId === source.id).length, unreadCount: 0, defaultCategory: null, defaultTags: [], manualOffset: state.offsets[source.id] ?? 0 })) });
     if (method === 'GET' && path === '/api/v1/settings/source-permissions') return json({ sources: state.sources.map(source => ({ id: source.id, contextId: 'c', externalFeedId: source.id, title: source.title, override: null })), hostRules: [] });
-    if (method === 'GET' && path === '/api/v1/settings/reader') return json(state.readerSettings);
+    if (path === '/api/v1/reader-views' && method === 'GET') return json({ items: state.views });
+    if (path === '/api/v1/reader-views' && method === 'POST') {
+      const view = { id: uuid(600 + state.views.length), name: String(body.name).trim(), filters: body.filters as MockViewFilters };
+      state.views.push(view);
+      return json(view, 201);
+    }
+    if (path === '/api/v1/reader-views/order' && method === 'PUT') {
+      state.views = (body.ids as string[]).map(id => state.views.find(view => view.id === id)!);
+      return json({ items: state.views });
+    }
+    const viewMatch = /^\/api\/v1\/reader-views\/([^/]+)$/.exec(path);
+    if (viewMatch && (method === 'PATCH' || method === 'DELETE')) {
+      const view = state.views.find(item => item.id === viewMatch[1]);
+      if (!view) return json({ error: { code: 'NOT_FOUND', message: 'Not found', requestId: 'r' } }, 404);
+      if (method === 'DELETE') { state.views = state.views.filter(item => item !== view); return json({ removed: true }); }
+      if (typeof body.name === 'string') view.name = body.name.trim();
+      if (body.filters) view.filters = body.filters as MockViewFilters;
+      return json(view);
+    }
     const processed = handleProcessing(state.processing, method, path, url.searchParams, body);
     if (processed) return json(processed.body, processed.status);
     const icon = /^\/api\/v1\/sources\/([^/]+)\/icon$/.exec(path);

@@ -291,7 +291,7 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     const read = realRow.getByRole('button', { name: 'Als gelesen markieren', exact: true });
     await read.click();
     await expect(read).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Gelesen', exact: true }).click();
+    await page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Gelesen', exact: true }).click();
     await expect(page.getByRole('button', { name: /Real server article/ })).toBeVisible();
   } finally {
     if (app) await app.close();

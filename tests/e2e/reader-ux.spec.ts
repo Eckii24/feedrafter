@@ -1,10 +1,23 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { article, mockReader, uuid } from '../helpers/reader-mock';
+import { article, defaultViews, mockReader, uuid, viewFilters } from '../helpers/reader-mock';
 
 const row = (page: Page, n: number) => page.locator(`li[data-article-id="${uuid(n)}"]`);
 const rowButton = (page: Page, title: RegExp) => page.getByRole('button', { name: title });
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body });
 const articles = () => [article(1, { title: 'Erster Artikel' }), article(2, { title: 'Zweiter Artikel', isFavorite: true }), article(3, { title: 'Dritter Artikel', isRead: true, isFavorite: true })];
+/** Checks one entry of a filter multi-select in the open filter panel and closes the checklist again. */
+async function pick(page: Page, label: string, option: string) {
+  await page.locator('#filter-panel').getByRole('button', { name: new RegExp(`^${label}`) }).click();
+  await page.getByRole('group', { name: label }).getByRole('checkbox', { name: option, exact: true }).check();
+  await page.keyboard.press('Escape');
+}
+/** Entries of a filter multi-select, in display order. */
+async function multiOptions(page: Page, label: string) {
+  await page.locator('#filter-panel').getByRole('button', { name: new RegExp(`^${label}`) }).click();
+  const texts = await page.getByRole('group', { name: label }).getByRole('listitem').allTextContents();
+  await page.keyboard.press('Escape');
+  return texts;
+}
 /** Query strings of every list request, in order. */
 async function recordLists(page: Page) {
   const queries: URLSearchParams[] = [];
@@ -246,18 +259,16 @@ test.describe('row chips and active filters', () => {
     await page.goto('/');
     await expect(row(page, 1)).toBeVisible();
     await panelToggle(page).click();
-    const tag = page.getByRole('combobox', { name: 'Schlagwort' });
-    const category = page.getByRole('combobox', { name: 'Kategorie' });
     const summary = page.getByRole('combobox', { name: 'Zusammenfassung' });
-    await expect(tag.locator('option')).toHaveText(['Alle Schlagwörter', 'Kubernetes', 'Sicherheit']);
-    await expect(category.locator('option')).toHaveText(['Alle Kategorien', 'Alpha', 'Politik', 'Technik']);
+    expect(await multiOptions(page, 'Schlagwörter')).toEqual(['Kubernetes', 'Sicherheit']);
+    expect(await multiOptions(page, 'Kategorien')).toEqual(['Alpha', 'Politik', 'Technik']);
     await expect(summary.locator('option')).toHaveText(['Alle', 'Mit Zusammenfassung', 'Ohne Zusammenfassung']);
 
-    await tag.selectOption(uuid(202));
+    await pick(page, 'Schlagwörter', 'Sicherheit');
     await expect(page.locator('li[data-article-id]')).toHaveCount(2);
     expect(queries.at(-1)!.get('tag')).toBe(uuid(202));
     await expect(panelToggle(page)).toContainText('1');
-    await category.selectOption(uuid(302));
+    await pick(page, 'Kategorien', 'Politik');
     await expect(page.locator('li[data-article-id]')).toHaveCount(1);
     await expect(row(page, 2)).toBeVisible();
     expect(queries.at(-1)!.get('category')).toBe(uuid(302));
@@ -275,9 +286,9 @@ test.describe('row chips and active filters', () => {
     await expect(summary).toHaveValue('');
     await expect(row(page, 2)).toBeVisible();
     await chips(page).getByRole('button', { name: 'Filter entfernen: Kategorie Politik', exact: true }).click();
-    await expect(category).toHaveValue('');
+    await expect(page.locator('#filter-panel').getByRole('button', { name: /^Kategorien/ })).toHaveText(/Alle Kategorien/);
     await chips(page).getByRole('button', { name: 'Filter entfernen: Schlagwort Sicherheit', exact: true }).click();
-    await expect(tag).toHaveValue('');
+    await expect(page.locator('#filter-panel').getByRole('button', { name: /^Schlagwörter/ })).toHaveText(/Alle Schlagwörter/);
     await expect(chips(page)).toHaveCount(0);
     await expect(page.locator('li[data-article-id]')).toHaveCount(4);
     expect(['tag', 'category', 'summary'].some(key => queries.at(-1)!.has(key))).toBe(false);
@@ -290,9 +301,9 @@ test.describe('row chips and active filters', () => {
     await page.goto('/');
     await expect(row(page, 1)).toBeVisible();
     await panelToggle(page).click();
-    await page.getByRole('combobox', { name: 'Quelle' }).selectOption(uuid(401));
-    await page.getByRole('combobox', { name: 'Schlagwort' }).selectOption(uuid(201));
-    await page.getByRole('combobox', { name: 'Kategorie' }).selectOption(uuid(301));
+    await pick(page, 'Quellen', 'Quelle Eins');
+    await pick(page, 'Schlagwörter', 'Kubernetes');
+    await pick(page, 'Kategorien', 'Technik');
     await page.getByRole('combobox', { name: 'Art' }).selectOption('article');
     await page.getByRole('combobox', { name: 'Zusammenfassung' }).selectOption('without');
     await page.getByRole('combobox', { name: 'Eigenes Feedback' }).selectOption('with');
@@ -323,86 +334,119 @@ test.describe('row chips and active filters', () => {
   });
 });
 
-test.describe('favorites filter', () => {
-  test('the fourth status segment lists every favorite, read or not', async ({ page }) => {
+test.describe('saved views', () => {
+  test('the seeded favorites view lists every favorite, read or not', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await mockReader(page, articles());
     const queries = await recordLists(page);
     await page.goto('/');
     await expect(row(page, 1)).toBeVisible();
     await expect(row(page, 3)).toHaveCount(0);
-    const status = page.getByRole('group', { name: 'Status' });
-    await expect(status.getByRole('button')).toHaveText(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten']);
-    await status.getByRole('button', { name: '★ Favoriten' }).click();
-    await expect(status.getByRole('button', { name: '★ Favoriten' })).toHaveAttribute('aria-pressed', 'true');
+    const views = page.getByRole('group', { name: 'Ansichten' });
+    await expect(views.getByRole('button')).toHaveText(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten']);
+    await expect(views.getByRole('button', { name: 'Ungelesen' })).toHaveAttribute('aria-pressed', 'true');
+    await views.getByRole('button', { name: '★ Favoriten' }).click();
+    await expect(views.getByRole('button', { name: '★ Favoriten' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('li[data-article-id]')).toHaveCount(2);
-    await expect(row(page, 2)).toBeVisible();
-    await expect(row(page, 3)).toBeVisible();
     const last = queries.at(-1)!;
     expect(last.get('read')).toBe('all');
     expect(last.get('favorite')).toBe('true');
-    await status.getByRole('button', { name: 'Alle' }).click();
+    await views.getByRole('button', { name: 'Alle' }).click();
     await expect(page.locator('li[data-article-id]')).toHaveCount(3);
     expect(queries.at(-1)!.has('favorite')).toBe(false);
   });
-});
 
-test.describe('reader defaults', () => {
-  test('saved defaults are the starting filters and the first list request already uses them', async ({ page }) => {
+  test('the first view is the start filter and the first list request already uses it', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const state = await mockReader(page, articles());
-    state.readerSettings = { read: 'favorites', sort: 'score', scoreId: uuid(102), direction: 'asc' };
-    // The settings answer is slow; the list must wait for it.
-    await page.route('**/api/v1/settings/reader', async route => { await new Promise(resolve => setTimeout(resolve, 400)); await route.fallback(); });
+    state.views = [{ id: uuid(510), name: 'Beste Favoriten', filters: viewFilters({ read: 'favorites', sort: 'score', scoreId: uuid(102), direction: 'asc' }) }, ...defaultViews()];
+    // The views answer is slow; the list must wait for it.
+    await page.route('**/api/v1/reader-views', async route => { await new Promise(resolve => setTimeout(resolve, 400)); await route.fallback(); });
     const queries = await recordLists(page);
     await page.goto('/');
-    await expect(page.getByRole('group', { name: 'Status' }).getByRole('button', { name: '★ Favoriten' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Beste Favoriten' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('combobox', { name: 'Sortierung' })).toHaveValue(`score:${uuid(102)}`);
     await page.getByRole('button', { name: /^Filter\d*$/ }).click();
     await expect(page.getByRole('combobox', { name: 'Richtung' })).toHaveValue('asc');
+    await expect(page.getByRole('combobox', { name: 'Status' })).toHaveValue('favorites');
     await expect(page.locator('li[data-article-id]')).toHaveCount(2);
-    expect(state.calls.indexOf('GET /api/v1/settings/reader')).toBeGreaterThanOrEqual(0);
-    expect(state.calls.indexOf('GET /api/v1/settings/reader')).toBeLessThan(state.calls.indexOf('GET /api/v1/articles'));
+    expect(state.calls.indexOf('GET /api/v1/reader-views')).toBeLessThan(state.calls.indexOf('GET /api/v1/articles'));
     expect(queries).toHaveLength(1);
     expect(Object.fromEntries(queries[0]!)).toMatchObject({ read: 'all', favorite: 'true', sort: 'score', scoreId: uuid(102), direction: 'asc' });
   });
 
-  test('plain defaults keep the unread list; a failed settings request falls back to the built-in filters', async ({ page }) => {
+  test('a failed views request falls back to the built-in unread list', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await mockReader(page, articles());
-    await page.route('**/api/v1/settings/reader', route => json(route, { error: { code: 'INTERNAL', message: 'boom', requestId: 'r' } }, 500));
+    await page.route('**/api/v1/reader-views', route => json(route, { error: { code: 'INTERNAL', message: 'boom', requestId: 'r' } }, 500));
     const queries = await recordLists(page);
     await page.goto('/');
     await expect(page.locator('li[data-article-id]')).toHaveCount(2);
-    await expect(row(page, 3)).toHaveCount(0);
-    await expect(page.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Ungelesen' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('group', { name: 'Ansichten' })).toHaveCount(0);
     expect(queries).toHaveLength(1);
     expect(Object.fromEntries(queries[0]!)).toMatchObject({ read: 'unread', sort: 'date', direction: 'desc' });
-    expect(queries[0]!.has('favorite')).toBe(false);
   });
 
-  test('a default sort by a score that is not active falls back to date with the notice', async ({ page }) => {
+  test('a start view sorted by a score that is not active falls back to date with the notice', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const state = await mockReader(page, articles());
-    state.readerSettings = { read: 'unread', sort: 'score', scoreId: uuid(999), direction: 'desc' };
+    state.views = [{ id: uuid(510), name: 'Alt', filters: viewFilters({ sort: 'score', scoreId: uuid(999) }) }];
     await page.goto('/');
     await expect(page.getByRole('combobox', { name: 'Sortierung' })).toHaveValue('date');
     await expect(page.getByText('Die gewählte Bewertung ist nicht mehr aktiv. Sortiert nach Datum.')).toBeVisible();
   });
 
-  test('a filter changed before the defaults arrive is kept', async ({ page }) => {
+  test('a filter changed before the views arrive is kept', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const state = await mockReader(page, articles());
-    state.readerSettings = { read: 'read', sort: 'title', scoreId: null, direction: 'asc' };
+    state.views = defaultViews({ sort: 'date', direction: 'asc' });
     let release: () => void = () => {};
     const gate = new Promise<void>(resolve => { release = resolve; });
-    await page.route('**/api/v1/settings/reader', async route => { await gate; await route.fallback(); });
+    await page.route('**/api/v1/reader-views', async route => { await gate; await route.fallback(); });
     const queries = await recordLists(page);
     await page.goto('/');
-    await page.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Alle' }).click();
+    await page.getByRole('combobox', { name: 'Sortierung' }).selectOption('title');
     release();
-    await expect(page.locator('li[data-article-id]')).toHaveCount(3);
-    expect(queries.map(query => query.get('read'))).toEqual(['all']);
+    await expect(page.getByRole('group', { name: 'Ansichten' })).toBeVisible();
+    await expect(page.locator('li[data-article-id]')).toHaveCount(2);
+    expect(queries.map(query => query.get('sort'))).toEqual(['title']);
+    expect(queries[0]!.get('direction')).toBe('desc');
+  });
+
+  test('several tags are alternatives, and the current filters can be saved as a new view and overwrite one', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    state.attached[uuid(1)] = [uuid(201)];
+    state.attached[uuid(2)] = [uuid(202)];
+    const queries = await recordLists(page);
+    await page.goto('/');
+    await page.getByRole('button', { name: /^Filter\d*$/ }).click();
+    const panel = page.locator('#filter-panel');
+    await panel.getByRole('button', { name: /^Schlagwörter/ }).click();
+    const tags = panel.getByRole('group', { name: 'Schlagwörter' });
+    await tags.getByRole('checkbox', { name: 'Kubernetes' }).check();
+    await tags.getByRole('checkbox', { name: 'Sicherheit' }).check();
+    await expect(tags.getByRole('checkbox', { name: 'Altlast' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(panel.getByRole('button', { name: /^Schlagwörter/ })).toHaveText(/2 ausgewählt/);
+    await expect.poll(() => queries.at(-1)?.get('tag')).toBe([uuid(201), uuid(202)].sort().join(','));
+    await expect(page.locator('li[data-article-id]')).toHaveCount(2);
+    await expect(page.getByRole('list', { name: 'Aktive Filter' }).getByRole('button')).toHaveText([/Schlagwort: Kubernetes/, /Schlagwort: Sicherheit/]);
+    // No seeded view matches any more.
+    await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { pressed: true })).toHaveCount(0);
+
+    await panel.getByRole('textbox', { name: 'Als neue Ansicht speichern' }).fill('Technik');
+    await panel.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await expect(panel.getByRole('status')).toHaveText('Ansicht „Technik“ gespeichert.');
+    await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Technik' })).toHaveAttribute('aria-pressed', 'true');
+    expect(state.views.at(-1)!.filters).toMatchObject({ read: 'unread', tags: [uuid(201), uuid(202)] });
+
+    // Removing one tag offers to overwrite the view in use.
+    await page.getByRole('button', { name: 'Filter entfernen: Schlagwort Sicherheit' }).click();
+    await panel.getByRole('button', { name: '„Technik“ überschreiben' }).click();
+    await expect(panel.getByRole('status')).toHaveText('Ansicht „Technik“ aktualisiert.');
+    expect(state.views.at(-1)!.filters.tags).toEqual([uuid(201)]);
+    await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Technik' })).toHaveAttribute('aria-pressed', 'true');
   });
 });
 

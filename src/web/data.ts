@@ -1,44 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { HttpError, isAbort, request, type Activity, type Page } from './api';
 import type { ListScoreResult } from './ArticleScores';
-import type { Filters } from './filters';
+import { normalizeFilters, type Filters, type ReaderView } from './filters';
 import type { TagRef } from './TagPicker';
 
-export { defaultFilters, toggleFilters, type Filters, type OnFilter } from './filters';
+export { defaultFilters, filterApplied, sameFilters, toggleFilters, type Filters, type OnFilter, type ReaderView } from './filters';
 
 export type Source = { id: string; title: string | null; iconUrl: string | null };
 export type ScoreOption = { id: string; name: string; active: boolean; deletedAt: string | null };
 export const pageSize = 30;
 
-const readStates: Filters['read'][] = ['unread', 'all', 'read', 'favorites'];
-const sorts: Filters['sort'][] = ['date', 'title', 'score'];
-
-/** Reader defaults from the server as filter fields; anything unexpected is left out, so `defaultFilters` applies. */
-export function readerDefaults(value: unknown): Partial<Filters> {
-  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-  const result: Partial<Filters> = {};
-  if (readStates.includes(raw.read as Filters['read'])) result.read = raw.read as Filters['read'];
-  if (raw.direction === 'asc' || raw.direction === 'desc') result.direction = raw.direction;
-  if (sorts.includes(raw.sort as Filters['sort']) && (raw.sort !== 'score' || typeof raw.scoreId === 'string' && raw.scoreId)) {
-    result.sort = raw.sort as Filters['sort'];
-    result.scoreId = raw.sort === 'score' ? raw.scoreId as string : '';
-  }
-  return result;
-}
-
-/** One-time fetch of the reader defaults. `settled` is true once they arrived or failed (then `defaults` is empty). */
-export function useReaderDefaults(online: boolean) {
-  const [state, setState] = useState<{ settled: boolean; defaults: Partial<Filters> }>({ settled: false, defaults: {} });
+/**
+ * Saved reader views, loaded once per connection. `settled` is true once they arrived or failed (then `views` is empty);
+ * the list waits for it so the first request already uses the start view.
+ */
+export function useReaderViews(online: boolean) {
+  const [state, setState] = useState<{ settled: boolean; views: ReaderView[] }>({ settled: false, views: [] });
+  const [version, setVersion] = useState(0);
   useEffect(() => {
-    if (!online || state.settled) return;
+    if (!online) return;
     const controller = new AbortController();
-    // A hung settings request must not hold back the list for long.
-    request<unknown>('/api/v1/settings/reader', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) })
-      .then(value => setState({ settled: true, defaults: readerDefaults(value) }))
-      .catch(e => { if (!isAbort(e)) setState({ settled: true, defaults: {} }); });
+    // A hung request must not hold back the list for long.
+    request<{ items: { id: string; name: string; filters: unknown }[] }>('/api/v1/reader-views', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) })
+      .then(result => setState({ settled: true, views: result.items.map(item => ({ id: item.id, name: item.name, filters: normalizeFilters(item.filters) })) }))
+      .catch(e => { if (!isAbort(e) || !controller.signal.aborted) setState(current => ({ settled: true, views: current.views })); });
     return () => controller.abort();
-  }, [online, state.settled]);
-  return state;
+  }, [online, version]);
+  return { ...state, reload: () => setVersion(n => n + 1) };
 }
 
 export function message(error: unknown): string { return error instanceof Error ? error.message : 'Anfrage fehlgeschlagen'; }
@@ -65,9 +53,10 @@ export function useArticleList(filters: Filters, cursor: string | null, online: 
     const query = new URLSearchParams({ read: filters.read === 'favorites' ? 'all' : filters.read, sort: filters.sort, direction: filters.direction, limit: String(pageSize) });
     if (filters.read === 'favorites') query.set('favorite', 'true');
     if (filters.kind) query.set('kind', filters.kind);
-    if (filters.source) query.set('source', filters.source);
-    if (filters.tag) query.set('tag', filters.tag);
-    if (filters.category) query.set('category', filters.category);
+    // Several IDs are alternatives; sorted, so the same selection always sends the same request.
+    if (filters.sources.length) query.set('source', [...filters.sources].sort().join(','));
+    if (filters.tags.length) query.set('tag', [...filters.tags].sort().join(','));
+    if (filters.categories.length) query.set('category', [...filters.categories].sort().join(','));
     if (filters.summary) query.set('summary', String(filters.summary === 'with'));
     if (filters.feedback) query.set('feedback', String(filters.feedback === 'with'));
     if (filters.title) query.set('title', filters.title);

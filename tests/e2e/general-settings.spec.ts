@@ -20,62 +20,83 @@ test('Allgemein is the first and default tab', async ({ page }) => {
   await expect(page.getByRole('tab').first()).toHaveText('Allgemein');
   await expect(page.getByRole('tab', { name: 'Allgemein' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('tab', { name: 'Präferenzen' })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Standardansicht der Artikelliste' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Ansichten der Artikelliste' })).toBeVisible();
 });
 
-test('saves the reader defaults; scores come from active definitions; defaults apply on reload', async ({ page }) => {
-  let stored = { read: 'unread', sort: 'date', scoreId: null as string | null, direction: 'desc' };
-  const puts: unknown[] = [];
-  let failPut = true;
+const viewFilters = (patch: Record<string, unknown> = {}) => ({ read: 'unread', kind: '', sources: [], tags: [], categories: [], summary: '', feedback: '', title: '', sort: 'date', scoreId: '', direction: 'desc', ...patch });
+const viewId = (n: number) => `00000000-0000-4000-8000-${String(500 + n).padStart(12, '0')}`;
+
+/** Stateful fake of /api/v1/reader-views; `writes` records every change request, `failNext` makes the next write fail. */
+async function mockViews(page: Page) {
+  const state = {
+    views: [
+      { id: viewId(1), name: 'Ungelesen', filters: viewFilters() },
+      { id: viewId(2), name: 'Favoriten nach Signal', filters: viewFilters({ read: 'favorites', tags: ['t1', 't2'], sort: 'score', scoreId: scoreId(102), direction: 'asc' }) },
+      { id: viewId(3), name: 'Gelesen', filters: viewFilters({ read: 'read' }) },
+    ],
+    writes: [] as string[],
+    failNext: false,
+  };
   await mockSettingsApi(page, async (route, path, method) => {
     if (path === '/api/v1/scores') { await route.fulfill({ json: { items: scores } }); return true; }
-    if (path !== '/api/v1/settings/reader') return false;
-    if (method === 'PUT') {
-      puts.push(route.request().postDataJSON());
-      if (failPut) { failPut = false; await route.fulfill({ status: 400, json: { error: { message: 'Score is not active' } } }); return true; }
-      stored = route.request().postDataJSON();
+    if (!path.startsWith('/api/v1/reader-views')) return false;
+    if (method === 'GET') { await route.fulfill({ json: { items: state.views } }); return true; }
+    const body = route.request().postDataJSON() ?? {};
+    state.writes.push(`${method} ${path.replace('/api/v1/reader-views', '') || '/'}`);
+    if (state.failNext) { state.failNext = false; await route.fulfill({ status: 500, json: { error: { message: 'View write failed' } } }); return true; }
+    if (path === '/api/v1/reader-views/order') {
+      state.views = (body.ids as string[]).map(id => state.views.find(view => view.id === id)!);
+      await route.fulfill({ json: { items: state.views } }); return true;
     }
-    await route.fulfill({ json: stored });
-    return true;
+    const view = state.views.find(item => path.endsWith(item.id))!;
+    if (method === 'DELETE') { state.views = state.views.filter(item => item !== view); await route.fulfill({ json: { removed: true } }); return true; }
+    view.name = body.name.trim();
+    await route.fulfill({ json: view }); return true;
   });
+  return state;
+}
+
+test('lists the saved views with the start view first and a summary of each filter', async ({ page }) => {
+  await mockViews(page);
   await openGeneral(page);
-  const region = page.getByRole('region', { name: 'Standardansicht der Artikelliste' });
-  await expect(region).toContainText('Diese Vorgaben gelten, wenn der Reader geöffnet oder neu geladen wird.');
-  const filter = region.getByLabel('Standard-Filter', { exact: true });
-  const sort = region.getByLabel('Standard-Sortierung', { exact: true });
-  const direction = region.getByLabel('Richtung', { exact: true });
-  await expect(filter.getByRole('option')).toHaveText(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten']);
-  await expect(sort.getByRole('option')).toHaveText(['Datum', 'Titel', 'Bewertung: Facts', 'Bewertung: Signal']);
-  await expect(direction.getByRole('option')).toHaveText(['Absteigend', 'Aufsteigend']);
-  await expect(filter).toHaveValue('unread');
-  await expect(sort).toHaveValue('date');
+  const region = page.getByRole('region', { name: 'Ansichten der Artikelliste' });
+  await expect(region).toContainText('Die oberste ist die Startansicht beim Öffnen.');
+  const items = region.getByRole('listitem');
+  await expect(items).toHaveCount(3);
+  await expect(items.nth(0)).toContainText('Startansicht · Ungelesen · Datum absteigend');
+  await expect(items.nth(1)).toContainText('Favoriten · 2 Schlagwörter · Bewertung Signal aufsteigend');
+  await expect(region.getByRole('button', { name: 'Ungelesen nach oben' })).toBeDisabled();
+  await expect(region.getByRole('button', { name: 'Gelesen nach unten', exact: true })).toBeDisabled();
+});
 
-  await filter.selectOption('favorites');
-  await sort.selectOption({ label: 'Bewertung: Signal' });
-  await direction.selectOption('asc');
-  await region.getByRole('button', { name: 'Standardansicht speichern' }).click();
-  await expect(region.getByRole('alert')).toContainText('Score is not active');
-  await expect(filter).toHaveValue('favorites');
-  await expect(sort).toHaveValue(`score:${scoreId(102)}`);
-  await region.getByRole('button', { name: 'Standardansicht speichern' }).click();
-  await expect(region.getByRole('status')).toContainText('Standardansicht gespeichert.');
-  await expect(region.getByRole('alert')).toHaveCount(0);
-  expect(puts).toEqual([
-    { read: 'favorites', sort: 'score', scoreId: scoreId(102), direction: 'asc' },
-    { read: 'favorites', sort: 'score', scoreId: scoreId(102), direction: 'asc' },
-  ]);
+test('renames, reorders and deletes views; a failed write reloads the stored state', async ({ page }) => {
+  const state = await mockViews(page);
+  await openGeneral(page);
+  const region = page.getByRole('region', { name: 'Ansichten der Artikelliste' });
+  const names = () => region.getByRole('textbox').evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value));
 
-  // A non-score sort sends no score id.
-  await sort.selectOption('title');
-  await region.getByRole('button', { name: 'Standardansicht speichern' }).click();
-  await expect.poll(() => puts.length).toBe(3);
-  expect(puts[2]).toEqual({ read: 'favorites', sort: 'title', scoreId: null, direction: 'asc' });
+  const name = region.getByRole('textbox', { name: 'Name der Ansicht Gelesen' });
+  await name.fill('  Archiv ');
+  await name.press('Enter');
+  await expect(region.getByRole('status')).toHaveText('Umbenannt in „Archiv“.');
+  await expect.poll(names).toEqual(['Ungelesen', 'Favoriten nach Signal', 'Archiv']);
 
-  await page.reload();
-  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
-  await expect(filter).toHaveValue('favorites');
-  await expect(sort).toHaveValue('title');
-  await expect(direction).toHaveValue('asc');
+  await region.getByRole('button', { name: 'Favoriten nach Signal nach oben' }).click();
+  await expect(region.getByRole('status')).toHaveText('„Favoriten nach Signal“ ist jetzt die Startansicht.');
+  await expect.poll(names).toEqual(['Favoriten nach Signal', 'Ungelesen', 'Archiv']);
+  await expect(region.getByRole('listitem').first()).toContainText('Startansicht ·');
+
+  state.failNext = true;
+  await region.getByRole('button', { name: 'Archiv nach oben' }).click();
+  await expect(region.getByRole('alert')).toContainText('View write failed');
+  await expect.poll(names).toEqual(['Favoriten nach Signal', 'Ungelesen', 'Archiv']);
+
+  page.once('dialog', dialog => dialog.accept());
+  await region.getByRole('button', { name: 'Ungelesen löschen' }).click();
+  await expect(region.getByRole('status')).toHaveText('Ansicht „Ungelesen“ gelöscht.');
+  await expect.poll(names).toEqual(['Favoriten nach Signal', 'Archiv']);
+  expect(state.writes).toEqual([`PATCH /${viewId(3)}`, 'PUT /order', 'PUT /order', `DELETE /${viewId(1)}`]);
+  expect(state.views.map(view => view.name)).toEqual(['Favoriten nach Signal', 'Archiv']);
 });
 
 test('half-life: failure keeps the input and focus, success saves; offline disables the forms', async ({ page, context }) => {
@@ -109,7 +130,6 @@ test('half-life: failure keeps the input and focus, success saves; offline disab
   await context.setOffline(true);
   await expect(page.getByText(/Offline\. Einstellungen/)).toBeVisible();
   await expect(save).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Standardansicht speichern' })).toBeDisabled();
   await context.setOffline(false);
   await expect(save).toBeEnabled();
 });
@@ -127,23 +147,25 @@ test('rejects a non-positive half-life without a request', async ({ page }) => {
   expect(patches).toBe(0);
 });
 
-test('a failed load disables the forms until retried', async ({ page }) => {
-  // The reader also reads these defaults on app start; only the first read from the settings page fails.
+test('a failed views load shows the error until retried', async ({ page }) => {
+  // The reader also reads the views on app start; only the first read from the settings page fails.
   let failNext = false;
   await mockSettingsApi(page, async (route, path, method) => {
-    if (path === '/api/v1/settings/reader' && method === 'GET' && failNext) { failNext = false; await route.fulfill({ status: 500, json: { error: { message: 'Reader read failed' } } }); return true; }
-    return false;
+    if (path !== '/api/v1/reader-views' || method !== 'GET') return false;
+    if (failNext) { failNext = false; await route.fulfill({ status: 500, json: { error: { message: 'Views read failed' } } }); return true; }
+    await route.fulfill({ json: { items: [{ id: viewId(1), name: 'Ungelesen', filters: viewFilters() }] } });
+    return true;
   });
-  const readerDefaults = page.waitForResponse(response => response.url().endsWith('/api/v1/settings/reader'));
+  const startViews = page.waitForResponse(response => response.url().endsWith('/api/v1/reader-views'));
   await page.goto('/');
-  await readerDefaults;
+  await startViews;
   failNext = true;
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Reader read failed');
-  await expect(page.getByRole('button', { name: 'Standardansicht speichern' })).toBeDisabled();
-  await page.getByRole('button', { name: 'Erneut laden' }).click();
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Standardansicht speichern' })).toBeEnabled();
+  const region = page.getByRole('region', { name: 'Ansichten der Artikelliste' });
+  await expect(region.getByRole('alert')).toContainText('Views read failed');
+  await region.getByRole('button', { name: 'Erneut laden' }).click();
+  await expect(region.getByRole('alert')).toHaveCount(0);
+  await expect(region.getByRole('textbox', { name: 'Name der Ansicht Ungelesen' })).toBeEnabled();
 });
 
 /** Counts parsed settings reads, so a test can wait until a held-back response was processed. */
