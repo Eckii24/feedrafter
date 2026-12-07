@@ -27,7 +27,7 @@ test('reconnect during post-save refresh does not discard its result or strand l
   try {
     await page.goto('/');
     await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
-    await page.getByRole('tab', { name: 'Quellen', exact: true }).click();
+    await page.getByRole('tab', { name: 'Quellen & Import', exact: true }).click();
     const section = page.getByRole('region', { name: 'Quellen' });
     await section.getByRole('button', { name: /^News/ }).click();
     const select = section.getByLabel('Fallback-Freigabe', { exact: true });

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { ActionBar } from './ActionBar';
 import { HttpError } from './api';
 import { without } from './settings-logic';
@@ -129,12 +129,72 @@ export function SaveBar({ name, formId, canSave, onDiscard }: { name: string; fo
   </ActionBar>;
 }
 
-/** Create form for a catalog entry; `create` resolves true when the entry was saved. */
-export function CreateForm({ label, button, disabled, create }: { label: string; button: string; disabled: boolean; create: (label: string) => Promise<boolean> }) {
+/**
+ * Modal dialog on the native `<dialog>` (focus trap, Escape and backdrop come from the browser). Mounted only while open;
+ * closing by Escape, the close button or a click on the backdrop calls `onClose`.
+ */
+export function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const headingId = useId();
+  useEffect(() => {
+    const dialog = ref.current;
+    // A field focused on mount (autoFocus) keeps the focus; otherwise start in the first enabled field, not on the close button.
+    const focused = dialog?.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+    if (dialog && !dialog.open) dialog.showModal();
+    (focused ?? dialog?.querySelector<HTMLElement>('input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled)'))?.focus();
+    return () => { if (dialog?.open) dialog.close(); };
+  }, []);
+  return <dialog ref={ref} aria-labelledby={headingId} onCancel={event => { event.preventDefault(); onClose(); }}
+    onClick={event => { if (event.target === ref.current) onClose(); }}
+    className={`m-auto max-h-[90dvh] w-[calc(100vw-1.5rem)] overflow-auto rounded-xl bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-900/40 ${wide ? 'max-w-3xl' : 'max-w-lg'}`}>
+    <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+      <h2 id={headingId} className="text-base font-semibold">{title}</h2>
+      <button type="button" aria-label="Schließen" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 sm:size-9">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className="size-5"><path d="M18 6 6 18M6 6l12 12" /></svg>
+      </button>
+    </div>
+    <div className="p-4">{children}</div>
+  </dialog>;
+}
+
+/** The "+" button that opens a create dialog; one look for every list. */
+export function AddButton({ label, disabled, onClick, buttonRef }: { label: string; disabled?: boolean; onClick: () => void; buttonRef?: (node: HTMLButtonElement | null) => void }) {
+  return <button ref={buttonRef} type="button" disabled={disabled} onClick={onClick} aria-label={`${label} hinzufügen`} title={`${label} hinzufügen`}
+    className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-brand-700 bg-brand-700 px-3 text-sm font-semibold text-white hover:bg-brand-800 disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-600">
+    <span aria-hidden="true" className="text-lg leading-none">+</span>{label}
+  </button>;
+}
+
+/** Heading row of a settings section: title (with optional help), a short description and the section's add action. */
+export function SectionHeader({ id, title, help, description, action, headingRef }: { id: string; title: string; help?: ReactNode; description?: ReactNode; action?: ReactNode; headingRef?: Ref<HTMLHeadingElement> }) {
+  const heading = <h2 ref={headingRef} id={id} tabIndex={-1} className="text-lg font-semibold text-slate-900 focus:outline-none">{title}</h2>;
+  return <div className="space-y-1">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {help ? <SettingHelp topic={title} beside={heading}>{help}</SettingHelp> : heading}
+      {action}
+    </div>
+    {description && <p className="text-sm text-slate-600">{description}</p>}
+  </div>;
+}
+
+/** "+" button plus a dialog with one name field; `create` resolves true when the entry was saved (the dialog closes). */
+export function CreateForm({ label, button, trigger, disabled, error, create }: { label: string; button: string; trigger: string; disabled: boolean; error?: string; create: (label: string) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false);
   const [value, setValue] = useState('');
-  const fieldRef = useRef<HTMLInputElement>(null);
-  return <form className="flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); void create(value).then(ok => { if (ok) setValue(''); fieldRef.current?.focus(); }); }}>
-    <label className={`${field} min-w-0 flex-1 basis-56`}>{label}<input ref={fieldRef} required maxLength={200} value={value} onChange={e => setValue(e.target.value)} className={input} /></label>
-    <button disabled={disabled} className={primary}>{button}</button>
-  </form>;
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const close = () => { setOpen(false); setValue(''); requestAnimationFrame(() => triggerRef.current?.focus()); };
+  return <>
+    <AddButton label={trigger} disabled={disabled} onClick={() => setOpen(true)} buttonRef={node => { triggerRef.current = node; }} />
+    {open && <Modal title={button} onClose={close}>
+      <form className="space-y-4" onSubmit={e => { e.preventDefault(); void create(value).then(ok => { if (ok) close(); }); }}>
+        {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+        <label className={field}>{label}<input autoFocus required maxLength={200} value={value} onChange={e => setValue(e.target.value)} className={input} /></label>
+        {/* Primary first in tab order, shown on the right. */}
+        <div className="flex flex-row-reverse flex-wrap justify-start gap-2">
+          <button disabled={disabled} className={primary}>{button}</button>
+          <button type="button" onClick={close} className={secondary}>Abbrechen</button>
+        </div>
+      </form>
+    </Modal>}
+  </>;
 }

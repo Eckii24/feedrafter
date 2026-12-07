@@ -95,10 +95,15 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     for (const kind of ['category', 'tag'] as const) {
       const table = kind === 'category' ? 'categories' : 'tags';
       const section = kind === 'category' ? categorySection : tagSection;
-      const input = section.getByLabel(kind === 'category' ? 'Neue Kategorie' : 'Neues Schlagwort');
-      const create = section.getByRole('button', { name: kind === 'category' ? 'Kategorie anlegen' : 'Schlagwort anlegen' });
+      const action = kind === 'category' ? 'Kategorie anlegen' : 'Schlagwort anlegen';
+      const add = section.getByRole('button', { name: kind === 'category' ? 'Kategorie hinzufügen' : 'Schlagwort hinzufügen' });
+      const dialog = page.getByRole('dialog', { name: action });
+      const input = dialog.getByLabel(kind === 'category' ? 'Neue Kategorie' : 'Neues Schlagwort');
+      const create = dialog.getByRole('button', { name: action });
       for (const expectedStatus of [201, 409]) {
         const before = (await database.pool.query(`select * from ${table} order by id`)).rows;
+        await add.click();
+        await expect(input).toBeFocused();
         await input.fill(`Browser ${kind}`);
         await input.focus();
         await page.keyboard.press('Tab');
@@ -112,15 +117,17 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
         expect(statuses.at(-1)).toBe(expectedStatus);
         if (expectedStatus === 201) {
           await expect(section.getByRole('status').filter({ hasText: kind === 'category' ? 'Kategorie angelegt.' : 'Schlagwort angelegt.' })).toBeVisible();
-          await expect(input).toHaveValue('');
+          await expect(dialog).toHaveCount(0);
+          await expect(add).toBeFocused();
           await expect(section.getByRole('button', { name: new RegExp(`^Browser ${kind}`) })).toBeVisible();
         } else {
-          await expect(section.getByRole('alert')).toHaveText('Dieser Name existiert bereits.');
+          await expect(dialog.getByRole('alert')).toHaveText('Dieser Name existiert bereits.');
           await expect(section.getByText(/angelegt\./)).toHaveCount(0);
           await expect(input).toHaveValue(`Browser ${kind}`);
           expect((await database.pool.query(`select * from ${table} order by id`)).rows).toEqual(before);
+          await page.keyboard.press('Escape');
+          await expect(dialog).toHaveCount(0);
         }
-        await expect(input).toBeFocused();
       }
       // The inline editor renames and archives; the focus stays in the editor after each save.
       await section.getByRole('button', { name: new RegExp(`^Browser ${kind}`) }).click();
@@ -153,8 +160,9 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
       }
     }
     for (const label of ['Collision first', 'Collision second']) {
-      await categorySection.getByLabel('Neue Kategorie').fill(label);
-      await categorySection.getByRole('button', { name: 'Kategorie anlegen' }).click();
+      await categorySection.getByRole('button', { name: 'Kategorie hinzufügen' }).click();
+      await page.getByRole('dialog').getByLabel('Neue Kategorie').fill(label);
+      await page.getByRole('dialog').getByRole('button', { name: 'Kategorie anlegen' }).click();
       await expect(categorySection.getByRole('button', { name: new RegExp(`^${label}`) })).toBeVisible();
     }
     const categoriesBefore = (await database.pool.query("select id, label, archived_at from categories where label like 'Collision %' order by label")).rows;
@@ -188,17 +196,21 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     expect(catalogReloads).toBe(0);
     await page.setViewportSize({ width: 375, height: 844 });
     const longLabel = 'x'.repeat(200);
-    await tagSection.getByLabel('Neues Schlagwort').fill(longLabel);
-    await tagSection.getByRole('button', { name: 'Schlagwort anlegen' }).click();
+    const tagDialog = page.getByRole('dialog', { name: 'Schlagwort anlegen' });
+    await tagSection.getByRole('button', { name: 'Schlagwort hinzufügen' }).click();
+    await tagDialog.getByLabel('Neues Schlagwort').fill(longLabel);
+    await tagDialog.getByRole('button', { name: 'Schlagwort anlegen' }).click();
     await expect(tagSection.getByRole('button', { name: new RegExp(`^${longLabel}`) })).toBeVisible();
     expect(await page.evaluate(() => ({ width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }))).toEqual({ width: 375, scroll: 375 });
     await page.setViewportSize({ width: 1280, height: 720 });
-    await tagSection.getByLabel('Neues Schlagwort').fill('LOCAL TOPIC');
-    await tagSection.getByRole('button', { name: 'Schlagwort anlegen' }).click();
-    await expect(tagSection.getByRole('alert')).toHaveText('Dieser Name existiert bereits.');
-    await tagSection.getByLabel('Neues Schlagwort').fill('  ');
-    await tagSection.getByRole('button', { name: 'Schlagwort anlegen' }).click();
-    await expect(tagSection.getByRole('alert')).toHaveText('Der Name ist ungültig.');
+    await tagSection.getByRole('button', { name: 'Schlagwort hinzufügen' }).click();
+    await tagDialog.getByLabel('Neues Schlagwort').fill('LOCAL TOPIC');
+    await tagDialog.getByRole('button', { name: 'Schlagwort anlegen' }).click();
+    await expect(tagDialog.getByRole('alert')).toHaveText('Dieser Name existiert bereits.');
+    await tagDialog.getByLabel('Neues Schlagwort').fill('  ');
+    await tagDialog.getByRole('button', { name: 'Schlagwort anlegen' }).click();
+    await expect(tagDialog.getByRole('alert')).toHaveText('Der Name ist ungültig.');
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Zurück zur Liste' }).click();
     await expect(page.getByRole('button', { name: 'Einstellungen', exact: true })).toBeFocused();
     await page.getByRole('button', { name: /Real server article/ }).click();

@@ -15,4 +15,8 @@ export const ExternalLinkIcon = () => <Icon><path d="M18 13v6a2 2 0 0 1-2 2H5a2 
 export const CheckIcon = () => <Icon><polyline points="20 6 9 17 4 12" /></Icon>;
 export const MenuIcon = () => <Icon><path d="M4 6h16M4 12h16M4 18h16" /></Icon>;
 export const RefreshIcon = () => <Icon><path d="M20 7v5h-5M4 17v-5h5" /><path d="M6 7a7 7 0 0 1 11.6-1.6L20 9M4 15l2.4 3.6A7 7 0 0 0 18 17" /></Icon>;
-export const BookmarkIcon = () => <Icon><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" /></Icon>;
+export const BookmarkIcon = ({ filled = false }: { filled?: boolean }) => <Icon filled={filled}><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" /></Icon>;
+export const MoreIcon = () => <Icon><circle cx="12" cy="5" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="12" cy="19" r="1" /></Icon>;
+export const SparklesIcon = () => <Icon><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></Icon>;
+export const XIcon = () => <Icon><path d="M18 6 6 18M6 6l12 12" /></Icon>;
+export const PlusIcon = () => <Icon><path d="M12 5v14M5 12h14" /></Icon>;

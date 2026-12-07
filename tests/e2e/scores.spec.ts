@@ -4,7 +4,9 @@ import { mockSettingsApi } from '../helpers/settings-api';
 const openScores = async (page: Page) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
-  await page.getByRole('tab', { name: 'Bewertungen' }).click();
+  await page.getByRole('tab', { name: 'Bewertungen & Zusammenfassung' }).click();
+  // Scores are a compact list; a row opens its editor.
+  await page.getByRole('button', { name: /^Signal/ }).click();
 };
 
 test('edits context flags and soft-deletes a score definition', async ({ page }) => {
@@ -48,7 +50,7 @@ test('edits context flags and soft-deletes a score definition', async ({ page })
   await expect(editor.getByRole('button', { name: 'Bewertung löschen' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByText('Signal (gelöscht)')).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Neue Bewertung', exact: true }).getByRole('button', { name: 'Bewertung anlegen' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Bewertung hinzufügen' })).toBeFocused();
   await expect(page.getByRole('group', { name: 'Signal', exact: true })).toHaveCount(0);
   expect(writes).toEqual(['PATCH', 'DELETE']);
 });
@@ -76,7 +78,7 @@ test('lists category prompts compactly; the form appears on demand and offers on
     return false;
   });
   await openScores(page);
-  const scoreCard = page.getByRole('region', { name: 'Bewertung: Signal', exact: true });
+  const scoreCard = page.getByRole('group', { name: 'Bewertung: Signal', exact: true });
   await expect(scoreCard.getByRole('textbox', { name: 'Standard-Prompt', exact: true })).toHaveValue('Global');
   const list = scoreCard.getByRole('group', { name: 'Kategorie-Prompts für Signal', exact: true });
   await expect(list).toContainText('ersetzt den Standard-Prompt dieser Bewertung');
@@ -86,7 +88,7 @@ test('lists category prompts compactly; the form appears on demand and offers on
   await expect(row('Science')).not.toContainText('end');
   await expect(list.getByRole('textbox')).toHaveCount(0);
   await expect(list.getByRole('combobox')).toHaveCount(0);
-  const add = list.getByRole('button', { name: '+ Kategorie-Prompt', exact: true });
+  const add = list.getByRole('button', { name: 'Kategorie-Prompt hinzufügen', exact: true });
   await expect(add).toBeVisible();
   // A stored prompt of an archived category stays visible but cannot be changed.
   await expect(row('Old')).toContainText('Archiviert');
@@ -97,7 +99,7 @@ test('lists category prompts compactly; the form appears on demand and offers on
   const select = form.getByLabel('Kategorie', { exact: true });
   await expect(select).toBeFocused();
   await expect(select.getByRole('option')).toHaveText(['Kategorie wählen', 'Technik']);
-  await expect(add).toHaveCount(0);
+  await expect(add).toBeDisabled();
   await form.getByRole('button', { name: 'Abbrechen' }).click();
   await expect(form).toHaveCount(0);
   await expect(add).toBeFocused();
@@ -107,7 +109,7 @@ test('lists category prompts compactly; the form appears on demand and offers on
   await form.getByRole('textbox', { name: 'Kategorie-Prompt', exact: true }).fill('Tech prompt');
   failNext = true;
   await form.getByRole('button', { name: 'Speichern', exact: true }).click();
-  await expect(list.getByRole('alert')).toHaveText('Speichern kaputt');
+  await expect(form.getByRole('alert')).toHaveText('Speichern kaputt');
   await expect(form.getByRole('textbox', { name: 'Kategorie-Prompt', exact: true })).toHaveValue('Tech prompt');
   await expect(form.getByRole('button', { name: 'Speichern', exact: true })).toBeFocused();
   await form.getByRole('button', { name: 'Speichern', exact: true }).click();
@@ -194,8 +196,9 @@ test('configures the automatic summary threshold of a score definition', async (
   await saved.getByRole('button', { name: 'Bewertung speichern' }).click();
   await expect.poll(() => patches.length).toBe(2);
   expect(patches[1]).toEqual(expect.objectContaining({ autoSummaryMinScore: null }));
-  // A new definition starts without automatic summaries and sends the threshold with it.
-  const fresh = page.getByRole('group', { name: 'Neue Bewertung', exact: true });
+  // A new definition is created in a dialog, starts without automatic summaries and sends the threshold with it.
+  await page.getByRole('button', { name: 'Bewertung hinzufügen' }).click();
+  const fresh = page.getByRole('dialog', { name: 'Neue Bewertung' });
   await fresh.getByLabel('Name', { exact: true }).fill('Neu');
   await fresh.getByLabel('Beschreibung', { exact: true }).fill('Beschreibung');
   await fresh.getByRole('textbox', { name: 'Standard-Prompt', exact: true }).fill('Prompt');
@@ -203,5 +206,5 @@ test('configures the automatic summary threshold of a score definition', async (
   await fresh.getByRole('button', { name: 'Bewertung anlegen' }).click();
   await expect.poll(() => created.length).toBe(1);
   expect(created[0]).toEqual(expect.objectContaining({ name: 'Neu', autoSummaryMinScore: 80 }));
-  await expect(fresh.getByRole('checkbox', { name: 'Automatisch zusammenfassen', exact: true })).not.toBeChecked();
+  await expect(fresh).toHaveCount(0);
 });

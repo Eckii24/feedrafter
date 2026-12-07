@@ -89,6 +89,31 @@ describe('durable Karakeep action', () => {
     expect(await jobs.start(id)).toMatchObject({ reused: true, task: { id: task.id, state: 'succeeded' } });
   });
 
+  it('marks the article read on request and reports its Karakeep state in the article views', async () => {
+    const id = await article('https://example.com/read-later');
+    const jobs = new KarakeepJobs(db.db, boss);
+    const app = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [], karakeep: jobs });
+    const get = async () => (await app.inject({ url: `/api/v1/articles/${id}`, headers: { host: 'localhost:3000' } })).json() as { isRead: boolean; karakeepState: string };
+    const listed = async () => ((await app.inject({ url: '/api/v1/articles?read=all&limit=100', headers: { host: 'localhost:3000' } })).json() as { items: { id: string; karakeepState: string }[] }).items.find(item => item.id === id)?.karakeepState;
+    try {
+      expect(await get()).toMatchObject({ isRead: false, karakeepState: 'none' });
+      expect(await listed()).toBe('none');
+      const first = await app.inject({ method: 'POST', url: `/api/v1/articles/${id}/karakeep`, headers: { host: 'localhost:3000' }, payload: {} });
+      expect(first.statusCode).toBe(202);
+      expect(await get()).toMatchObject({ isRead: true, karakeepState: 'pending' });
+      expect(await listed()).toBe('pending');
+      // Marked unread again, a repeated request reuses the task and marks it read again.
+      await app.inject({ method: 'PATCH', url: `/api/v1/articles/${id}`, headers: { host: 'localhost:3000' }, payload: { isRead: false } });
+      const again = await app.inject({ method: 'POST', url: `/api/v1/articles/${id}/karakeep`, headers: { host: 'localhost:3000' }, payload: {} });
+      expect(again.json()).toMatchObject({ taskId: first.json().taskId, reused: true });
+      expect((await get()).isRead).toBe(true);
+      await db.pool.query("update processing_tasks set state = 'succeeded' where id = $1", [first.json().taskId]);
+      expect(await get()).toMatchObject({ karakeepState: 'saved' });
+      await db.pool.query("update processing_tasks set state = 'needs_input' where id = $1", [first.json().taskId]);
+      expect(await listed()).toBe('uncertain');
+    } finally { await app.close(); }
+  });
+
   it('reports ambiguous responses without retry; API coalesces and exposes next step', async () => {
     const id = await article(originalUrl); const jobs = new KarakeepJobs(db.db, boss);
     const app = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [], karakeep: jobs });

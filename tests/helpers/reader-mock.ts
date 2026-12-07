@@ -22,6 +22,7 @@ export type MockArticle = {
   id: string; sourceId: string | null; title: string | null; url: string | null; author: string | null;
   publishedAt: string | null; importedAt: string; kind: 'article' | 'video'; isRead: boolean; isFavorite: boolean;
   mailState: 'not_selected' | 'selected' | 'sent'; hasFeedback: boolean; scoreValue: number | null; category: { id: string; label: string } | null;
+  karakeepState?: 'none' | 'pending' | 'saved' | 'uncertain';
 };
 
 export type ReaderMock = ReturnType<typeof createState>;
@@ -51,6 +52,8 @@ function createState(articles: MockArticle[]) {
     /** When set, the next tag-policy PATCH fails with this status instead of saving. */
     tagPolicyFailure: null as { status: number; message: string } | null,
     summaries: {} as Record<string, SavedSummary>,
+    /** Answer of GET /api/v1/karakeep; when true, saving marks the article read and the task succeeds at once. */
+    karakeepAvailable: false,
     activity: {
       worker: { state: 'online', lastSeenAt: new Date().toISOString(), processing: 'enabled' },
       import: null,
@@ -202,7 +205,9 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
     }
     if (method === 'GET' && path === '/api/v1/activity') return json(state.activity);
     if (method === 'POST' && path === '/api/v1/pipeline/runs') return json({ runId: uuid(999), state: 'queued', reused: false }, 202);
-    if (method === 'GET' && path === '/api/v1/karakeep') return json({ available: false });
+    if (method === 'GET' && path === '/api/v1/karakeep') return json({ available: state.karakeepAvailable });
+    const karakeepTask = /^\/api\/v1\/processing-tasks\/karakeep-(.+)$/.exec(path);
+    if (method === 'GET' && karakeepTask) return json({ id: `karakeep-${karakeepTask[1]}`, articleId: karakeepTask[1], action: 'karakeep', state: 'succeeded', outcome: 'created', bookmarkId: 'b', nextStep: null });
     if (method === 'POST' && path === '/api/v1/articles/read-state') {
       const ids = body.ids as string[];
       let updated = 0;
@@ -229,6 +234,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
         if ('isFavorite' in body) item.isFavorite = Boolean(body.isFavorite);
         return json(item);
       }
+      if (method === 'POST' && rest === 'karakeep') { item.isRead = true; item.karakeepState = 'saved'; return json({ taskId: `karakeep-${id}`, state: 'queued', reused: false }, 202); }
       if (method === 'PUT' && rest === 'mail-selection') { item.mailState = body.selected ? 'selected' : 'not_selected'; return json(item); }
       if (method === 'GET' && rest === 'scores') return json({ items: scoreRows(state, id).map(row => ({ ...row, name: scoreDefinitions.find(d => d.id === row.scoreTargetId)?.name ?? '', active: true, deleted: false, calculatedAt: null, contentRevision: 1, assignmentRevision: 1, condensed: null, limited: null, model: null, tagsUnavailable: null })) });
       if (method === 'GET' && rest === 'summary') return json(state.summaries[id] ?? { status: 'missing' });

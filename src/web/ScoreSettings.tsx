@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ScoreDefinitionInput } from '../shared/scores';
 import { fallbackCategoryId } from '../shared/taxonomy';
 import { request } from './api';
-import { archivedBadge, SettingHelp } from './settings-ui';
+import { AddButton, archivedBadge, badge, Modal, SectionHeader, SettingHelp } from './settings-ui';
 
 type Score = ScoreDefinitionInput & { id: string; deletedAt: string | null };
 type Category = { id: string; label: string; archivedAt: string | null };
@@ -62,21 +62,43 @@ export function ScoreSettings({ online }: { online: boolean }) {
       setBusy(false);
     }
   }
-  return <section aria-labelledby="scores-heading" className="space-y-6">
-    <div>
-      <h3 id="scores-heading" className="text-base font-semibold text-slate-900">Bewertungsdefinitionen</h3>
-      <p className="mt-1 text-sm text-slate-600">Neubewertung ist im Artikel verfügbar.</p>
-    </div>
+  const [creating, setCreating] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const visible = items.filter(item => !item.deletedAt);
+  const deleted = items.filter(item => item.deletedAt);
+  return <section aria-labelledby="scores-heading" className="space-y-3">
+    <SectionHeader id="scores-heading" title="Bewertungen" description="Öffne eine Bewertung, um Prompt, Kontext und Kategorie-Prompts zu bearbeiten. Neu bewerten kannst du im Artikel."
+      action={<AddButton label="Bewertung" disabled={!online || busy} onClick={() => { setError(''); setStatus(''); setCreating(true); }} buttonRef={node => { if (node) controls.current.set('create', node); else controls.current.delete('create'); }} />} />
     {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Bewertungen sind nicht änderbar.</p>}
     {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}
     {status && <p role="status" className="text-sm text-emerald-800">{status}</p>}
-    <ScoreForm key="new" initial={empty} title="Neue Bewertung" submitLabel="Bewertung anlegen" disabled={!online || busy} save={body => save(null, body)}
-      register={(action, node) => { if (node) controls.current.set(action, node); else controls.current.delete(action); }} />
-    {items.map(item => item.deletedAt ? <p key={item.id} className="text-sm text-slate-500">{item.name} (gelöscht)</p> : <section key={item.id} aria-label={`Bewertung: ${item.name}`} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
-      <ScoreForm key={JSON.stringify(item)} initial={item} title={item.name} submitLabel="Bewertung speichern" disabled={!online || busy} save={body => save(item.id, body)} remove={() => save(item.id)}
-        register={(action, node) => { const key = `${action}:${item.id}`; if (node) controls.current.set(key, node); else controls.current.delete(key); }} />
-      <CategoryPrompts score={item} categories={categories} online={online} disabled={busy} />
-    </section>)}
+    {creating && <Modal title="Neue Bewertung" wide onClose={() => setCreating(false)}>
+      <ScoreForm key="new" initial={empty} title="Neue Bewertung" submitLabel="Bewertung anlegen" disabled={!online || busy}
+        save={body => save(null, body).then(ok => { if (ok) setCreating(false); return ok; })} onCancel={() => setCreating(false)}
+        register={() => {}} />
+    </Modal>}
+    {visible.length === 0 && <p className="text-sm text-slate-500">Noch keine Bewertungen.</p>}
+    {visible.length > 0 && <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">{visible.map(item => {
+      const isOpen = openId === item.id;
+      const panelId = `score-panel-${item.id}`;
+      return <li key={item.id}>
+        <button type="button" aria-expanded={isOpen} aria-controls={panelId} onClick={() => setOpenId(isOpen ? null : item.id)}
+          className="grid min-h-11 w-full gap-1.5 px-4 py-3 text-left hover:bg-slate-50 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] sm:items-center sm:gap-4">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="min-w-0 wrap-anywhere font-semibold text-slate-900">{item.name}</span>
+            <span className={`${badge} ${item.active ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-slate-100 text-slate-600 ring-slate-200'}`}>{item.active ? 'Aktiv' : 'Inaktiv'}</span>
+          </span>
+          <span className="min-w-0 text-sm text-slate-600"><span className="line-clamp-1 wrap-anywhere">{item.description}</span>
+            {item.autoSummaryMinScore !== null && <span className="block text-xs text-slate-500">Automatisch zusammenfassen ab {item.autoSummaryMinScore}</span>}</span>
+        </button>
+        {isOpen && <div id={panelId} role="group" aria-label={`Bewertung: ${item.name}`} className="space-y-5 border-t border-slate-200 bg-slate-50 px-4 py-4">
+          <ScoreForm key={JSON.stringify(item)} initial={item} title={item.name} submitLabel="Bewertung speichern" disabled={!online || busy} save={body => save(item.id, body)} remove={() => save(item.id)}
+            register={(action, node) => { const key = `${action}:${item.id}`; if (node) controls.current.set(key, node); else controls.current.delete(key); }} />
+          <CategoryPrompts score={item} categories={categories} online={online} disabled={busy} />
+        </div>}
+      </li>;
+    })}</ul>}
+    {deleted.map(item => <p key={item.id} className="text-sm text-slate-500">{item.name} (gelöscht)</p>)}
   </section>;
 }
 
@@ -132,10 +154,10 @@ function CategoryPrompts({ score, categories, online, disabled }: { score: Score
   return <div role="group" aria-labelledby={headingId} className="space-y-3 rounded-lg border-l-4 border-brand-200 bg-slate-50 p-3 sm:ml-4 sm:p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h4 id={headingId} className="text-sm font-semibold text-brand-900">Kategorie-Prompts für {score.name}</h4>
-      {!form && <button ref={register('add')} type="button" disabled={locked || !choices.length} onClick={() => open({ categoryId: '', draft: '', editing: false })} className={secondary}>+ Kategorie-Prompt</button>}
+      <AddButton label="Kategorie-Prompt" buttonRef={register('add')} disabled={locked || !choices.length || !!form} onClick={() => open({ categoryId: '', draft: '', editing: false })} />
     </div>
     <p className="text-sm text-slate-600">Ein eigener Prompt ersetzt den Standard-Prompt dieser Bewertung nur für Artikel in der gewählten Kategorie.</p>
-    {error && <p role="alert" className="text-sm text-red-800">{error}</p>}{status && <p role="status" className="text-sm text-emerald-800">{status}</p>}
+    {!form && error && <p role="alert" className="text-sm text-red-800">{error}</p>}{status && <p role="status" className="text-sm text-emerald-800">{status}</p>}
     {loaded && !rows.length && !form && <p className="text-sm text-slate-500">Noch keine Kategorie-Prompts.</p>}
     {rows.length > 0 && <ul className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-white">{rows.map(item => <li key={item.categoryId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
       <div className="min-w-0 flex-1 basis-56">
@@ -147,9 +169,11 @@ function CategoryPrompts({ score, categories, online, disabled }: { score: Score
         <button ref={register(`remove:${item.categoryId}`)} type="button" disabled={locked || !!form} aria-label={`Entfernen: ${label(item.categoryId)}`} onClick={() => void change(item.categoryId, null)} className={secondary}>Entfernen</button>
       </div>}
     </li>)}</ul>}
-    {form && <form onSubmit={e => { e.preventDefault(); void change(form.categoryId, form.draft); }} className="rounded-lg border border-slate-200 bg-white p-3">
+    {form && <Modal wide title={form.editing ? `Kategorie-Prompt für ${score.name} bearbeiten` : `Neuer Kategorie-Prompt für ${score.name}`} onClose={() => { setForm(null); setRestoreFocus(form.editing ? `edit:${form.categoryId}` : 'add'); }}>
+    <form onSubmit={e => { e.preventDefault(); void change(form.categoryId, form.draft); }}>
       <fieldset disabled={!online || disabled || busy} className="min-w-0 space-y-3">
-        <legend className="text-sm font-semibold text-slate-900">{form.editing ? `Kategorie-Prompt für ${score.name} bearbeiten` : `Neuer Kategorie-Prompt für ${score.name}`}</legend>
+        <legend className="sr-only">{form.editing ? `Kategorie-Prompt für ${score.name} bearbeiten` : `Neuer Kategorie-Prompt für ${score.name}`}</legend>
+        {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
         <div className={field}><label htmlFor={`${score.id}-category`}>Kategorie</label>
           <select id={`${score.id}-category`} required autoFocus={!form.editing} disabled={form.editing} value={form.categoryId} onChange={e => setForm({ ...form, categoryId: e.target.value })} className={input}>
             {form.editing ? <option value={form.categoryId}>{label(form.categoryId)}</option> : <><option value="">Kategorie wählen</option>{choices.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}</>}
@@ -165,18 +189,19 @@ function CategoryPrompts({ score, categories, online, disabled }: { score: Score
           <button type="button" onClick={() => { setForm(null); setRestoreFocus(form.editing ? `edit:${form.categoryId}` : 'add'); }} className={secondary}>Abbrechen</button>
         </div>
       </fieldset>
-    </form>}
+    </form>
+    </Modal>}
   </div>;
 }
 
-function ScoreForm({ initial, title, submitLabel, disabled, save, remove, register }: { initial: ScoreDefinitionInput; title: string; submitLabel: string; disabled: boolean; save: (value: ScoreDefinitionInput) => Promise<boolean>; remove?: () => Promise<boolean>; register: (action: string, node: HTMLButtonElement | null) => void }) {
+function ScoreForm({ initial, title, submitLabel, disabled, save, remove, onCancel, register }: { initial: ScoreDefinitionInput; title: string; submitLabel: string; disabled: boolean; save: (value: ScoreDefinitionInput) => Promise<boolean>; remove?: () => Promise<boolean>; onCancel?: () => void; register: (action: string, node: HTMLButtonElement | null) => void }) {
   const promptId = useId();
   const [draft, setDraft] = useState<ScoreDefinitionInput>(() => ({ name: initial.name, description: initial.description, prompt: initial.prompt, active: initial.active, includeTitle: initial.includeTitle, includeContent: initial.includeContent, includeCategory: initial.includeCategory, includeTagWeights: initial.includeTagWeights, includeSourceWeight: initial.includeSourceWeight, includeCategoryWeight: initial.includeCategoryWeight ?? false, autoSummaryMinScore: initial.autoSummaryMinScore ?? null }));
   // The threshold is typed as text so it can be cleared while editing; a valid number is copied into the draft.
   const [threshold, setThreshold] = useState(String(initial.autoSummaryMinScore ?? defaultAutoSummaryScore));
   const reset = () => { setDraft(empty); setThreshold(String(defaultAutoSummaryScore)); };
-  return <form onSubmit={e => { e.preventDefault(); void save(draft).then(ok => { if (ok && !remove) reset(); }); }} className={remove ? undefined : 'rounded-xl border border-slate-200 bg-white p-4'}>
-    <fieldset disabled={disabled} className="min-w-0 space-y-3"><legend className="text-sm font-semibold text-slate-900">{title}</legend>
+  return <form onSubmit={e => { e.preventDefault(); void save(draft).then(ok => { if (ok && !remove) reset(); }); }}>
+    <fieldset disabled={disabled} className="min-w-0 space-y-3"><legend className="sr-only">{title}</legend>
       <label className={field}>Name<input required maxLength={200} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} className={input} /></label>
       <label className={field}>Beschreibung<textarea required maxLength={2000} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} className={area} /></label>
       <div className={field}>
@@ -207,6 +232,7 @@ function ScoreForm({ initial, title, submitLabel, disabled, save, remove, regist
       <div className="flex flex-wrap gap-2">
         <button ref={node => register(remove ? 'save' : 'create', node)} type="submit" className={primary}>{submitLabel}</button>
         {remove && <button ref={node => register('delete', node)} type="button" onClick={() => void remove()} className={secondary}>Bewertung löschen</button>}
+        {onCancel && <button type="button" onClick={onCancel} className={secondary}>Abbrechen</button>}
       </div>
     </fieldset>
   </form>;

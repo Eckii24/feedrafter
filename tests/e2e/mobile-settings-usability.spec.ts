@@ -4,7 +4,7 @@ import { mockSettingsApi } from '../helpers/settings-api';
 const sourceId = '00000000-0000-4000-8000-000000000012';
 const items = Array.from({ length: 50 }, (_, i) => ({ id: `id-${i}`, label: `Item ${i}`, archivedAt: null }));
 
-const tabNames = ['Allgemein', 'Quellen', 'Kategorien & Schlagwörter', 'Bewertungen', 'Zusammenfassung', 'Verarbeitung'];
+const tabNames = ['Allgemein', 'Quellen & Import', 'Kategorien & Schlagwörter', 'Bewertungen & Zusammenfassung', 'KI & Limits'];
 
 async function openSettings(page: Page) {
   await page.getByRole('button', { name: 'Menü', exact: true }).click();
@@ -28,7 +28,7 @@ test('settings tabs fit 320px, keep 44px targets and support keyboard navigation
   await openSettings(page);
   await expect(page.getByRole('heading', { name: 'Einstellungen', exact: true })).toBeFocused();
   const tabs = page.getByRole('tab');
-  await expect(tabs).toHaveCount(6);
+  await expect(tabs).toHaveCount(5);
   for (const name of tabNames) {
     const tab = page.getByRole('tab', { name, exact: true });
     const box = await tab.boundingBox();
@@ -44,16 +44,16 @@ test('settings tabs fit 320px, keep 44px targets and support keyboard navigation
     expect(await page.evaluate(() => ({ width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }))).toEqual({ width: 320, scroll: 320 });
   }
   // Roving focus: arrows, Home and End move selection and focus between tabs.
-  await page.getByRole('tab', { name: 'Quellen', exact: true }).focus();
+  await page.getByRole('tab', { name: 'Quellen & Import', exact: true }).focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('tab', { name: 'Kategorien & Schlagwörter', exact: true })).toBeFocused();
   await expect(page.getByRole('tab', { name: 'Kategorien & Schlagwörter', exact: true })).toHaveAttribute('tabindex', '0');
   await page.keyboard.press('End');
-  await expect(page.getByRole('tab', { name: 'Verarbeitung', exact: true })).toBeFocused();
+  await expect(page.getByRole('tab', { name: 'KI & Limits', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('tab', { name: 'Allgemein', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowLeft');
-  await expect(page.getByRole('tab', { name: 'Verarbeitung', exact: true })).toBeFocused();
+  await expect(page.getByRole('tab', { name: 'KI & Limits', exact: true })).toBeFocused();
   await page.keyboard.press('Home');
   await expect(page.getByRole('tab', { name: 'Allgemein', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
@@ -83,7 +83,7 @@ test.describe('setting help', () => {
     await expect(filter).toBeFocused();
     await expect(page.getByRole('combobox', { name: 'Standard-Filter', exact: true })).toHaveValue('unread');
 
-    await page.getByRole('tab', { name: 'Quellen', exact: true }).click();
+    await page.getByRole('tab', { name: 'Quellen & Import', exact: true }).click();
     await page.getByRole('button', { name: /Readable News/ }).click();
     const fallback = page.getByRole('button', { name: 'Info: Fallback-Freigabe', exact: true });
     await fallback.tap();
@@ -96,7 +96,7 @@ test.describe('setting help', () => {
 test('long tag lists, source rows and the bottom bar stay inside 320px', async ({ page }) => {
   await page.goto('/');
   await openSettings(page);
-  await page.getByRole('tab', { name: 'Quellen', exact: true }).click();
+  await page.getByRole('tab', { name: 'Quellen & Import', exact: true }).click();
   const source = page.getByRole('region', { name: 'Quellen' });
   await expect(source.getByRole('button', { name: /Readable News/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);

@@ -134,8 +134,9 @@ test('the active tag count follows tag changes and reports a reached limit', asy
   const count = section(page).getByTestId('tag-policy-count');
   await expect(count).toContainText('Aktuell 9 aktive Schlagwörter');
   await expect(count).toContainText('ist noch 1 Platz frei');
-  await page.getByRole('region', { name: 'Schlagwörter', exact: true }).getByLabel('Neues Schlagwort').fill('Neu');
-  await page.getByRole('button', { name: 'Schlagwort anlegen' }).click();
+  await page.getByRole('region', { name: 'Schlagwörter', exact: true }).getByRole('button', { name: 'Schlagwort hinzufügen' }).click();
+  await page.getByRole('dialog').getByLabel('Neues Schlagwort').fill('Neu');
+  await page.getByRole('dialog').getByRole('button', { name: 'Schlagwort anlegen' }).click();
   await expect(count).toContainText('Aktuell 10 aktive Schlagwörter');
   await expect(count).toContainText('Die Obergrenze von 10 ist erreicht: Automatisch werden keine neuen Schlagwörter angelegt, vorhandene werden weiter vergeben.');
 });

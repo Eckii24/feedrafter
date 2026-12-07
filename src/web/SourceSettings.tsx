@@ -3,7 +3,7 @@ import { fallbackCategoryId } from '../shared/taxonomy';
 import { HttpError, mutation, request } from './api';
 import { changedSections, choiceOf, clearSaved, overrideOf, parseOffset, without, type Choice, type Draft, type Section } from './settings-logic';
 import { loadPreferences, type Preference } from './preferences';
-import { decimal, SaveBar, SettingHelp, useFocusRestore } from './settings-ui';
+import { AddButton, decimal, Modal, SaveBar, SectionHeader, SettingHelp, useFocusRestore } from './settings-ui';
 import { createTag, TagChips, TagPicker, type TagRef } from './TagPicker';
 import { OffsetToggle, Votes } from './Weighting';
 
@@ -49,6 +49,7 @@ export function SourceSettings({ online }: { online: boolean }) {
   const [host, setHost] = useState('');
   const [hostAllowed, setHostAllowed] = useState<'allow' | 'deny'>('allow');
   const [hostNote, setHostNote] = useState<Note | null>(null);
+  const [hostOpen, setHostOpen] = useState(false);
   const generation = useRef(0);
   const writes = useRef(false);
   const focus = useFocusRestore(writing);
@@ -131,7 +132,7 @@ export function SourceSettings({ online }: { online: boolean }) {
     writes.current = true; setWriting(true); setHostNote(null);
     try {
       await request('/api/v1/settings/source-permissions/host', mutation('PUT', { host, allowed: hostAllowed === 'allow' }));
-      setHost(''); setHostNote({ tone: 'ok', text: 'Host-Regel gespeichert.' });
+      setHost(''); setHostOpen(false); setHostNote({ tone: 'ok', text: 'Host-Regel gespeichert.' });
     } catch (e) {
       setHostNote({ tone: 'error', text: `Host-Regel nicht gespeichert: ${errorText(e)}` });
     }
@@ -152,10 +153,7 @@ export function SourceSettings({ online }: { online: boolean }) {
 
   return <>
     <section aria-labelledby="sources-heading" className="space-y-4">
-      <div>
-        <h2 id="sources-heading" className="text-lg font-semibold text-slate-900">Quellen</h2>
-        <p className="mt-1 text-sm text-slate-600">Öffne eine Quelle, um ihre Vorgaben, ihr Gewicht und die Abruffreigabe zu bearbeiten.</p>
-      </div>
+      <SectionHeader id="sources-heading" title="Quellen" description="Öffne eine Quelle, um ihre Vorgaben, ihr Gewicht und die Abruffreigabe zu bearbeiten. Quellen kommen aus FreshRSS." />
       {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Änderungen an Quellen sind nicht möglich.</p>}
       {loading && <p role="status" className="text-sm text-slate-600">Quellen werden geladen…</p>}
       {error && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-red-800">{error}</p>
@@ -238,20 +236,25 @@ export function SourceSettings({ online }: { online: boolean }) {
           </li>;
         })}</ul>
 
-        <section aria-labelledby="host-rules-heading" className="space-y-3 border-t border-slate-200 pt-6">
-          <SettingHelp topic="Exakte Host-Regeln" beside={<h3 id="host-rules-heading" className="text-base font-semibold text-slate-900">Exakte Host-Regeln</h3>}>
-            Gib einen Hostnamen wie beispiel.de ein, keine URL. Eine Regel für beispiel.de gilt nicht für www.beispiel.de. Andere Hosts in Links oder Weiterleitungen brauchen eigene Regeln. Ohne Regel gilt „verboten“; für den Original-Host hat eine Quellen-Freigabe Vorrang.
-          </SettingHelp>
-          <p className="text-sm text-slate-600">Diese Regeln aktivieren den erweiterten Abruf nicht von sich aus.</p>
+        <section aria-labelledby="host-rules-heading" className="space-y-3 pt-6">
+          <SectionHeader id="host-rules-heading" title="Exakte Host-Regeln" description="Diese Regeln aktivieren den erweiterten Abruf nicht von sich aus."
+            help="Gib einen Hostnamen wie beispiel.de ein, keine URL. Eine Regel für beispiel.de gilt nicht für www.beispiel.de. Andere Hosts in Links oder Weiterleitungen brauchen eigene Regeln. Ohne Regel gilt „verboten“; für den Original-Host hat eine Quellen-Freigabe Vorrang."
+            action={<AddButton label="Host-Regel" disabled={locked} onClick={() => { setHostNote(null); setHostOpen(true); }} />} />
           {data.permissions.hostRules.length === 0 ? <p className="text-sm text-slate-500">Keine Host-Regeln.</p> :
             <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white text-sm">{data.permissions.hostRules.map(rule => <li key={rule.host} className="flex flex-wrap justify-between gap-2 px-4 py-2 break-all">
               <span>{rule.host}</span><span className="text-slate-600">{rule.allowed ? 'erlaubt' : 'verboten'}</span></li>)}</ul>}
-          <form className="grid gap-3 sm:grid-cols-[1fr_12rem_auto] sm:items-end" onSubmit={event => void saveHost(event)}>
-            <label className="flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-700">Exakter Host<input required maxLength={1024} value={host} disabled={locked} onChange={event => setHost(event.target.value)} className={inputClass} /></label>
-            <div className="flex min-w-0 flex-col gap-1"><label htmlFor="host-permission" className="text-sm font-medium text-slate-700">Freigabe</label><select id="host-permission" value={hostAllowed} disabled={locked} onChange={event => setHostAllowed(event.target.value as 'allow' | 'deny')} className={inputClass}><option value="allow">Erlauben</option><option value="deny">Verbieten</option></select></div>
-            <button type="submit" disabled={locked || !host.trim()} className={primary}>Host-Regel speichern</button>
-          </form>
-          {note(hostNote)}
+          {hostOpen && <Modal title="Neue Host-Regel" onClose={() => setHostOpen(false)}>
+            <form className="space-y-4" onSubmit={event => void saveHost(event)}>
+              <label className="flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-700">Exakter Host<input autoFocus required maxLength={1024} value={host} disabled={locked} onChange={event => setHost(event.target.value)} className={inputClass} /></label>
+              <div className="flex min-w-0 flex-col gap-1"><label htmlFor="host-permission" className="text-sm font-medium text-slate-700">Freigabe</label><select id="host-permission" value={hostAllowed} disabled={locked} onChange={event => setHostAllowed(event.target.value as 'allow' | 'deny')} className={inputClass}><option value="allow">Erlauben</option><option value="deny">Verbieten</option></select></div>
+              {hostNote?.tone === 'error' && note(hostNote)}
+              <div className="flex flex-wrap justify-end gap-2">
+                <button type="button" onClick={() => setHostOpen(false)} className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 hover:bg-slate-50">Abbrechen</button>
+                <button type="submit" disabled={locked || !host.trim()} className={primary}>Host-Regel speichern</button>
+              </div>
+            </form>
+          </Modal>}
+          {!hostOpen && note(hostNote)}
         </section>
       </>}
     </section>

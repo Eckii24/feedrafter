@@ -25,9 +25,9 @@ test('failed start can be checked again; polling continues away from the article
     return route.abort();
   });
   await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click();
-  await page.getByRole('button', { name: 'In Karakeep speichern' }).click();
+  await page.locator('[id^="article-panel-"]').getByRole('button', { name: 'In Karakeep speichern' }).click();
   await expect(page.getByText(/Anfrage nicht bestätigt/)).toBeVisible();
-  await page.getByRole('button', { name: 'In Karakeep speichern' }).click();
+  await page.locator('[id^="article-panel-"]').getByRole('button', { name: 'In Karakeep speichern' }).click();
   await expect(page.getByText('Wird in Karakeep gespeichert…')).toBeVisible();
   await page.getByRole('button', { name: 'Article', exact: false }).click();
   const response = page.waitForResponse(r => r.url().endsWith(`/processing-tasks/${taskId}`));
@@ -54,7 +54,7 @@ test('shows an auth pause and follows recovery without another save', async ({ p
     return route.abort();
   });
   await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click();
-  await page.getByRole('button', { name: 'In Karakeep speichern' }).click();
+  await page.locator('[id^="article-panel-"]').getByRole('button', { name: 'In Karakeep speichern' }).click();
   await expect(page.getByText('Karakeep-Anmeldung fehlgeschlagen. Token prüfen und den Worker neu starten; danach wird automatisch gespeichert.')).toBeVisible();
   await expect(page.getByText('In Karakeep gespeichert.')).toBeVisible({ timeout: 10000 });
   expect(posts).toBe(1);
@@ -73,8 +73,8 @@ test('server rejection disables an unsuitable URL without success', async ({ pag
     return route.abort();
   });
   await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click();
-  await page.getByRole('button', { name: 'In Karakeep speichern' }).click();
+  await page.locator('[id^="article-panel-"]').getByRole('button', { name: 'In Karakeep speichern' }).click();
   await expect(page.getByText('Der Artikel hat keine geeignete Original-URL.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'In Karakeep speichern' })).toHaveCount(0);
+  await expect(page.locator('[id^="article-panel-"]').getByRole('button', { name: 'In Karakeep speichern' })).toHaveCount(0);
   await expect(page.getByText('In Karakeep gespeichert.')).toHaveCount(0);
 });

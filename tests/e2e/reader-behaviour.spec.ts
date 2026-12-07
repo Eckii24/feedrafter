@@ -233,7 +233,7 @@ test.describe('reader behaviour', () => {
     await page.route(`**/api/v1/articles/${first}/scores/retry`, route => { posts.push(route.request().postDataJSON()); return json(route, { result: 'ok' }, 202); });
     await page.goto('/');
     await open(page, /Erster Artikel/);
-    await page.getByRole('region', { name: 'Verarbeitung' }).getByText('Verlauf', { exact: true }).click();
+    await page.getByRole('region', { name: 'Verarbeitung' }).getByText('Alle Schritte', { exact: true }).click();
     await page.getByRole('button', { name: 'Bewertung wiederholen' }).click();
     await expect(page.getByText('Neue Bewertung angenommen.')).toBeVisible();
     expect(posts).toEqual([{ failedTaskId: uuid(621) }]);

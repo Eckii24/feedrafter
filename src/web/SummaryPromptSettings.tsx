@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { request } from './api';
-import { SettingHelp } from './settings-ui';
+import { SectionHeader, SettingHelp } from './settings-ui';
 
 type Settings = { prompt: string; defaultPrompt: string };
 
@@ -26,8 +26,9 @@ export function SummaryPromptSettings({ online }: { online: boolean }) {
     } catch (error) { setStatus(`Nicht gespeichert: ${error instanceof Error ? error.message : 'Fehler'}`); }
     finally { setBusy(false); }
   }
-  return <form className="max-w-3xl space-y-4" onSubmit={e => { e.preventDefault(); if (draft.trim()) void save(draft); }}>
-    <p className="text-sm text-slate-600">Gilt für Zusammenfassungen, die du im Artikel ausdrücklich anforderst. Beim Import wird nichts zusammengefasst. Der Artikeltext wird dafür an den konfigurierten KI-Anbieter gesendet.</p>
+  return <section aria-labelledby="summary-settings-heading" className="space-y-3">
+    <SectionHeader id="summary-settings-heading" title="Zusammenfassung" description="Gilt für Zusammenfassungen, die du im Artikel oder per Auswahl anforderst, und für automatische ab einem Bewertungs-Score. Der Artikeltext wird dafür an den konfigurierten KI-Anbieter gesendet." />
+  <form className="max-w-3xl space-y-4" onSubmit={e => { e.preventDefault(); if (draft.trim()) void save(draft); }}>
     <div className="flex flex-col gap-1 text-sm font-medium text-slate-700">
       <SettingHelp topic="Basisprompt" beside={<label htmlFor="summary-base-prompt">Basisprompt</label>}>
         Legt für künftige Anfragen fest, wie die KI zusammenfasst, etwa Sprache, Aufbau und Schwerpunkte. Gespeicherte Zusammenfassungen bleiben unverändert, bis du sie neu anforderst.
@@ -44,5 +45,6 @@ export function SummaryPromptSettings({ online }: { online: boolean }) {
       </SettingHelp>
     </div>
     <p role="status" aria-live="polite" className="text-sm text-slate-700">{status}</p>
-  </form>;
+  </form>
+  </section>;
 }

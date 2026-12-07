@@ -4,7 +4,7 @@ import { mutation, request } from './api';
 import type { TagPolicy } from '../shared/tag-policy';
 import type { SectionProps } from './CatalogSettings';
 import { changedParts, clearParts, parseOffset, type CatalogDraft } from './settings-logic';
-import { archivedBadge, catalogError, CreateForm, decimal, field, input, NoteText, offsetError, primary, SaveBar, secondary, SettingHelp, useCatalogWrites } from './settings-ui';
+import { archivedBadge, catalogError, CreateForm, decimal, field, input, NoteText, offsetError, primary, SaveBar, SectionHeader, secondary, SettingHelp, useCatalogWrites } from './settings-ui';
 import type { TagRef } from './TagPicker';
 import { OffsetToggle, Votes } from './Weighting';
 
@@ -83,7 +83,7 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot, policy,
   const path = (id: string) => `/api/v1/tags/${encodeURIComponent(id)}`;
   const nameField = (id: string) => `tag-panel-${id}-label`;
   const focusName = (id: string) => () => document.getElementById(nameField(id));
-  const create = (label: string) => write(async () => { await request('/api/v1/tags', mutation('POST', { label })); return 'Schlagwort angelegt.'; });
+  const create = (label: string) => write(async () => { await request('/api/v1/tags', mutation('POST', { label })); return 'Schlagwort angelegt.'; }, { id: 'create' });
 
   function save(tag: Tag, event: FormEvent) {
     event.preventDefault();
@@ -139,9 +139,9 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot, policy,
   const openDirty = openTag ? changedParts(openTag, drafts[openTag.id] ?? {}).length > 0 : false;
 
   return <section aria-labelledby="tags-heading" className="space-y-3">
-    <SettingHelp topic="Schlagwort-Gewichte" beside={<h2 ref={heading} id="tags-heading" tabIndex={-1} className="text-lg font-semibold text-slate-900 focus:outline-none">Schlagwörter</h2>}>
-      Das Gewicht ergibt sich aus den abklingenden Stimmen und einem festen manuellen Ausgleich. Bewertungen erhalten diese Gewichte nur, wenn „Schlagwort-Gewichte einbeziehen“ aktiv ist. Archivierte Schlagwörter werden nicht mehr vergeben und können nicht zusammengeführt werden. Sie sind in der Liste ausgeblendet, bis du sie einblendest.
-    </SettingHelp>
+    <SectionHeader id="tags-heading" headingRef={heading} title="Schlagwörter" description="Öffne ein Schlagwort, um Name, Gewicht, Stimmen, Archivierung und Zusammenführen zu bearbeiten."
+      help="Das Gewicht ergibt sich aus den abklingenden Stimmen und einem festen manuellen Ausgleich. Bewertungen erhalten diese Gewichte nur, wenn „Schlagwort-Gewichte einbeziehen“ aktiv ist. Archivierte Schlagwörter werden nicht mehr vergeben und können nicht zusammengeführt werden. Sie sind in der Liste ausgeblendet, bis du sie einblendest."
+      action={<CreateForm label="Neues Schlagwort" trigger="Schlagwort" button="Schlagwort anlegen" disabled={locked} error={notes.create?.text} create={create} />} />
     <details className="rounded-xl border border-slate-200 bg-white px-3" onToggle={event => {
       if (event.currentTarget.open && online) void loadSuggestions();
     }}>
@@ -159,7 +159,6 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot, policy,
         </ul> : <p>{!online ? 'Vorschläge nur online verfügbar.' : suggestions ? 'Keine passenden Vorschläge vorhanden.' : 'Vorschläge werden geladen oder sind gerade nicht verfügbar.'}</p>}
       </div>
     </details>
-    <CreateForm label="Neues Schlagwort" button="Schlagwort anlegen" disabled={locked} create={create} />
     <NoteText note={status} />
     {loadError && <p role="alert" className="text-sm text-red-800">{loadError} <button type="button" disabled={!online || locked} onClick={firstPage} className="font-medium underline">Von der ersten Seite neu laden</button></p>}
     <div className="grid gap-3 sm:grid-cols-[1fr_auto]">

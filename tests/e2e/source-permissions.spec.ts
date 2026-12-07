@@ -46,7 +46,7 @@ test('manages source fallback permission and exact-host rules with retry, refres
   try {
     await page.goto('/');
     await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
-    await page.getByRole('tab', { name: 'Quellen', exact: true }).click();
+    await page.getByRole('tab', { name: 'Quellen & Import', exact: true }).click();
     const section = page.getByRole('region', { name: 'Quellen' });
     await expect(section.getByRole('alert')).toContainText('Read failed');
     await section.getByRole('button', { name: 'Erneut laden' }).click();
@@ -62,7 +62,7 @@ test('manages source fallback permission and exact-host rules with retry, refres
     await save.click();
     await pendingWrite;
     await expect(select).toBeDisabled();
-    await expect(section.getByRole('button', { name: 'Host-Regel speichern' })).toBeDisabled();
+    await expect(section.getByRole('button', { name: 'Host-Regel hinzufügen' })).toBeDisabled();
     releaseWrite();
     await expect(section.getByRole('alert')).toContainText('Read failed');
     await expect(select).toHaveValue('allow');
@@ -75,9 +75,13 @@ test('manages source fallback permission and exact-host rules with retry, refres
     await select.selectOption('inherit');
     await save.click();
     await expect(select).toHaveValue('inherit');
-    await section.getByLabel('Exakter Host').fill('Example.COM');
-    await section.getByLabel('Freigabe', { exact: true }).selectOption('deny');
-    await section.getByRole('button', { name: 'Host-Regel speichern' }).click();
+    await section.getByRole('button', { name: 'Host-Regel hinzufügen' }).click();
+    const hostDialog = page.getByRole('dialog', { name: 'Neue Host-Regel' });
+    await expect(hostDialog.getByLabel('Exakter Host')).toBeFocused();
+    await hostDialog.getByLabel('Exakter Host').fill('Example.COM');
+    await hostDialog.getByLabel('Freigabe', { exact: true }).selectOption('deny');
+    await hostDialog.getByRole('button', { name: 'Host-Regel speichern' }).click();
+    await expect(hostDialog).toHaveCount(0);
     await expect(section.getByText('example.com')).toBeVisible();
     expect(reads).toBeGreaterThanOrEqual(6);
     expect(writes).toEqual([
@@ -91,7 +95,7 @@ test('manages source fallback permission and exact-host rules with retry, refres
     await context.setOffline(true);
     await expect(section.getByText(/Offline/)).toBeVisible();
     await expect(save).toBeDisabled();
-    await expect(section.getByRole('button', { name: 'Host-Regel speichern' })).toBeDisabled();
+    await expect(section.getByRole('button', { name: 'Host-Regel hinzufügen' })).toBeDisabled();
     await context.setOffline(false);
     await expect(select).toBeEnabled();
     await expect(select).toHaveValue('allow');
@@ -127,7 +131,7 @@ test('numbers sources that share a title, shows no technical IDs and saves the s
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
-  await page.getByRole('tab', { name: 'Quellen', exact: true }).click();
+  await page.getByRole('tab', { name: 'Quellen & Import', exact: true }).click();
   const section = page.getByRole('region', { name: 'Quellen' });
   await expect(section.getByRole('button', { name: /^News \(1\)/ })).toBeVisible();
   await expect(section.getByRole('button', { name: /^News \(2\)/ })).toBeVisible();

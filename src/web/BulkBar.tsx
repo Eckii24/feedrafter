@@ -1,0 +1,119 @@
+import { useState, type ReactNode } from 'react';
+import { ActionBar } from './ActionBar';
+import { HttpError, mutation, request, type Article } from './api';
+import { message } from './data';
+import { BookmarkIcon, MailIcon, MailOpenIcon, SendIcon, SparklesIcon, StarIcon, XIcon } from './icons';
+import type { KarakeepApi } from './useKarakeep';
+
+type Props = {
+  articles: Article[]; online: boolean; karakeep: KarakeepApi;
+  onPatch(id: string, patch: Partial<Article>): void;
+  /** Confirmation for the list status line; the selection is cleared. */
+  onDone(text: string): void;
+  /** Unconfirmed outcome: the caller reloads the list. */
+  onError(text: string): void;
+  onClear(): void;
+};
+
+/** Runs `task` for every item, at most four at a time; resolves the per-item outcomes in input order. */
+async function each<T, R>(items: T[], task: (item: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
+  const results: PromiseSettledResult<R>[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      try { results[index] = { status: 'fulfilled', value: await task(items[index]!) }; }
+      catch (reason) { results[index] = { status: 'rejected', reason }; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, items.length) }, worker));
+  return results;
+}
+const count = (n: number) => n === 1 ? '1 Artikel' : `${n} Artikel`;
+
+/**
+ * Actions for the selected articles of the current page, in place of the pager while something is selected.
+ * Each action skips articles it does not apply to (already sent mail, summary present, no Karakeep URL).
+ */
+export function BulkBar({ articles, online, karakeep, onPatch, onDone, onError, onClear }: Props) {
+  const [busy, setBusy] = useState(false);
+  const allFavorite = articles.every(item => item.isFavorite);
+  const mailable = articles.filter(item => item.mailState !== 'sent');
+  const allMail = mailable.length > 0 && mailable.every(item => item.mailState === 'selected');
+  const toKarakeep = articles.filter(item => karakeep.canSave(item));
+  const toSummarize = articles.filter(item => !item.hasSummary);
+
+  async function run(work: () => Promise<string>, failure: string) {
+    if (!online || busy) return;
+    setBusy(true);
+    try { onDone(await work()); }
+    catch (e) { onError(`${failure}; die Liste wird neu geladen: ${message(e)}`); }
+    finally { setBusy(false); }
+  }
+  const outcome = (done: number, failed: number, text: string) => {
+    if (failed && !done) throw new Error(`${count(failed)} nicht bestätigt`);
+    return `${count(done)} ${text}.${failed ? ` ${count(failed)} nicht bestätigt.` : ''}`;
+  };
+
+  const setRead = (isRead: boolean) => run(async () => {
+    const ids = articles.filter(item => item.isRead !== isRead).map(item => item.id);
+    if (ids.length) await request('/api/v1/articles/read-state', mutation('POST', { ids, isRead }));
+    for (const id of ids) onPatch(id, { isRead });
+    return `${count(ids.length)} als ${isRead ? 'gelesen' : 'ungelesen'} markiert.`;
+  }, 'Gelesen-Status nicht bestätigt');
+  const setFavorite = () => run(async () => {
+    const isFavorite = !allFavorite;
+    const targets = articles.filter(item => item.isFavorite !== isFavorite);
+    const results = await each(targets, async item => {
+      const updated = await request<Pick<Article, 'isFavorite'>>(`/api/v1/articles/${encodeURIComponent(item.id)}`, mutation('PATCH', { isFavorite }));
+      onPatch(item.id, { isFavorite: updated.isFavorite });
+    });
+    return outcome(results.filter(r => r.status === 'fulfilled').length, results.filter(r => r.status === 'rejected').length, isFavorite ? 'zu Favoriten hinzugefügt' : 'aus Favoriten entfernt');
+  }, 'Favoriten nicht bestätigt');
+  const setMail = () => run(async () => {
+    const selected = !allMail;
+    const targets = mailable.filter(item => (item.mailState === 'selected') !== selected);
+    const results = await each(targets, async item => {
+      const updated = await request<Pick<Article, 'mailState'>>(`/api/v1/articles/${encodeURIComponent(item.id)}/mail-selection`, mutation('PUT', { selected }));
+      onPatch(item.id, { mailState: updated.mailState });
+    });
+    return outcome(results.filter(r => r.status === 'fulfilled').length, results.filter(r => r.status === 'rejected').length, selected ? 'für Mail vorgemerkt' : 'aus der Mail-Auswahl entfernt');
+  }, 'Mail-Auswahl nicht bestätigt');
+  const saveKarakeep = () => run(async () => {
+    const results = await each(toKarakeep, item => karakeep.save(item.id));
+    const done = results.filter(r => r.status === 'fulfilled' && r.value).length;
+    return outcome(done, toKarakeep.length - done, 'an Karakeep übergeben und als gelesen markiert');
+  }, 'Karakeep nicht bestätigt');
+  const summarize = () => {
+    if (!window.confirm(`Für ${count(toSummarize.length)} eine Zusammenfassung anfordern?\n\nDie Texte werden an den konfigurierten KI-Anbieter gesendet; das kann Kosten verursachen.`)) return;
+    void run(async () => {
+      const results = await each(toSummarize, item => request(`/api/v1/articles/${encodeURIComponent(item.id)}/summary`, mutation('POST', {})));
+      const reason = (r: PromiseSettledResult<unknown>) => r.status === 'rejected' && r.reason instanceof HttpError && r.reason.body && typeof r.reason.body === 'object' ? (r.reason.body as { kind?: string }).kind : undefined;
+      if (results.some(r => r.status === 'rejected' && r.reason instanceof HttpError && r.reason.status === 503)) throw new Error('Zusammenfassungen sind auf diesem Server nicht verfügbar');
+      const done = results.filter(r => r.status === 'fulfilled').length;
+      const missing = results.filter(r => reason(r) === 'content_missing').length;
+      const confirm = results.filter(r => reason(r) === 'confirmation_required').length;
+      const other = results.length - done - missing - confirm;
+      return [`${count(done)}: Zusammenfassung angefordert.`, missing && `${count(missing)} ohne gespeicherten Text.`, confirm && `${count(confirm)} brauchen eine Bestätigung im Artikel.`, other && `${count(other)} nicht bestätigt.`].filter(Boolean).join(' ');
+    }, 'Zusammenfassungen nicht bestätigt');
+  };
+
+  const disabled = !online || busy;
+  return <ActionBar label="Aktionen für die Auswahl">
+    <p className="mr-auto text-sm font-medium text-slate-800">{articles.length} ausgewählt</p>
+    <Action label="Gelesen" icon={<MailOpenIcon />} disabled={disabled} onClick={() => void setRead(true)} />
+    <Action label="Ungelesen" icon={<MailIcon />} disabled={disabled} onClick={() => void setRead(false)} />
+    <Action label={allFavorite ? 'Favorit entfernen' : 'Favorit'} icon={<StarIcon filled={allFavorite} />} disabled={disabled} onClick={() => void setFavorite()} />
+    <Action label={allMail ? 'Mail entfernen' : 'Für Mail'} icon={<SendIcon />} disabled={disabled || mailable.length === 0} onClick={() => void setMail()} />
+    {karakeep.available && <Action label={`Karakeep${toKarakeep.length ? ` (${toKarakeep.length})` : ''}`} icon={<BookmarkIcon />} disabled={disabled || toKarakeep.length === 0} onClick={() => void saveKarakeep()} />}
+    <Action label={`Zusammenfassen${toSummarize.length ? ` (${toSummarize.length})` : ''}`} icon={<SparklesIcon />} disabled={disabled || toSummarize.length === 0} onClick={summarize} />
+    <Action label="Auswahl aufheben" icon={<XIcon />} disabled={busy} onClick={onClear} />
+  </ActionBar>;
+}
+
+function Action({ label, icon, disabled, onClick }: { label: string; icon: ReactNode; disabled: boolean; onClick(): void }) {
+  return <button type="button" title={label} disabled={disabled} onClick={onClick}
+    className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50">
+    {icon}<span className="sr-only lg:not-sr-only">{label}</span>
+  </button>;
+}

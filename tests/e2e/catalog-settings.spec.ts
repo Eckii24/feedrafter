@@ -353,17 +353,26 @@ test('tag search, sort and pagination reach the list endpoint; creating a tag re
   await expect.poll(() => state.queries.some(q => q.get('query') === 'Tag 3' && q.get('sort') === 'weight' && q.get('direction') === 'desc')).toBe(true);
   await expect(tags.getByRole('button', { name: /^Tag \d/ })).toHaveCount(1);
   state.fail.set('POST /api/v1/tags', { status: 409, message: 'exists' });
-  const create = tags.getByLabel('Neues Schlagwort');
+  // Creating happens in a dialog behind the "+" button; the field is focused when it opens.
+  const add = tags.getByRole('button', { name: 'Schlagwort hinzufügen' });
+  await add.click();
+  const dialog = page.getByRole('dialog', { name: 'Schlagwort anlegen' });
+  const create = dialog.getByLabel('Neues Schlagwort');
+  await expect(create).toBeFocused();
   await create.fill('Tag 3');
-  await tags.getByRole('button', { name: 'Schlagwort anlegen' }).click();
-  await expect(tags.getByRole('alert')).toHaveText('Dieser Name existiert bereits.');
+  await dialog.getByRole('button', { name: 'Schlagwort anlegen' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Dieser Name existiert bereits.');
   await expect(create).toHaveValue('Tag 3');
-  await expect(create).toBeFocused();
   await create.fill('Frisch');
-  await tags.getByRole('button', { name: 'Schlagwort anlegen' }).click();
+  await create.press('Enter');
   await expect(tags.getByRole('status').filter({ hasText: 'Schlagwort angelegt.' })).toBeVisible();
-  await expect(create).toHaveValue('');
-  await expect(create).toBeFocused();
+  await expect(dialog).toHaveCount(0);
+  await expect(add).toBeFocused();
+  // A new dialog starts empty; Escape closes it without a request.
+  await add.click();
+  await expect(dialog.getByLabel('Neues Schlagwort')).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
 });
 
 test('categories: compact list with badges, protected fallback, rename through the bottom bar, archive', async ({ page, context }) => {
@@ -400,19 +409,21 @@ test('categories: compact list with badges, protected fallback, rename through t
   // Offline: no writes possible.
   await context.setOffline(true);
   await expect(page.getByText('Offline. Änderungen am Katalog sind nicht möglich.')).toBeVisible();
-  await expect(categories.getByRole('button', { name: 'Kategorie anlegen' })).toBeDisabled();
-  await expect(tags.getByRole('button', { name: 'Schlagwort anlegen' })).toBeDisabled();
+  await expect(categories.getByRole('button', { name: 'Kategorie hinzufügen' })).toBeDisabled();
+  await expect(tags.getByRole('button', { name: 'Schlagwort hinzufügen' })).toBeDisabled();
   await context.setOffline(false);
 });
 
-test('creating a category confirms and clears the field', async ({ page }) => {
+test('creating a category in the dialog confirms and closes it', async ({ page }) => {
   const state = await mockCatalog(page);
   const { categories } = await openCatalog(page);
-  const create = categories.getByLabel('Neue Kategorie');
-  await create.fill('Wissenschaft');
-  await categories.getByRole('button', { name: 'Kategorie anlegen' }).click();
+  await expect(categories.getByLabel('Neue Kategorie')).toHaveCount(0);
+  await categories.getByRole('button', { name: 'Kategorie hinzufügen' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Kategorie anlegen' });
+  await dialog.getByLabel('Neue Kategorie').fill('Wissenschaft');
+  await dialog.getByRole('button', { name: 'Kategorie anlegen' }).click();
   await expect(categories.getByRole('status').filter({ hasText: 'Kategorie angelegt.' })).toBeVisible();
   await expect(categories.getByRole('button', { name: /^Wissenschaft/ })).toBeVisible();
-  await expect(create).toHaveValue('');
+  await expect(dialog).toHaveCount(0);
   expect(state.writes).toEqual([{ method: 'POST', path: '/api/v1/categories', body: { label: 'Wissenschaft' } }]);
 });

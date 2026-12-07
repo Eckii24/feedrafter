@@ -4,7 +4,7 @@ import { fallbackCategoryId } from '../shared/taxonomy';
 import { mutation, request } from './api';
 import { loadPreferences, type Preference } from './preferences';
 import { changedParts, clearParts, parseOffset, type CatalogDraft } from './settings-logic';
-import { archivedBadge, catalogError, CreateForm, decimal, field, input, NoteText, offlineNotice, offsetError, primary, protectedBadge, SaveBar, secondary, SettingHelp, useCatalogWrites } from './settings-ui';
+import { archivedBadge, catalogError, CreateForm, decimal, field, input, NoteText, offlineNotice, offsetError, primary, protectedBadge, SaveBar, SectionHeader, secondary, useCatalogWrites } from './settings-ui';
 import { TagPolicySettings, useTagPolicy } from './TagPolicySettings';
 import { TagSettings } from './TagSettings';
 import { OffsetToggle, Votes } from './Weighting';
@@ -24,8 +24,8 @@ export function CatalogSettings({ online, revision }: { online: boolean; revisio
   return <div className="space-y-10">
     {!online && <p role="status" className={offlineNotice}>Offline. Änderungen am Katalog sind nicht möglich.</p>}
     <CategorySection online={online} revision={revision} openId={openIn('category')} onOpen={onOpen('category')} barSlot={barSlot} />
-    <TagPolicySettings online={online} activeTags={activeTags} state={tagPolicy} />
     <TagSettings online={online} revision={revision} openId={openIn('tag')} onOpen={onOpen('tag')} barSlot={barSlot} policy={tagPolicy.policy} onActiveTags={setActiveTags} />
+    <TagPolicySettings online={online} activeTags={activeTags} state={tagPolicy} />
     <div ref={setBarSlot} />
   </div>;
 }
@@ -63,7 +63,7 @@ function CategorySection({ online, revision, openId, onOpen, barSlot }: SectionP
   const savedOf = (item: Category) => ({ label: item.label, manualOffset: prefs[item.id]?.manualOffset });
   const nameField = (id: string) => `category-panel-${id}-label`;
   const focusName = (id: string) => () => document.getElementById(nameField(id));
-  const create = (label: string) => write(async () => { await request('/api/v1/categories', mutation('POST', { label })); return 'Kategorie angelegt.'; });
+  const create = (label: string) => write(async () => { await request('/api/v1/categories', mutation('POST', { label })); return 'Kategorie angelegt.'; }, { id: 'create' });
   function save(item: Category, event: FormEvent) {
     event.preventDefault();
     const draft = drafts[item.id] ?? {};
@@ -104,10 +104,9 @@ function CategorySection({ online, revision, openId, onOpen, barSlot }: SectionP
   const openDirty = openItem ? changedParts(savedOf(openItem), drafts[openItem.id] ?? {}).length > 0 : false;
 
   return <section aria-labelledby="categories-heading" className="space-y-3">
-    <SettingHelp topic="Kategorien und Archivieren" beside={<h2 id="categories-heading" className="text-lg font-semibold text-slate-900">Kategorien</h2>}>
-      Jeder Artikel hat genau eine Kategorie. Archivieren verhindert neue Zuordnungen; bisherige bleiben erhalten. „Nicht zugeordnet“ dient als Auffangkategorie und kann nicht archiviert werden.
-    </SettingHelp>
-    <CreateForm label="Neue Kategorie" button="Kategorie anlegen" disabled={locked} create={create} />
+    <SectionHeader id="categories-heading" title="Kategorien" description="Öffne eine Kategorie, um Name, Gewicht und Stimmen zu bearbeiten."
+      help="Jeder Artikel hat genau eine Kategorie. Archivieren verhindert neue Zuordnungen; bisherige bleiben erhalten. „Nicht zugeordnet“ dient als Auffangkategorie und kann nicht archiviert werden."
+      action={<CreateForm label="Neue Kategorie" trigger="Kategorie" button="Kategorie anlegen" disabled={locked} error={notes.create?.text} create={create} />} />
     <NoteText note={status} />
     {loadError && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-red-800">{loadError}</p>
       <button type="button" disabled={!online} onClick={() => void load()} className={secondary}>Erneut laden</button></div>}

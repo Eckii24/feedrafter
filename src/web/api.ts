@@ -1,3 +1,4 @@
+export type KarakeepState = 'none' | 'pending' | 'saved' | 'uncertain';
 export interface Article {
   id: string; sourceId: string | null; title: string | null; url: string | null;
   author: string | null; publishedAt: string | null; importedAt: string;
@@ -5,6 +6,8 @@ export interface Article {
   /** A saved summary exists, including limited or outdated versions. */
   hasSummary: boolean;
   hasFeedback: boolean;
+  /** Karakeep request of the article; older servers omit it (treated as none). */
+  karakeepState?: KarakeepState;
   /** Present on list items only. */
   category?: { id: string; label: string } | null;
 }

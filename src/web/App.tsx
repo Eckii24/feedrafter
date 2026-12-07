@@ -4,6 +4,7 @@ import { ActionBar } from './ActionBar';
 import { activitySummary } from './activity';
 import { ArticleRow } from './ArticleRow';
 import { ExpandedArticle } from './ExpandedArticle';
+import { BulkBar } from './BulkBar';
 import { CheckIcon } from './icons';
 import { ReaderHeader } from './ReaderHeader';
 import { SettingsPage } from './SettingsPage';
@@ -53,7 +54,11 @@ export default function App() {
   const sources = useSources(online && reader, optionsVersion);
   const scoreOptions = useScoreOptions(online && reader, optionsVersion);
   const catalog = useCatalogOptions(online && reader, optionsVersion);
-  const karakeep = useKarakeep(expandedId, online);
+  // The server marks an article read when it accepts a Karakeep request; mirror that in the row.
+  const karakeep = useKarakeep(online, id => patchArticle(id, { isRead: true }));
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  // A new page (filters, paging, reload) starts without a selection.
+  useEffect(() => { setSelected(new Set()); }, [list.version]);
   const expandedRef = useRef<string | null>(null);
   expandedRef.current = expandedId;
   const readerRef = useRef(true);
@@ -141,6 +146,9 @@ export default function App() {
   }
   function patchArticle(id: string, patch: Partial<Article>) {
     list.setPage(current => current && { ...current, items: current.items.map(item => item.id === id ? { ...item, ...patch } : item) });
+  }
+  function selectArticle(article: Article, value: boolean) {
+    setSelected(current => { const next = new Set(current); if (value) next.add(article.id); else next.delete(article.id); return next; });
   }
   function setBusyFor(id: string, value: boolean) {
     setBusy(current => ({ ...current, [id]: value }));
@@ -233,7 +241,15 @@ export default function App() {
       <Toolbar filters={filters} sources={sources} tags={catalog.tags} categories={catalog.categories} scores={scoreOptions.active} status={notice} onChange={changeFilters} />
       <section aria-labelledby="list-heading" aria-busy={list.loading}>
         <div className="flex items-center justify-between gap-3">
-          <h2 id="list-heading" className="text-base font-semibold">Artikel</h2>
+          <div className="flex items-center gap-1">
+            {page && page.items.length > 0 && <label title="Alle auf dieser Seite auswählen" className="flex size-11 cursor-pointer items-center justify-center">
+              <input type="checkbox" aria-label="Alle auf dieser Seite auswählen" className="size-5 cursor-pointer accent-brand-700"
+                checked={selected.size > 0 && selected.size === page.items.length}
+                ref={node => { if (node) node.indeterminate = selected.size > 0 && selected.size < page.items.length; }}
+                onChange={event => setSelected(event.target.checked ? new Set(page.items.map(item => item.id)) : new Set())} />
+            </label>}
+            <h2 id="list-heading" className="text-base font-semibold">Artikel{selected.size > 0 && <span className="ml-2 text-sm font-normal text-slate-600">{selected.size} ausgewählt</span>}</h2>
+          </div>
           <div className="flex items-center gap-2">
             {(list.loading || (online && !defaultsApplied)) && <span role="status" className="text-sm text-slate-500">Lädt…</span>}
           </div>
@@ -244,7 +260,9 @@ export default function App() {
           {page?.items.map(item => <ArticleRow key={item.id} article={item} expanded={expandedId === item.id} online={online} busy={!!busy[item.id]}
             sourceName={sourceName(item.sourceId)} sourceIcon={sourceIcon(item.sourceId)} filters={filters} onFilter={onFilter}
             scores={listScores.scores[item.id]} scoresFailed={listScores.failed} definitions={scoreOptions.active}
-            onToggle={toggleExpanded} onRead={article => void toggleRead(article)} onFavorite={article => void toggleFavorite(article)} onMail={article => void toggleMail(article)}>
+            onToggle={toggleExpanded} onRead={article => void toggleRead(article)} onFavorite={article => void toggleFavorite(article)} onMail={article => void toggleMail(article)}
+            selected={selected.has(item.id)} onSelect={selectArticle}
+            karakeep={karakeep.available || karakeep.stateOf(item) !== 'none' ? { state: karakeep.stateOf(item), canSave: karakeep.canSave(item), busy: !!karakeep.submitting[item.id], onSave: article => void karakeep.save(article.id) } : undefined}>
             {expandedId === item.id && <ExpandedArticle article={item} online={online} token={token} scores={scoreOptions.active}
               karakeep={karakeep} filters={filters} sourceIcon={sourceIcon(item.sourceId)} onFilter={onFilter} onCategoryChanged={category => { patchArticle(item.id, { category }); if (filters.category) setListStale(true); }}
               onFeedbackChanged={() => { void refreshRows([item.id]); if (filters.feedback) setListStale(true); }} />}
@@ -252,7 +270,9 @@ export default function App() {
         </ul>
       </section>
     </main>
-    <ActionBar label="Listenaktionen">
+    {selected.size > 0 && page ? <BulkBar articles={page.items.filter(item => selected.has(item.id))} online={online} karakeep={karakeep}
+      onPatch={patchArticle} onDone={text => { setNotice(text); setSelected(new Set()); }} onError={text => { setError(text); setReload(n => n + 1); }} onClear={() => setSelected(new Set())} />
+    : <ActionBar label="Listenaktionen">
       <nav aria-label="Seiten" className="mr-auto flex items-center gap-2 text-sm text-slate-700">
         <button type="button" disabled={!online || list.loading || cursors.length === 0} onClick={() => setCursors(current => current.slice(0, -1))} className={pager}>
           <span aria-hidden="true" className="sm:hidden">←</span><span className="sr-only sm:not-sr-only">← Zurück</span>
@@ -267,6 +287,6 @@ export default function App() {
         <CheckIcon /><span aria-hidden="true" className="sm:hidden">{markable > 0 ? `(${markable})` : ''}</span>
         <span className="sr-only sm:not-sr-only">Seite als gelesen markieren{markable > 0 ? ` (${markable})` : ''}</span>
       </button>
-    </ActionBar>
+    </ActionBar>}
   </div>;
 }

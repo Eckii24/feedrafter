@@ -69,7 +69,7 @@ const openSources = async (page: Page) => {
   const menu = page.getByRole('button', { name: 'Menü', exact: true });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
-  await page.getByRole('tab', { name: 'Quellen', exact: true }).click();
+  await page.getByRole('tab', { name: 'Quellen & Import', exact: true }).click();
   return page.getByRole('region', { name: 'Quellen' });
 };
 /** One compact row per source; the editor opens inline below it. */

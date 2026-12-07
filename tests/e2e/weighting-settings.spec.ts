@@ -18,7 +18,7 @@ async function seed(page: Page): Promise<ReaderMock> {
   return state;
 }
 
-async function openTab(page: Page, tab: 'Kategorien & Schlagwörter' | 'Quellen') {
+async function openTab(page: Page, tab: 'Kategorien & Schlagwörter' | 'Quellen & Import') {
   await page.goto('/');
   const menu = page.getByRole('button', { name: 'Menü', exact: true });
   if (await menu.isVisible()) await menu.click();
@@ -95,7 +95,7 @@ test('tags: the vote list is hidden by default, shows contributions and removes 
 test('sources: the vote list is hidden by default, shows contributions and removes votes one by one', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const state = await seed(page);
-  await openTab(page, 'Quellen');
+  await openTab(page, 'Quellen & Import');
   const row = sourcesSection(page).getByRole('button', { name: /^Quelle Eins/ });
   await expect(row).toContainText('Effektives Gewicht 0,5 (Stimmen +1 / −1)');
   await row.click();

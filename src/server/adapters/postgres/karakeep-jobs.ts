@@ -9,19 +9,28 @@ import { articles, processingTasks } from './schema/index.js';
 export const KARAKEEP_QUEUE = 'karakeep';
 const action = 'karakeep';
 
-/** No second create is authorized by a repeated request, including after uncertainty. */
+/**
+ * No second create is authorized by a repeated request, including after uncertainty.
+ * Saving to Karakeep moves the article to the read-later archive, so the request also marks it read locally
+ * (FreshRSS is not acknowledged). `markedRead` reports whether that changed anything.
+ */
 export class KarakeepJobs {
   constructor(private readonly db: Database, private readonly boss: PgBoss) {}
 
   async start(articleId: string) {
     return this.db.transaction(async tx => {
-      const [article] = await tx.select({ id: articles.id, url: articles.url }).from(articles)
+      const [article] = await tx.select({ id: articles.id, url: articles.url, isRead: articles.isRead }).from(articles)
         .where(eq(articles.id, articleId)).for('update');
       if (!article) return { kind: 'not_found' as const };
+      const markRead = async () => {
+        if (article.isRead) return false;
+        await tx.update(articles).set({ isRead: true }).where(eq(articles.id, articleId));
+        return true;
+      };
       const [existing] = await tx.select().from(processingTasks).where(and(
         eq(processingTasks.articleId, articleId), eq(processingTasks.action, action),
       )).orderBy(processingTasks.createdAt, processingTasks.id).limit(1);
-      if (existing) return { kind: 'task' as const, task: existing, reused: true };
+      if (existing) return { kind: 'task' as const, task: existing, reused: true, markedRead: await markRead() };
       if (!article.url || article.url.length > 4000 || !validOriginalUrl(article.url)) return { kind: 'invalid_url' as const };
       const now = new Date();
       const [task] = await tx.insert(processingTasks).values({ articleId, action, state: 'queued', createdAt: now,
@@ -31,7 +40,7 @@ export class KarakeepJobs {
       });
       if (!jobId) throw new Error('Karakeep job was not enqueued');
       const [saved] = await tx.update(processingTasks).set({ jobId }).where(eq(processingTasks.id, task!.id)).returning();
-      return { kind: 'task' as const, task: saved!, reused: false };
+      return { kind: 'task' as const, task: saved!, reused: false, markedRead: await markRead() };
     });
   }
 }

@@ -65,7 +65,7 @@ export function ArticleProcessing({ articleId, online, token, scores }: { articl
   const button = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50';
   const process = <button type="button" className={button} disabled={!online || busy} onClick={() => void act('/processing', {}, null, { ok: 'Verarbeitung angenommen. Das Ergebnis erscheint, sobald sie fertig ist.', rejected: 'Verarbeitung abgelehnt', unconfirmed: 'Verarbeitung nicht bestätigt. Sie läuft eventuell schon.', kinds: { queued: 'Verarbeitung angenommen. Das Ergebnis erscheint, sobald sie fertig ist.' } })}>{busy ? 'Startet…' : 'Artikel verarbeiten'}</button>;
   const history_ = <details className="group rounded-lg bg-slate-50 px-3 ring-1 ring-slate-200">
-      <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-brand-800">Verlauf</summary>
+      <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-brand-800">Alle Schritte</summary>
       {history && history.tasks.length > 0 ? <ul className="space-y-2 pb-2 text-sm">{history.tasks.map(task => <li key={task.id}>
         <span className="font-medium">{taskName(task)}</span>: {stateText(task.state)}{task.errorCode && <span className="text-red-800"> · {errorText(task.errorCode)}</span>} · Versuch {task.generation}
         {scoreRetry(task) && <button type="button" className={`${button} ml-2 min-h-11 px-2`} disabled={!online || busy || fenced(task.id)} onClick={() => void act('/scores/retry', { failedTaskId: task.id }, task.id, { ok: 'Neue Bewertung angenommen. Das Ergebnis erscheint, sobald sie fertig ist.', rejected: 'Neue Bewertung abgelehnt', unconfirmed: 'Neue Bewertung nicht bestätigt. Sie läuft eventuell schon; prüfe den Verlauf.', kinds: { not_eligible: 'Neue Bewertung nicht möglich; der Verlauf hat sich eventuell geändert.' } })}>Bewertung wiederholen</button>}
@@ -84,7 +84,7 @@ export function ArticleProcessing({ articleId, online, token, scores }: { articl
     {history && history_}
   </section>;
   return <section aria-labelledby={`processing-${articleId}`} className="space-y-3">
-    <h3 id={`processing-${articleId}`} className="text-sm font-semibold text-slate-900">Verarbeitung</h3>
+    <h3 id={`processing-${articleId}`} className="sr-only">Verarbeitung</h3>
     <div role="status" aria-live="polite" className="text-sm text-slate-700">
       <p className="font-medium">{summary}</p>
       {problems.length > 0 && <ul className="mt-1 list-disc pl-5 text-amber-900">{problems.map(task => <li key={task.id}>{taskName(task)}: {errorText(task.errorCode, true)}</li>)}</ul>}
