@@ -3,7 +3,7 @@ import type { Article } from './api';
 import { ArticleCatalog } from './ArticleCatalog';
 import { ArticleContent } from './ArticleContent';
 import { ArticleProcessing } from './ArticleProcessing';
-import { BookmarkIcon, MoreIcon } from './icons';
+import { MoreIcon } from './icons';
 import { ScoreReevaluation } from './ScoreReevaluation';
 import { ScoreResults } from './ScoreResults';
 import type { Filters, OnFilter } from './filters';
@@ -26,7 +26,7 @@ type Props = {
 
 /**
  * Detail under a list row. Read, mail and the original link live in the row, so they are not repeated here.
- * Order: video, Karakeep with the action menu, summary, scores (with source, category and tags), raw text, history.
+ * Saving to Karakeep lives in the row; here only its status shows. Order: video, Karakeep status with the action menu, summary, scores (with source, category and tags), raw text, history.
  */
 export function ExpandedArticle({ article, online, token, scores, karakeep, filters, sourceIcon, onFilter, onCategoryChanged, onFeedbackChanged }: Props) {
   const summary = useSummary(article.id, online, token, article.hasSummary);
@@ -40,9 +40,6 @@ export function ExpandedArticle({ article, online, token, scores, karakeep, filt
   return <div className="space-y-4">
     {article.kind === 'video' && <div className={section}><VideoPlayer url={article.url} title={article.title} /></div>}
     <div className={`${section} flex flex-wrap items-center gap-x-3 gap-y-2`}>
-      {karakeep.canSave(article) && <button type="button" className={`${button} gap-2`} disabled={!online || !!karakeep.submitting[article.id]} onClick={() => void karakeep.save(article.id)}>
-        <BookmarkIcon />In Karakeep speichern
-      </button>}
       <p role="status" aria-live="polite" className="min-w-0 flex-1 text-sm text-slate-700">{karakeepText}</p>
       <ActionMenu>
         {summary.hasSavedSummary && <SummaryRequestAction state={summary} online={online} />}
