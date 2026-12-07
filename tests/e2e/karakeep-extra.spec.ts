@@ -24,16 +24,16 @@ test('failed start can be checked again; polling continues away from the article
     if (path.endsWith('/scores') || path.endsWith('/categories') || path.endsWith('/tags')) return route.fulfill({ json: { items: [] } });
     return route.abort();
   });
-  await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click(); await page.getByText('Weitere Aktionen', { exact: true }).click();
+  await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click();
   await page.getByRole('button', { name: 'In Karakeep speichern' }).click();
-  await expect(page.getByText(/Could not confirm Karakeep request/)).toBeVisible();
+  await expect(page.getByText(/Anfrage nicht bestätigt/)).toBeVisible();
   await page.getByRole('button', { name: 'In Karakeep speichern' }).click();
-  await expect(page.getByText('Saving to Karakeep…')).toBeVisible();
+  await expect(page.getByText('Wird in Karakeep gespeichert…')).toBeVisible();
   await page.getByRole('button', { name: 'Article', exact: false }).click();
   const response = page.waitForResponse(r => r.url().endsWith(`/processing-tasks/${taskId}`));
   release(); await response;
-  await page.getByRole('button', { name: 'Article', exact: false }).click(); await page.getByText('Weitere Aktionen', { exact: true }).click();
-  await expect(page.getByText('Already exists in Karakeep.')).toBeVisible();
+  await page.getByRole('button', { name: 'Article', exact: false }).click();
+  await expect(page.getByText('Ist bereits in Karakeep.')).toBeVisible();
   expect(posts).toBe(2);
 });
 
@@ -53,10 +53,10 @@ test('shows an auth pause and follows recovery without another save', async ({ p
     if (path.endsWith('/scores') || path.endsWith('/categories') || path.endsWith('/tags')) return route.fulfill({ json: { items: [] } });
     return route.abort();
   });
-  await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click(); await page.getByText('Weitere Aktionen', { exact: true }).click();
+  await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click();
   await page.getByRole('button', { name: 'In Karakeep speichern' }).click();
-  await expect(page.getByText('Karakeep authentication paused. Repair credentials and restart.')).toBeVisible();
-  await expect(page.getByText('Saved to Karakeep.')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText('Karakeep-Anmeldung fehlgeschlagen. Token prüfen und den Worker neu starten; danach wird automatisch gespeichert.')).toBeVisible();
+  await expect(page.getByText('In Karakeep gespeichert.')).toBeVisible({ timeout: 10000 });
   expect(posts).toBe(1);
 });
 
@@ -72,9 +72,9 @@ test('server rejection disables an unsuitable URL without success', async ({ pag
     if (path.endsWith('/scores') || path.endsWith('/categories') || path.endsWith('/tags')) return route.fulfill({ json: { items: [] } });
     return route.abort();
   });
-  await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click(); await page.getByText('Weitere Aktionen', { exact: true }).click();
+  await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click();
   await page.getByRole('button', { name: 'In Karakeep speichern' }).click();
-  await expect(page.getByText('Article has no suitable original URL.')).toBeVisible();
+  await expect(page.getByText('Der Artikel hat keine geeignete Original-URL.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'In Karakeep speichern' })).toHaveCount(0);
-  await expect(page.getByText('Saved to Karakeep.')).toHaveCount(0);
+  await expect(page.getByText('In Karakeep gespeichert.')).toHaveCount(0);
 });

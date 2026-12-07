@@ -17,10 +17,9 @@ async function setup(page: Page, url: string | null = article.url, available = t
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Example article' }).click();
-  await page.getByText('Weitere Aktionen', { exact: true }).click();
 }
 
-for (const [outcome, text] of [['created', 'Saved to Karakeep.'], ['existing', 'Already exists in Karakeep.'], ['uncertain', 'Karakeep needs input. Check Karakeep manually before taking further action; this request will not be retried automatically.']] as const) {
+for (const [outcome, text] of [['created', 'In Karakeep gespeichert.'], ['existing', 'Ist bereits in Karakeep.'], ['uncertain', 'Ergebnis unklar. Bitte in Karakeep nachsehen; die Anfrage wird nicht automatisch wiederholt.']] as const) {
   test(`keyboard and mobile: confirmed ${outcome} only after polling`, async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 700 });
     let posts = 0;
@@ -59,7 +58,7 @@ test('503 hides the action', async ({ page }) => {
   let posts = 0;
   await page.route(`**/api/v1/articles/${id}/karakeep`, route => { posts++; return route.fulfill({ status: 503, json: { error: { message: 'Karakeep unavailable' } } }); });
   await page.getByRole('button', { name: 'In Karakeep speichern' }).click();
-  await expect(page.getByText('Karakeep is unavailable.')).toBeVisible();
+  await expect(page.getByText('Karakeep ist nicht erreichbar.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'In Karakeep speichern' })).toHaveCount(0);
   expect(posts).toBe(1);
 });
@@ -74,10 +73,10 @@ test('failed polling preserves task and resumes on reconnect', async ({ page }) 
     return route.fulfill({ json: { id: taskId, articleId: id, action: 'karakeep', state: 'succeeded', outcome: 'created', bookmarkId: 'b', nextStep: null } });
   });
   await page.getByRole('button', { name: 'In Karakeep speichern' }).click();
-  await expect(page.getByText(/Could not confirm Karakeep status/)).toBeVisible();
-  await expect(page.getByText('Saving to Karakeep…')).toBeVisible();
+  await expect(page.getByText(/Status konnte nicht abgefragt werden/)).toBeVisible();
+  await expect(page.getByText('Wird in Karakeep gespeichert…')).toBeVisible();
   await page.context().setOffline(true);
-  await expect(page.getByText(/Could not confirm Karakeep status/)).toBeVisible();
+  await expect(page.getByText(/Status konnte nicht abgefragt werden/)).toBeVisible();
   await page.context().setOffline(false);
-  await expect(page.getByText('Saved to Karakeep.')).toBeVisible();
+  await expect(page.getByText('In Karakeep gespeichert.')).toBeVisible();
 });

@@ -7,7 +7,9 @@ import { ScoreReevaluation } from './ScoreReevaluation';
 import { ScoreResults } from './ScoreResults';
 import type { Filters, OnFilter } from './filters';
 import { Summary, SummaryRequestAction, useSummary } from './Summary';
+import { BookmarkIcon } from './icons';
 import { karakeepStatus, suitableKarakeepUrl, type useKarakeep } from './useKarakeep';
+import { VideoPlayer } from './VideoPlayer';
 import { VoteChips } from './VoteChips';
 
 const section = 'border-t border-slate-200 pt-4 mt-4 first:mt-0 first:border-t-0 first:pt-0';
@@ -24,8 +26,8 @@ type Props = {
 
 /**
  * Detail under a list row. Read, mail and the original link live in the row, so they are not repeated here;
- * this view holds what needs room: scores with source, category and tags (votes, weights, list filters), summary,
- * processing and rare actions.
+ * this view holds what needs room: the video player for YouTube links, saving to Karakeep, scores with source, category and
+ * tags (votes, weights, list filters), summary, processing and rare actions.
  */
 export function ExpandedArticle({ article, online, token, scores, karakeep, filters, sourceIcon, onFilter, onCategoryChanged, onFeedbackChanged }: Props) {
   const summary = useSummary(article.id, online, token, article.hasSummary);
@@ -34,7 +36,15 @@ export function ExpandedArticle({ article, online, token, scores, karakeep, filt
   // Bumped when the category or tags were edited, so the chips above show the new assignment.
   const [catalogVersion, setCatalogVersion] = useState(0);
   const karakeepAvailable = karakeep.available && suitableKarakeepUrl(article.url) && !karakeep.entry?.invalid;
+  const karakeepText = `${karakeepStatus(karakeep.entry)}${karakeep.entry?.error ? ` ${karakeep.entry.error}` : ''}`.trim();
   return <div className="space-y-4">
+    {article.kind === 'video' && <div className={section}><VideoPlayer url={article.url} title={article.title} /></div>}
+    {(karakeepAvailable || karakeepText) && <div className={`${section} flex flex-wrap items-center gap-x-3 gap-y-2`}>
+      {karakeepAvailable && <button type="button" className={`${button} gap-2`} disabled={!online || karakeep.submitting || !!karakeep.entry?.taskId} onClick={() => void karakeep.save(article.id)}>
+        <BookmarkIcon />In Karakeep speichern
+      </button>}
+      <p role="status" aria-live="polite" className="text-sm text-slate-700">{karakeepText}</p>
+    </div>}
     <div className={section}>
       <ScoreResults articleId={article.id} online={online} token={token} />
       <div className="mt-3"><VoteChips article={article} online={online} token={token} version={catalogVersion} filters={filters} sourceIcon={sourceIcon} onFilter={onFilter} onFeedbackChanged={onFeedbackChanged} /></div>
@@ -52,10 +62,6 @@ export function ExpandedArticle({ article, online, token, scores, karakeep, filt
       <div className="mt-3 space-y-4">
         {summary.hasSavedSummary && <SummaryRequestAction state={summary} online={online} />}
         <ScoreReevaluation articleId={article.id} online={online} token={token} />
-        {karakeepAvailable
-          ? <button type="button" className={button} disabled={!online || karakeep.submitting || !!karakeep.entry?.taskId} onClick={() => void karakeep.save(article.id)}>In Karakeep speichern</button>
-          : !summary.hasSavedSummary && <p className="text-sm text-slate-500">Keine weiteren Aktionen für diesen Artikel verfügbar.</p>}
-        <p role="status" aria-live="polite" className="text-sm text-slate-700">{karakeepStatus(karakeep.entry)}{karakeep.entry?.error && <span> {karakeep.entry.error}</span>}</p>
       </div>
     </details>
   </div>;

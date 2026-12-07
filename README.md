@@ -58,6 +58,31 @@ docker compose --env-file .env.local -f compose.local.yaml -f compose.local.fres
 
 Enabling FreshRSS can immediately scan the entire unread backlog. Read marking in FreshRSS stays off until switched on in the settings. To disable scheduled imports before enabling FreshRSS, run the PATCH command in [the manual-scan instructions](#optional-connect-freshrss-for-metadata-import) against the already-running local Compose app, then stop it with `docker compose --env-file .env.local -f compose.local.yaml stop app worker` before starting with the override. Do not use a real account for tests.
 
+Karakeep is disabled by default as well. To enable the „In Karakeep speichern“ button, create an **untracked, private** `compose.local.karakeep.yaml` override:
+
+```yaml
+services:
+  app:
+    environment:
+      KARAKEEP_ENABLED: "true"
+  worker:
+    environment:
+      KARAKEEP_ENABLED: "true"
+      KARAKEEP_BASE_URL: ${KARAKEEP_BASE_URL:?Set Karakeep URL}
+      KARAKEEP_TOKEN_FILE: /run/secrets/karakeep-token
+    volumes:
+      - type: bind
+        source: ${KARAKEEP_TOKEN_PATH:?Set absolute token file path}
+        target: /run/secrets/karakeep-token
+        read_only: true
+        bind:
+          create_host_path: false
+```
+
+Add `KARAKEEP_BASE_URL` (origin only, no path) and an absolute `KARAKEEP_TOKEN_PATH` to `.env.local`; the token file follows the same ownership rules as the FreshRSS password file. Add `-f compose.local.karakeep.yaml` to the `up` command. Only the worker holds the token; see [Karakeep client](docs/karakeep-client.md).
+
+YouTube articles open with an embedded player from `www.youtube-nocookie.com`. The page CSP allows exactly that origin in `frame-src`; the player frame sends only the app origin as referrer because YouTube rejects embeds without one.
+
 Normal serving does not enable inference. For the optional local-only activation and its safety prerequisites, see [local processing](#local-processing-opt-in). Never bake credentials into the image or commit them.
 
 ## Local development

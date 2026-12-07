@@ -11,7 +11,7 @@ services:
       HOST: 0.0.0.0
       PORT: "3000"
       # Web needs only the enablement flag; the worker holds the Karakeep URL and token.
-      # Disabled until the deployed Karakeep response contract is independently verified.
+      # Response contract verified 2026-12-07 (docs/karakeep-client.md); still opt-in per deployment.
       KARAKEEP_ENABLED: ${KARAKEEP_ENABLED:-false}
     ports:
       - "127.0.0.1:3000:3000"

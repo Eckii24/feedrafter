@@ -38,7 +38,7 @@ export function useKarakeep(selected: string | null, online: boolean) {
         if (terminal(task.state)) return;
       } catch {
         if (!active) return;
-        setEntries(current => ({ ...current, [id]: { ...current[id], error: 'Could not confirm Karakeep status; checking again when online.' } }));
+        setEntries(current => ({ ...current, [id]: { ...current[id], error: 'Status konnte nicht abgefragt werden; neuer Versuch, sobald du online bist.' } }));
       }
       if (active) timers.set(id, window.setTimeout(() => void update(id, taskId), 3000));
     };
@@ -54,7 +54,7 @@ export function useKarakeep(selected: string | null, online: boolean) {
       setEntries(current => ({ ...current, [id]: { ...current[id], taskId: result.taskId, error: undefined } }));
     } catch (error) {
       if (error instanceof HttpError && error.status === 503) setAvailable(false);
-      setEntries(current => ({ ...current, [id]: { ...current[id], invalid: error instanceof HttpError && error.status === 422, error: error instanceof HttpError && error.status === 503 ? 'Karakeep is unavailable.' : error instanceof HttpError && error.status === 422 ? 'Article has no suitable original URL.' : 'Could not confirm Karakeep request. Check Karakeep manually; retrying reuses any existing task.' } }));
+      setEntries(current => ({ ...current, [id]: { ...current[id], invalid: error instanceof HttpError && error.status === 422, error: error instanceof HttpError && error.status === 503 ? 'Karakeep ist nicht erreichbar.' : error instanceof HttpError && error.status === 422 ? 'Der Artikel hat keine geeignete Original-URL.' : 'Anfrage nicht bestätigt. Bitte in Karakeep nachsehen; ein erneuter Klick nutzt den bestehenden Auftrag.' } }));
     } finally { pending.current.delete(id); setSubmitting(current => ({ ...current, [id]: false })); }
   }
   return { available, entry, submitting: selected ? !!submitting[selected] : false, save };
@@ -63,10 +63,10 @@ export function useKarakeep(selected: string | null, online: boolean) {
 export function karakeepStatus(entry: Entry | undefined): string {
   if (!entry?.taskId) return '';
   const task = entry.task;
-  if (task?.state === 'paused_auth') return `Karakeep authentication paused. ${task.nextStep || 'Repair credentials and restart the worker to resume.'}`;
-  if (!task || !terminal(task.state)) return 'Saving to Karakeep…';
-  if (task.state === 'succeeded' && task.outcome === 'created') return 'Saved to Karakeep.';
-  if (task.state === 'succeeded' && task.outcome === 'existing') return 'Already exists in Karakeep.';
-  if (task.state === 'needs_input') return `Karakeep needs input. ${task.nextStep || 'Check Karakeep manually before taking further action; this request will not be retried automatically.'}`;
-  return 'Karakeep result not confirmed. Check Karakeep manually before taking further action.';
+  if (task?.state === 'paused_auth') return 'Karakeep-Anmeldung fehlgeschlagen. Token prüfen und den Worker neu starten; danach wird automatisch gespeichert.';
+  if (!task || !terminal(task.state)) return 'Wird in Karakeep gespeichert…';
+  if (task.state === 'succeeded' && task.outcome === 'created') return 'In Karakeep gespeichert.';
+  if (task.state === 'succeeded' && task.outcome === 'existing') return 'Ist bereits in Karakeep.';
+  if (task.state === 'needs_input') return 'Ergebnis unklar. Bitte in Karakeep nachsehen; die Anfrage wird nicht automatisch wiederholt.';
+  return 'Ergebnis nicht bestätigt. Bitte in Karakeep nachsehen.';
 }

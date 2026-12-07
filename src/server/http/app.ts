@@ -144,7 +144,7 @@ export async function buildHttpApp(deps: HttpDependencies) {
   app.addHook('preClose', async () => { for (const client of clients) client.destroy(); clients.clear(); });
   app.addHook('onClose', async () => { clearInterval(heartbeat); clearInterval(activityPoll); });
   app.addHook('onRequest', async (request, reply) => {
-    reply.header('content-security-policy', "default-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'").header('referrer-policy', 'no-referrer').header('x-content-type-options', 'nosniff');
+    reply.header('content-security-policy', "default-src 'self'; script-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'").header('referrer-policy', 'no-referrer').header('x-content-type-options', 'nosniff');
     const expected = new URL(deps.origin);
     if (request.headers.host?.toLowerCase() !== expected.host.toLowerCase()) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden', requestId: request.id } });
     const origin = request.headers.origin;

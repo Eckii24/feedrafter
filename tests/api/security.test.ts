@@ -19,6 +19,8 @@ describe('HTTP security and contracts', () => {
       expect(shell.statusCode).toBe(200);
       expect(shell.body).toContain('<div id="root"></div>');
       expect(shell.headers['content-security-policy']).toContain("script-src 'self'");
+      expect(shell.headers['content-security-policy']).toContain('frame-src https://www.youtube-nocookie.com;');
+      expect(shell.headers['content-security-policy']).toContain("frame-ancestors 'none'");
       expect((await app.inject({ url: '/api/v1/not-a-route', headers: { host: 'localhost:3000' } })).statusCode).toBe(404);
       const health = await app.inject({ url: '/api/v1/health/live', headers: { host: 'localhost:3000' } });
       expect(health.statusCode).toBe(200);
