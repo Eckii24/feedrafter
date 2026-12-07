@@ -1,6 +1,7 @@
 import { accessSync, constants, lstatSync } from 'node:fs';
 import type pg from 'pg';
 import type { PgBoss } from 'pg-boss';
+import { servedModels } from '../shared/model-settings.js';
 import type { ModelRoleSettings } from '../shared/settings.js';
 import { createPiClassifier, createPiCodexGenerator } from './adapters/pi/runtime.js';
 import { startArticleWorkers } from './adapters/postgres/article-worker.js';
@@ -20,8 +21,9 @@ import { systemClock } from './domain/clock.js';
 import type { AiPort } from './ports/ai.js';
 import type { PublicWeb } from './ports/public-web.js';
 
-const classifier = { provider: 'typesafe', model: 'jev-latest' };
-const generator = { provider: 'openai-codex', model: 'gpt-6-luna' };
+// The pinned pairs live in shared/model-settings.ts, which also decides what the settings page may offer.
+const classifier = { provider: servedModels.classifier.provider, model: servedModels.classifier.model };
+const generator = { provider: servedModels.generator.provider, model: servedModels.generator.model };
 const roles: ModelRoleSettings[] = [
   ...(['quality', 'category', 'scores'] as const).map(role => ({ role, primary: classifier, fallback: null })),
   ...(['tags', 'context_reduction'] as const).map(role => ({ role, primary: generator, fallback: null })),
