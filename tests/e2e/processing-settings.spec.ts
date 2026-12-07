@@ -16,6 +16,8 @@ async function seed(page: Page): Promise<ReaderMock> {
 const panel = (page: Page) => page.getByRole('tabpanel', { name: 'Verarbeitung', exact: true });
 const limits = (page: Page) => page.getByRole('region', { name: 'Limits', exact: true });
 const usage = (page: Page) => page.getByRole('region', { name: 'Verbrauch', exact: true });
+const models = (page: Page) => page.getByRole('region', { name: 'Modelle', exact: true });
+const role = (page: Page, name: string) => models(page).getByRole('group', { name, exact: true });
 const importer = (page: Page) => page.getByRole('region', { name: 'Automatischer Import', exact: true });
 const card = (page: Page, name: string) => limits(page).getByRole('form', { name, exact: true });
 const todayRow = (page: Page) => usage(page).getByRole('row', { name: /^Heute/ });
@@ -30,7 +32,7 @@ test.describe('Verarbeitung', () => {
     await openProcessing(page);
     await expect(page.getByRole('tab').last()).toHaveText('Verarbeitung');
     await expect(page.getByRole('tab', { name: 'Verarbeitung', exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(panel(page).getByRole('region')).toHaveCount(3);
+    await expect(panel(page).getByRole('region')).toHaveCount(4);
 
     // Limits: one card per bucket with what runs in it.
     const automatic = card(page, 'Automatisch');
@@ -316,14 +318,14 @@ test.describe('Verarbeitung', () => {
     await openProcessing(page);
     await expect(card(page, 'Automatisch').getByLabel('Tageslimit (Anfragen pro Tag)', { exact: true })).toBeEnabled();
     await context.setOffline(true);
-    await expect(panel(page).getByText('Offline. Limits und Import sind nicht änderbar.')).toBeVisible();
+    await expect(panel(page).getByText('Offline. Limits, Modelle und Import sind nicht änderbar.')).toBeVisible();
     for (const control of [card(page, 'Automatisch').getByLabel('Tageslimit (Anfragen pro Tag)', { exact: true }), card(page, 'Automatisch').getByLabel('Unbegrenzt', { exact: true }),
       card(page, 'Interaktiv').getByLabel('Gleichzeitige Anfragen', { exact: true }), importer(page).getByLabel('Automatisch importieren', { exact: true }),
       importer(page).getByLabel('Intervall', { exact: true }), usage(page).getByRole('button', { name: 'Aktualisieren', exact: true })]) await expect(control).toBeDisabled();
     await expect(card(page, 'Automatisch').getByLabel('Tageslimit (Anfragen pro Tag)', { exact: true })).toHaveValue('250');
     await expect(todayRow(page)).toContainText('6 / 250');
     await context.setOffline(false);
-    await expect(panel(page).getByText('Offline. Limits und Import sind nicht änderbar.')).toHaveCount(0);
+    await expect(panel(page).getByText('Offline. Limits, Modelle und Import sind nicht änderbar.')).toHaveCount(0);
     await expect(card(page, 'Automatisch').getByLabel('Tageslimit (Anfragen pro Tag)', { exact: true })).toBeEnabled();
     expect(patches(state)).toEqual([]);
   });
@@ -388,4 +390,245 @@ test.describe('Verarbeitung', () => {
       await noOverflow(page, width);
     });
   }
+
+  test.describe('Modelle', () => {
+    const confirmation = (page: Page) => models(page).getByRole('alertdialog');
+    // A `<details>` element is a group too; the role cards are the ones inside the list.
+    const cards = (page: Page) => models(page).locator('ul > li > [role="group"]');
+    const pick = async (page: Page, label: string) => role(page, 'Zusammenfassung').getByLabel('Modell', { exact: true }).selectOption({ label });
+    const textModel = 'OpenAI Codex · gpt-6-luna (Textmodell)';
+
+    test('lists the used roles, fixes the five processing roles and keeps unused ones collapsed', async ({ page }) => {
+      const state = await seed(page);
+      await openProcessing(page);
+      await expect(models(page).getByRole('heading', { name: 'Modelle', exact: true })).toBeVisible();
+      await expect(cards(page)).toHaveCount(6);
+      await expect(cards(page).getByRole('heading')).toHaveText(['Qualitätsprüfung', 'Kategorie', 'Schlagwörter', 'Bewertungen', 'Textverdichtung', 'Zusammenfassung']);
+
+      // The five processing roles run one pair each: shown, with the reason, and nothing to choose or save.
+      for (const [name, text] of [['Qualitätsprüfung', 'TypeSafe · jev-latest (Klassifizierer)'], ['Kategorie', 'TypeSafe · jev-latest (Klassifizierer)'], ['Bewertungen', 'TypeSafe · jev-latest (Klassifizierer)'],
+        ['Schlagwörter', 'OpenAI Codex · gpt-6-luna (Textmodell)'], ['Textverdichtung', 'OpenAI Codex · gpt-6-luna (Textmodell)']]) {
+        const fixed = role(page, name!);
+        await expect(fixed).toContainText(text!);
+        await expect(fixed).toContainText('Fest vorgegeben');
+        await expect(fixed.getByRole('combobox')).toHaveCount(0);
+        await expect(fixed.getByRole('button')).toHaveCount(0);
+      }
+
+      // The summary is the one role with a choice: unset or the text model.
+      const summary = role(page, 'Zusammenfassung');
+      const select = summary.getByLabel('Modell', { exact: true });
+      await expect(select).toHaveValue('');
+      await expect(select.locator('option')).toHaveText(['Nicht festgelegt (Standard)', textModel]);
+      await expect(summary.getByRole('button', { name: 'Speichern', exact: true })).toBeDisabled();
+      await expect(summary.getByRole('button', { name: 'Standard wiederherstellen' })).toHaveCount(0);
+
+      // Roles no code runs are collapsed and read-only.
+      const unused = models(page).locator('details');
+      await expect(unused).not.toHaveAttribute('open', '');
+      await expect(unused.locator('summary')).toHaveText('Nicht verwendete Aufgaben (3)');
+      await unused.locator('summary').click();
+      await expect(unused.getByRole('heading')).toHaveText(['Inhaltsextraktion', 'Chat', 'Transkription']);
+      await expect(unused.getByText('nicht verwendet', { exact: true })).toHaveCount(3);
+      await expect(unused.getByRole('combobox')).toHaveCount(0);
+      await expect(unused.getByRole('button')).toHaveCount(0);
+      expect(patches(state)).toEqual([]);
+    });
+
+    test('a change asks first with the four warnings; cancelling sends nothing', async ({ page }) => {
+      const state = await seed(page);
+      await openProcessing(page);
+      const summary = role(page, 'Zusammenfassung');
+      await pick(page, textModel);
+      await summary.getByRole('button', { name: 'Speichern', exact: true }).click();
+
+      const dialog = confirmation(page);
+      await expect(dialog).toHaveAccessibleName('Modell für „Zusammenfassung“ ändern?');
+      await expect(dialog).toContainText('Von: Nicht festgelegt');
+      await expect(dialog).toContainText(`Zu: ${textModel}`);
+      await expect(dialog).toContainText('Kosten können sich ändern');
+      await expect(dialog).toContainText('Vorhandene Bewertungen und Schlagwörter bleiben erhalten. Ergebnisse von Aufgaben, die gerade laufen, gelten als veraltet');
+      await expect(dialog).toContainText('Wartende Aufgaben können mit „Konfiguration erforderlich“ fehlschlagen');
+      await expect(dialog).toContainText('Zusammenfassungen funktionieren nur mit unterstützten Modellen');
+      await expect(dialog.getByRole('button', { name: 'Abbrechen', exact: true })).toBeFocused();
+      // Nothing can be edited while the question is open.
+      await expect(summary.getByLabel('Modell', { exact: true })).toBeDisabled();
+      await expect(summary.getByRole('button', { name: 'Speichern', exact: true })).toBeDisabled();
+
+      await dialog.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(summary.getByRole('button', { name: 'Speichern', exact: true })).toBeFocused();
+      await expect(summary.getByLabel('Modell', { exact: true })).toHaveValue('openai-codex/gpt-6-luna');
+      expect(patches(state)).toEqual([]);
+      expect(state.processing.epoch).toBe(1);
+
+      // Escape cancels as well.
+      await summary.getByRole('button', { name: 'Speichern', exact: true }).click();
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      expect(patches(state)).toEqual([]);
+    });
+
+    test('confirming saves the pair; "Standard wiederherstellen" confirms again and unsets it', async ({ page }) => {
+      const state = await seed(page);
+      await openProcessing(page);
+      const summary = role(page, 'Zusammenfassung');
+      await pick(page, textModel);
+      await summary.getByRole('button', { name: 'Speichern', exact: true }).click();
+      await confirmation(page).getByRole('button', { name: 'Modell ändern', exact: true }).click();
+      await expect(summary.getByText('Gespeichert.', { exact: true })).toBeVisible();
+      await expect(confirmation(page)).toHaveCount(0);
+      expect(patches(state)).toEqual([{ path: '/api/v1/settings/models/summary', body: { provider: 'openai-codex', model: 'gpt-6-luna' } }]);
+      expect(state.processing.epoch).toBe(2);
+      await expect(summary.getByLabel('Modell', { exact: true })).toHaveValue('openai-codex/gpt-6-luna');
+      await expect(summary).toBeFocused();
+      await expect(summary.getByRole('button', { name: 'Speichern', exact: true })).toBeDisabled();
+      // The five fixed roles were not touched.
+      await expect(role(page, 'Bewertungen')).toContainText('TypeSafe · jev-latest (Klassifizierer)');
+
+      await summary.getByRole('button', { name: 'Standard wiederherstellen', exact: true }).click();
+      await expect(confirmation(page)).toHaveAccessibleName('Standard für „Zusammenfassung“ wiederherstellen?');
+      await expect(confirmation(page)).toContainText('Von: OpenAI Codex');
+      await expect(confirmation(page)).toContainText('Zu: Nicht festgelegt');
+      await expect(confirmation(page)).toContainText('Kosten können sich ändern');
+      await confirmation(page).getByRole('button', { name: 'Wiederherstellen', exact: true }).click();
+      await expect(summary.getByText('Gespeichert.', { exact: true })).toBeVisible();
+      expect(patches(state).at(-1)).toEqual({ path: '/api/v1/settings/models/summary', body: { provider: null, model: null } });
+      await expect(summary.getByLabel('Modell', { exact: true })).toHaveValue('');
+      await expect(summary.getByRole('button', { name: 'Standard wiederherstellen' })).toHaveCount(0);
+      expect(state.processing.epoch).toBe(3);
+    });
+
+    test('a rejected save keeps the stored value and says so', async ({ page }) => {
+      const state = await seed(page);
+      await openProcessing(page);
+      const summary = role(page, 'Zusammenfassung');
+      await pick(page, textModel);
+      await summary.getByRole('button', { name: 'Speichern', exact: true }).click();
+      // The role stopped being used meanwhile (processing was switched off on the server).
+      state.processing.processingEnabled = false;
+      await confirmation(page).getByRole('button', { name: 'Modell ändern', exact: true }).click();
+      await expect(summary.getByRole('alert')).toContainText('Der Server hat diese Auswahl abgelehnt');
+      await expect(confirmation(page)).toHaveCount(0);
+      expect(patches(state)).toEqual([]);
+      expect(state.processing.models.find(row => row.role === 'summary')!.model).toBeNull();
+      await expect(summary.getByRole('button', { name: 'Modell ändern' })).toHaveCount(0);
+      await expect(summary.getByRole('button', { name: 'Speichern', exact: true })).toBeFocused();
+    });
+
+    test('a saved value the server cannot run is flagged and can be reset; the restart hint follows the server', async ({ page }) => {
+      const state = await seed(page);
+      const stored = state.processing.models;
+      stored.find(row => row.role === 'quality')!.model = 'jev-old';
+      Object.assign(stored.find(row => row.role === 'summary')!, { provider: 'openai', model: 'gpt-4.1-mini' });
+      state.processing.restartPending = ['tags'];
+      await openProcessing(page);
+
+      const quality = role(page, 'Qualitätsprüfung');
+      await expect(quality).toContainText('typesafe/jev-old');
+      await expect(quality).not.toContainText('Fest vorgegeben');
+      await expect(quality).toContainText('Der Server kann für diese Aufgabe nur TypeSafe · jev-latest (Klassifizierer) ausführen');
+      await expect(quality.getByRole('alert')).toContainText('Der Worker startet damit die KI-Verarbeitung nicht');
+      await expect(role(page, 'Zusammenfassung').getByRole('alert')).toContainText('Zusammenfassungen sind damit abgeschaltet');
+      // The unsupported value stays selected, so "Nicht festgelegt" is a change the user can make.
+      const unsupported = role(page, 'Zusammenfassung').getByLabel('Modell', { exact: true });
+      await expect(unsupported).toHaveValue('openai/gpt-4.1-mini');
+      await expect(role(page, 'Zusammenfassung').getByRole('button', { name: 'Speichern', exact: true })).toBeDisabled();
+      await unsupported.selectOption('');
+      await expect(role(page, 'Zusammenfassung').getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
+      await expect(role(page, 'Schlagwörter').getByRole('status')).toHaveText(/^Neustart von Worker nötig/);
+      await expect(role(page, 'Kategorie').getByRole('status')).toHaveCount(0);
+
+      // The deployment default can be restored even where nothing else is selectable; repairing needs a restart.
+      await quality.getByRole('button', { name: 'Standard wiederherstellen', exact: true }).click();
+      await expect(confirmation(page)).toContainText('Von: typesafe/jev-old');
+      await expect(confirmation(page)).toContainText('Zu: TypeSafe · jev-latest (Klassifizierer)');
+      await confirmation(page).getByRole('button', { name: 'Wiederherstellen', exact: true }).click();
+      await expect(quality.getByText('Gespeichert.', { exact: true })).toBeVisible();
+      expect(patches(state)).toEqual([{ path: '/api/v1/settings/models/quality', body: { provider: 'typesafe', model: 'jev-latest' } }]);
+      await expect(quality.getByRole('alert')).toHaveCount(0);
+      await expect(quality.getByRole('status').filter({ hasText: 'Neustart' })).toHaveText(/^Neustart von Worker nötig/);
+      await expect(quality.getByRole('button', { name: 'Standard wiederherstellen' })).toHaveCount(0);
+
+      // The summary says the web process needs the restart, too.
+      await role(page, 'Zusammenfassung').getByRole('button', { name: 'Standard wiederherstellen', exact: true }).click();
+      await confirmation(page).getByRole('button', { name: 'Wiederherstellen', exact: true }).click();
+      await expect(role(page, 'Zusammenfassung').getByRole('status').filter({ hasText: 'Neustart' })).toHaveText(/^Neustart von Web und Worker nötig/);
+    });
+
+    test('says so when the server runs no AI processing', async ({ page }) => {
+      const state = await seed(page);
+      state.processing.processingEnabled = false;
+      await openProcessing(page);
+      await expect(models(page)).toContainText('Auf diesem Server ist die KI-Verarbeitung ausgeschaltet');
+      await expect(cards(page)).toHaveCount(0);
+      await expect(models(page).locator('details summary')).toHaveText('Nicht verwendete Aufgaben (9)');
+    });
+
+    test('a failed read offers a retry; offline disables every control', async ({ page, context }) => {
+      const state = await seed(page);
+      let failing = true;
+      await page.route('**/api/v1/settings/models', route => failing
+        ? route.fulfill({ status: 500, json: { error: { code: 'INTERNAL', message: 'Modelle gerade nicht lesbar', requestId: 'r' } } }) : route.fallback());
+      await openProcessing(page);
+      await expect(models(page).getByRole('alert')).toContainText('Modelle gerade nicht lesbar');
+      await expect(cards(page)).toHaveCount(0);
+      failing = false;
+      await models(page).getByRole('button', { name: 'Erneut laden', exact: true }).click();
+      const summary = role(page, 'Zusammenfassung');
+      await expect(summary).toBeVisible();
+      await expect(models(page).getByRole('alert')).toHaveCount(0);
+
+      await pick(page, textModel);
+      await expect(summary.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
+      await context.setOffline(true);
+      await expect(panel(page).getByText('Offline. Limits, Modelle und Import sind nicht änderbar.')).toBeVisible();
+      await expect(summary.getByLabel('Modell', { exact: true })).toBeDisabled();
+      await expect(summary.getByRole('button', { name: 'Speichern', exact: true })).toBeDisabled();
+      await expect(summary.getByLabel('Modell', { exact: true })).toHaveValue('openai-codex/gpt-6-luna');
+      await context.setOffline(false);
+      await expect(summary.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
+      expect(patches(state)).toEqual([]);
+    });
+
+    for (const width of [390, 320]) {
+      test(`fits ${width}px: the confirmation stays on screen, no horizontal scroll, 44px targets`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 });
+        const state = await seed(page);
+        state.processing.models.find(row => row.role === 'category')!.model = 'jev-a-very-long-model-name-that-is-not-served-by-this-deployment-at-all';
+        await openProcessing(page);
+        const summary = role(page, 'Zusammenfassung');
+        await expect(summary).toBeVisible();
+        await noOverflow(page, width);
+        await tall(summary.getByLabel('Modell', { exact: true }));
+        await pick(page, textModel);
+        await tall(summary.getByRole('button', { name: 'Speichern', exact: true }));
+        await summary.getByRole('button', { name: 'Speichern', exact: true }).click();
+        const dialog = confirmation(page);
+        await expect(dialog).toBeVisible();
+        await noOverflow(page, width);
+        for (const name of ['Abbrechen', 'Modell ändern']) await tall(dialog.getByRole('button', { name, exact: true }));
+        await dialog.scrollIntoViewIfNeeded();
+        const box = (await dialog.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        await dialog.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+
+        // A long unsupported model name wraps inside its card and the restore button is a full touch target.
+        const category = role(page, 'Kategorie');
+        await expect(category).toContainText('jev-a-very-long-model-name');
+        await tall(category.getByRole('button', { name: 'Standard wiederherstellen', exact: true }));
+        await noOverflow(page, width);
+        for (const help of await models(page).getByRole('button', { name: /^Info: / }).all()) {
+          const helpBox = await help.boundingBox();
+          expect(helpBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+          expect(helpBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+        }
+        await models(page).locator('details summary').click();
+        await noOverflow(page, width);
+        await tall(models(page).locator('details summary'));
+      });
+    }
+  });
 });
