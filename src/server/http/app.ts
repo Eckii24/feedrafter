@@ -4,6 +4,7 @@ import fastifyStatic from '@fastify/static';
 import { resolve } from 'node:path';
 import { registerArticleContentRoute } from './article-content.js';
 import { registerBudgetRoutes, type BucketCeilings } from './budgets.js';
+import { registerModelRoutes } from './models.js';
 import { SummarySettings, type SummaryRequests } from '../adapters/postgres/summary-jobs.js';
 import { readActivity } from '../adapters/postgres/activity-store.js';
 import { MAX_SUMMARY_PROMPT } from '../../shared/summaries.js';
@@ -32,11 +33,12 @@ import type { Database } from '../adapters/postgres/client.js';
 import type { ImportJobs } from '../adapters/postgres/import-jobs.js';
 import type { KarakeepJobs } from '../adapters/postgres/karakeep-jobs.js';
 import type { ScoreAdmission } from '../adapters/postgres/score-admission.js';
+import { WORKER_NAME } from '../adapters/postgres/worker-heartbeat.js';
 import type { ArticleJobs } from '../adapters/postgres/article-jobs.js';
 import type { ExplicitEnqueueResult } from '../adapters/postgres/explicit-article-processing.js';
 import type pg from 'pg';
 
-export interface HttpDependencies { db: Database; pool: pg.Pool; origin: string; trustedProxies: string[]; /** Emergency ceilings from the server environment, shown read-only next to the saved budgets. */ serverCeilings?: BucketCeilings; imports?: { jobs: ImportJobs; contextId: string }; karakeep?: KarakeepJobs; scoreAdmission?: ScoreAdmission; retryScore?: ScoreAdmission['retryFailed']; retryPipeline?: (articleId: string, failedTaskId: string) => ReturnType<ArticleJobs['retryFailedPipeline']>; processArticles?: (ids: readonly string[]) => Promise<ExplicitEnqueueResult[]>; retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => Promise<ExplicitEnqueueResult[]>; summaries?: Pick<SummaryRequests, 'request'>; icons?: Pick<SourceIcons, 'get'> }
+export interface HttpDependencies { db: Database; pool: pg.Pool; origin: string; trustedProxies: string[]; /** Emergency ceilings from the server environment, shown read-only next to the saved budgets. */ serverCeilings?: BucketCeilings; /** False when the worker runs no local processing, so no model role is used; absent means true. */ localProcessingEnabled?: boolean; imports?: { jobs: ImportJobs; contextId: string }; karakeep?: KarakeepJobs; scoreAdmission?: ScoreAdmission; retryScore?: ScoreAdmission['retryFailed']; retryPipeline?: (articleId: string, failedTaskId: string) => ReturnType<ArticleJobs['retryFailedPipeline']>; processArticles?: (ids: readonly string[]) => Promise<ExplicitEnqueueResult[]>; retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => Promise<ExplicitEnqueueResult[]>; summaries?: Pick<SummaryRequests, 'request'>; icons?: Pick<SourceIcons, 'get'> }
 const uuid = { type: 'string', format: 'uuid' } as const;
 const idParams = { type: 'object', additionalProperties: false, required: ['id'], properties: { id: uuid } } as const;
 const errorSchema = { type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'requestId'], properties: { code: { type: 'string' }, message: { type: 'string' }, requestId: { type: 'string' } } } } } as const;
@@ -302,6 +304,7 @@ export async function buildHttpApp(deps: HttpDependencies) {
   });
   registerArticleContentRoute(app, deps.pool);
   registerBudgetRoutes(app, { usage: new UsageStore(deps.db), ...(deps.serverCeilings ? { ceilings: deps.serverCeilings } : {}), changed: id => broadcast('settings.changed', id) });
+  registerModelRoutes(app, { catalog, runtime: async () => ({ workerRefused: (await deps.pool.query<{ processing: string }>('select processing from worker_heartbeats where worker=$1', [WORKER_NAME])).rows[0]?.processing === 'refused', summariesMissing: !!deps.scoreAdmission && !deps.summaries }), ...(deps.localProcessingEnabled === undefined ? {} : { processingEnabled: deps.localProcessingEnabled }), changed: id => broadcast('settings.changed', id) });
   // Read task metadata only: result payloads and execution credentials stay private.
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id/processing', { schema: { params: idParams, response: { 200: { type: 'object', required: ['eligibility', 'tasks'], properties: {
     eligibility: { enum: ['eligible', 'ineligible', 'already_started', 'unavailable'] },

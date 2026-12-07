@@ -438,4 +438,24 @@ export class CatalogStore {
       if (!before || changed(before, values, ['provider', 'model', 'fallbackProvider', 'fallbackModel'])) await advanceEpoch(tx);
     });
   }
+  /**
+   * Changes only the primary pair of a role and keeps its stored fallback, under the epoch lock like every
+   * catalog edit. The epoch advances only when the stored pair really changes, so a repeated save does not
+   * stale in-flight tasks. Returns the row as it was before (undefined when there was none) and whether it changed.
+   */
+  async setModelRolePrimary(role: ModelRoleSettings['role'], primary: ModelRoleSettings['primary']) {
+    return this.db.transaction(async tx => {
+      await lockEpoch(tx);
+      const [before] = await tx.select().from(modelRoles).where(eq(modelRoles.role, role));
+      const fallback = before?.fallbackProvider && before.fallbackModel ? { provider: before.fallbackProvider, model: before.fallbackModel } : null;
+      validateModelRoleSettings({ role, primary, fallback });
+      const values = { role, provider: primary?.provider ?? null, model: primary?.model ?? null, fallbackProvider: before?.fallbackProvider ?? null, fallbackModel: before?.fallbackModel ?? null };
+      const didChange = !before || changed(before, values, ['provider', 'model']);
+      if (didChange) {
+        await tx.insert(modelRoles).values(values).onConflictDoUpdate({ target: modelRoles.role, set: values });
+        await advanceEpoch(tx);
+      }
+      return { before, changed: didChange };
+    });
+  }
 }
