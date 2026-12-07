@@ -88,6 +88,23 @@ Raising a limit does not immediately resume tasks that were already paused. Task
 
 `GET /api/v1/usage?days=7` reports `request_counters` per bucket for the last `days` UTC days (1..31). Counters count admitted requests per UTC day, including requests that later failed, so they are not cost figures.
 
+## Model per role
+
+`GET /api/v1/settings/models` lists the nine rows of `model_roles` with what the running code can do with each; `PATCH /api/v1/settings/models/:role` changes the primary model of one. The model a request really uses does not come from the row: the Pi runtime is pinned in code to one route per kind (classifier `typesafe/jev-latest`, generator `openai-codex/gpt-6-luna`; `src/shared/model-settings.ts` lists them once), and the worker refuses to start local processing unless `quality`, `category` and `scores` hold the classifier pair and `tags` and `context_reduction` hold the generator pair. So the API offers only pairs the worker can run:
+
+| Role | Used | Values the PATCH accepts |
+| --- | --- | --- |
+| `quality`, `category`, `scores` | yes (classifier) | only `typesafe/jev-latest`; not editable, shown read-only. Repairing a value that was changed behind the API is accepted. |
+| `tags`, `context_reduction` | yes (generator) | only `openai-codex/gpt-6-luna`; not editable, same repair. |
+| `summary` | yes (generator, optional) | unset (`null`/`null`) or `openai-codex/gpt-6-luna`; both enable summaries. Any other pair would disable them and is rejected. |
+| `extraction_agent`, `chat`, `transcription` | no | rejected: no code path reads them. |
+
+Without local processing (`localProcessingEnabled` false) no role is used and every PATCH is rejected. Validation is server-side whatever the page sends; the page only offers `options`.
+
+A real change takes the epoch lock, writes the row and advances the catalog epoch in one transaction, like every other configuration edit. Tasks that were prepared with the old epoch publish as stale (`stale_basis`, `superseded`) and write nothing. Stored scores and tags are not touched: `article_scores.model` records the model that produced a result, and "veraltet" in the reader depends only on the article content and the category assignment. If a row is changed behind the API to a value the worker does not serve, the task input stores report `configuration_required` and the task waits in `needs_input` until the value is repaired. The stored fallback is returned but never edited, and nothing fails over to it; the PATCH refuses to unset a role that still has one.
+
+The worker reads its roles once at startup and the web process attaches the summary queue once at startup (it retries every 3 seconds only until it succeeds). The API therefore sets `restartRequired` when the stored value is runnable but the process started without it: the worker heartbeat says `processing: refused` while all five processing roles are now served (restart the worker), or the stored `summary` is served while the web process has no summary queue (restart the web process and the worker). A PATCH that repairs a previously unserved value also answers `restartRequired: true`.
+
 ## Category and tag task diagnostics
 
 `GET /api/v1/processing-tasks/:id` also returns category and tags tasks, discriminated by `action`. Their fields are `id`, `articleId`, `action`, `scoreTargetId` (always null), `generation`, `state`, `errorCode`, `createdAt`, `updatedAt` and `endedAt`. Unknown IDs and unsupported actions return 404. Internal task metadata, receipts, hashes and request configuration are not returned. Score and Karakeep responses retain their existing shapes. Advisory `task.changed` events include category, tags and scores in the latest 100-task polling window; events can be missed and clients must reload authoritative GET state.

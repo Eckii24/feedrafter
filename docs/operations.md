@@ -29,6 +29,16 @@ The daily limits and concurrency per bucket (automatic, interactive, classifier)
 
 Raising a daily limit does not wake tasks that were already paused by it: they resume after the next UTC midnight (00:01 UTC). Tasks paused by a concurrency limit or a provider rate limit retry with a bounded backoff (at most 15 minutes). The counters count admitted requests, including later failed ones, so they are not cost figures.
 
+## Models per task (Einstellungen → Verarbeitung → Modelle)
+
+The tab lists the model of every task type. The server runs one pinned model per kind: `typesafe/jev-latest` for quality, category and scores, `openai-codex/gpt-6-luna` for tags, text condensation and summaries. The five processing roles are therefore shown read-only ("Fest vorgegeben"); the worker refuses to start AI processing (`processing: refused`, log "Local processing refused: configure model roles") if their stored values differ, so they are not freely editable. The summary can be left unset or set to the text model; both give the same behavior. Roles that no code runs (`extraction_agent`, `chat`, `transcription`) are listed as "nicht verwendet" and cannot be changed.
+
+"Standard wiederherstellen" resets a role to the deployment default from code and also repairs a stored value the server cannot run. Every change asks for confirmation first: costs may change, results of tasks that are running at that moment are discarded as stale (existing scores and tags stay), queued tasks can fail with "Konfiguration erforderlich" if the stored value does not match the worker's configuration, and summaries work only with supported models.
+
+**Restart:** the worker reads the model roles once at startup and the web process attaches summaries once at startup. A saved change that was runnable but not picked up shows "Neustart von Worker nötig" (or "Neustart von Web und Worker nötig" for the summary); restart with `docker compose up -d app worker` (or `restart worker` / `restart app`). Nothing needs a restart when the page shows no such hint. The hint is derived from the worker heartbeat and the web process's attach state, so it can show up late: the heartbeat is seen within 30 seconds.
+
+A model change advances the catalog epoch. Tasks that were prepared earlier end as superseded (`stale_basis`) and store nothing; the change does not requeue them, so re-evaluate the affected articles if you need their results.
+
 ## Synthetic local product test
 
 The test-only fixture described in [README](../README.md#repeatable-synthetic-product-test) starts its own uniquely named disposable PostgreSQL 18 container and real PgBoss, injects fake AI in-process, and stops its own resources. It never accepts an external database URL. It uses real preparation and admission but does not wire automatic import, live providers, recovery or normal-serving category/tag workers. Queue provisioning remains an explicit migration operation. Local evidence is not authorization to activate production inference: target/rollback, provider/model/auth, article disclosure, usage limits and a separately approved canary remain open; see [verification](verification.md).
