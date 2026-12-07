@@ -11,7 +11,7 @@ const host = { host: 'localhost:3000', origin: 'http://localhost:3000' };
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;
 let app: Awaited<ReturnType<typeof buildHttpApp>>;
 let context: string;
-const inject = (method: 'GET' | 'PATCH' | 'PUT', url: string, payload?: unknown) => app.inject({ method, url, headers: host, ...(payload === undefined ? {} : { payload: payload as object }) });
+const inject = (method: 'GET' | 'PATCH' | 'PUT' | 'POST' | 'DELETE', url: string, payload?: unknown) => app.inject({ method, url, headers: host, ...(payload === undefined ? {} : { payload: payload as object }) });
 
 beforeAll(async () => {
   db = await createUsageDatabase();
@@ -178,8 +178,21 @@ describe('tag, category and summary filters', () => {
     expect((await inject('GET', `/api/v1/articles?read=all&source=${feed}&tag=${t1}`)).json().items).toHaveLength(2);
   });
 
+  it('treats several IDs within one filter as alternatives', async () => {
+    const { t1, t2, c1, c2, titles, feed } = await fixture();
+    expect(await titles(`tag=${t1},${t2}`)).toEqual(['b', 'a']);
+    expect(await titles(`category=${c1},${c2}`)).toEqual(['d', 'c', 'a']);
+    expect(await titles(`category=${c2},${c1}&tag=${t1}`)).toEqual(['a']);
+    const other = await source('Other OR feed');
+    await article(other, 'o', '2026-08-09T00:00:00Z');
+    expect((await inject('GET', `/api/v1/articles?read=all&source=${feed},${other}`)).json().items).toHaveLength(5);
+    // The order of the IDs does not change the cursor.
+    const page = (await inject('GET', `/api/v1/articles?read=all&limit=1&category=${c1},${c2}`)).json();
+    expect((await inject('GET', `/api/v1/articles?read=all&limit=1&category=${c2},${c1}&cursor=${page.nextCursor}`)).statusCode).toBe(200);
+  });
+
   it('rejects malformed values', async () => {
-    for (const query of ['tag=nope', 'tag=', 'category=nope', 'category=1234', 'summary=maybe', 'summary=1x']) {
+    for (const query of ['tag=nope', 'tag=', 'category=nope', 'category=1234', 'summary=maybe', 'summary=1x', `tag=${randomUUID()},`, `source=${randomUUID()},nope`, `category=${Array.from({ length: 51 }, () => randomUUID()).join(',')}`]) {
       expect((await inject('GET', `/api/v1/articles?${query}`)).statusCode, query).toBe(400);
     }
   });
@@ -276,5 +289,55 @@ describe('preference archivedAt', () => {
     const feed = await source('UX preference source');
     const sources = (await inject('GET', '/api/v1/preferences/sources?query=UX%20preference&limit=100')).json().items as Array<{ id: string; archivedAt: string | null }>;
     expect(sources.find(x => x.id === feed)).toMatchObject({ archivedAt: null });
+  });
+});
+
+describe('reader views', () => {
+  const filters = { read: 'unread', kind: '', sources: [], tags: [], categories: [], summary: '', feedback: '', title: '', sort: 'date', scoreId: '', direction: 'desc' };
+  type View = { id: string; name: string; filters: typeof filters };
+  const list = async () => (await inject('GET', '/api/v1/reader-views')).json().items as View[];
+
+  it('seeds the former status buttons in order, starting with the default status', async () => {
+    const views = await list();
+    expect(views.map(view => view.name)).toEqual(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten']);
+    expect(views.map(view => view.filters.read)).toEqual(['unread', 'all', 'read', 'favorites']);
+    expect(views[0]!.filters).toEqual(filters);
+  });
+
+  it('creates, renames, updates, reorders and deletes views', async () => {
+    const tag = randomUUID();
+    const created = await inject('POST', '/api/v1/reader-views', { name: '  Tech  ', filters: { ...filters, read: 'all', tags: [tag] } });
+    expect(created.statusCode).toBe(201);
+    const view = created.json() as View;
+    expect(view).toMatchObject({ name: 'Tech', filters: { read: 'all', tags: [tag] } });
+    expect((await list()).at(-1)!.id).toBe(view.id);
+    expect((await inject('PATCH', `/api/v1/reader-views/${view.id}`, { name: 'Technik' })).json()).toMatchObject({ name: 'Technik', filters: { tags: [tag] } });
+    expect((await inject('PATCH', `/api/v1/reader-views/${view.id}`, { filters: { ...filters, kind: 'video' } })).json()).toMatchObject({ name: 'Technik', filters: { kind: 'video', tags: [] } });
+    const ids = (await list()).map(item => item.id);
+    const reordered = await inject('PUT', '/api/v1/reader-views/order', { ids: [view.id, ...ids.filter(id => id !== view.id)] });
+    expect(reordered.statusCode).toBe(200);
+    expect(reordered.json().items[0].id).toBe(view.id);
+    expect((await inject('PUT', '/api/v1/reader-views/order', { ids: ids.slice(1) })).statusCode).toBe(400);
+    expect((await inject('PUT', '/api/v1/reader-views/order', { ids: [...ids.slice(1), ids[1]] })).statusCode).toBe(400);
+    expect((await inject('DELETE', `/api/v1/reader-views/${view.id}`, {})).json()).toEqual({ removed: true });
+    expect((await inject('DELETE', `/api/v1/reader-views/${view.id}`, {})).statusCode).toBe(404);
+    expect((await inject('PATCH', `/api/v1/reader-views/${view.id}`, { name: 'x' })).statusCode).toBe(404);
+    expect((await list()).map(item => item.name)).toEqual(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten']);
+  });
+
+  it('rejects invalid views', async () => {
+    for (const body of [
+      { name: '', filters }, { name: '   ', filters }, { name: 'x'.repeat(61), filters }, { name: 'x' },
+      { name: 'x', filters: { ...filters, read: 'later' } }, { name: 'x', filters: { ...filters, tags: ['nope'] } },
+      { name: 'x', filters: { ...filters, sort: 'score' } }, { name: 'x', filters: { ...filters, scoreId: randomUUID() } },
+      { name: 'x', filters: { read: 'all' } },
+    ]) expect((await inject('POST', '/api/v1/reader-views', body)).statusCode, JSON.stringify(body)).toBe(400);
+  });
+
+  it('allows at most 20 views', async () => {
+    const before = (await list()).length;
+    for (let i = before; i < 20; i++) expect((await inject('POST', '/api/v1/reader-views', { name: `V${i}`, filters })).statusCode).toBe(201);
+    expect((await inject('POST', '/api/v1/reader-views', { name: 'Too many', filters })).statusCode).toBe(409);
+    await db.pool.query("delete from reader_views where name like 'V%'");
   });
 });

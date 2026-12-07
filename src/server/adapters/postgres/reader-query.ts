@@ -15,9 +15,14 @@ type Cursor = { v: 1; fingerprint: string; date: string; id: string; title: stri
 export class InvalidCursor extends Error {}
 const dateKey = sql`coalesce(${articles.publishedAt}, ${articles.importedAt})`;
 const titleKey = sql`lower(${articles.title})`;
+/** The distinct IDs of a comma-separated filter value, sorted so the cursor fingerprint ignores their order. */
+function idList(value: string | undefined): string[] {
+  return value ? [...new Set(value.toLowerCase().split(','))].sort() : [];
+}
+const uuids = (ids: string[]) => sql`(${sql.join(ids.map(id => sql`${id}::uuid`), sql`, `)})`;
 const articleHasSummary = sql<boolean>`exists (select 1 from ${articleSummaries} where ${articleSummaries.articleId} = ${articles.id})`;
 function fingerprint(query: ReaderQuery): string {
-  return createHash('sha256').update(JSON.stringify([query.read, query.sort, query.direction, query.source ?? null, query.kind ?? null, query.title ?? null, ...(query.sort === 'score' || query.scoreId ? [query.scoreId ?? null] : []), ...(query.favorite ? ['favorite'] : []), ...(query.feedback === undefined ? [] : ['feedback', query.feedback]), ...(query.tag ? ['tag', query.tag] : []), ...(query.category ? ['category', query.category] : []), ...(query.summary === undefined ? [] : ['summary', query.summary])])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([query.read, query.sort, query.direction, idList(query.source).join(',') || null, query.kind ?? null, query.title ?? null, ...(query.sort === 'score' || query.scoreId ? [query.scoreId ?? null] : []), ...(query.favorite ? ['favorite'] : []), ...(query.feedback === undefined ? [] : ['feedback', query.feedback]), ...(query.tag ? ['tag', idList(query.tag).join(',')] : []), ...(query.category ? ['category', idList(query.category).join(',')] : []), ...(query.summary === undefined ? [] : ['summary', query.summary])])).digest('hex');
 }
 function decode(value: string, query: ReaderQuery): Cursor {
   try {
@@ -56,9 +61,11 @@ async function listReaderArticlesInTransaction(db: Pick<Database, 'execute'>, qu
   if (query.favorite) predicates.push(sql`${articles.isFavorite}`);
   if (query.feedback !== undefined) predicates.push(sql`${articleHasFeedback} = ${query.feedback}`);
   if (query.summary !== undefined) predicates.push(sql`${articleHasSummary} = ${query.summary}`);
-  if (query.tag) predicates.push(sql`exists (select 1 from ${articleTags} where ${articleTags.articleId} = ${articles.id} and ${articleTags.tagId} = ${query.tag}::uuid)`);
-  if (query.category) predicates.push(sql`${articles.categoryId} = ${query.category}::uuid`);
-  if (query.source) predicates.push(sql`${articles.sourceId} = ${query.source}::uuid`);
+  // Within one filter the IDs are alternatives (OR); different filters narrow each other (AND).
+  const tags = idList(query.tag), categoryIds = idList(query.category), sources = idList(query.source);
+  if (tags.length) predicates.push(sql`exists (select 1 from ${articleTags} where ${articleTags.articleId} = ${articles.id} and ${articleTags.tagId} in ${uuids(tags)})`);
+  if (categoryIds.length) predicates.push(sql`${articles.categoryId} in ${uuids(categoryIds)}`);
+  if (sources.length) predicates.push(sql`${articles.sourceId} in ${uuids(sources)}`);
   if (query.kind) predicates.push(sql`${articles.kind} = ${query.kind}`);
   if (query.title) predicates.push(sql`${articles.title} ilike ${'%' + query.title.replace(/[\\%_]/g, '\\$&') + '%'} escape '\\'`);
   if (query.cursor) {

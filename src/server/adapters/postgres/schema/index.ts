@@ -4,3 +4,4 @@ export * from "./enrichment.js";
 export * from "./preferences.js";
 export * from "./summaries.js";
 export * from "./source-permission.js";
+export * from "./reader.js";

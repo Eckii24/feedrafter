@@ -22,6 +22,7 @@ import { TagPolicyStore } from '../adapters/postgres/tag-policy-store.js';
 import { TAG_POLICY_BOUNDS, type TagPolicy } from '../../shared/tag-policy.js';
 import { PreferenceAdminStore, type PreferenceKind, type PreferenceQuery } from '../adapters/postgres/preference-admin-store.js';
 import { ReaderSettingsStore, type ReaderSettings } from '../adapters/postgres/reader-settings-store.js';
+import { ReaderViewStore, MAX_READER_VIEWS, type ReaderViewFilters } from '../adapters/postgres/reader-view-store.js';
 import { sourceIconUrl, type SourceIcons } from '../adapters/postgres/source-icon-store.js';
 import { SourcePermissionStore } from '../adapters/postgres/source-permission-store.js';
 import { MAX_SOURCE_DEFAULT_TAGS, SourceDefaultsStore } from '../adapters/postgres/source-defaults-store.js';
@@ -42,6 +43,9 @@ import type pg from 'pg';
 
 export interface HttpDependencies { db: Database; pool: pg.Pool; origin: string; trustedProxies: string[]; /** Emergency ceilings from the server environment, shown read-only next to the saved budgets. */ serverCeilings?: BucketCeilings; /** False when the worker runs no local processing, so no model role is used; absent means true. */ localProcessingEnabled?: boolean; imports?: { jobs: ImportJobs; contextId: string }; karakeep?: KarakeepJobs; scoreAdmission?: ScoreAdmission; retryScore?: ScoreAdmission['retryFailed']; retryPipeline?: (articleId: string, failedTaskId: string) => ReturnType<ArticleJobs['retryFailedPipeline']>; processArticles?: (ids: readonly string[]) => Promise<ExplicitEnqueueResult[]>; retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => Promise<ExplicitEnqueueResult[]>; summaries?: Pick<SummaryRequests, 'request'>; icons?: Pick<SourceIcons, 'get'> }
 const uuid = { type: 'string', format: 'uuid' } as const;
+const uuidPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+/** Comma-separated list of up to 50 UUIDs; a single UUID is the one-element list. */
+const uuidList = (description: string) => ({ type: 'string', maxLength: 50 * 37, pattern: `^${uuidPattern}(,${uuidPattern}){0,49}$`, description } as const);
 const idParams = { type: 'object', additionalProperties: false, required: ['id'], properties: { id: uuid } } as const;
 const errorSchema = { type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'requestId'], properties: { code: { type: 'string' }, message: { type: 'string' }, requestId: { type: 'string' } } } } } as const;
 const commonResponses = { 400: errorSchema, 403: errorSchema, 404: errorSchema, 503: errorSchema };
@@ -77,7 +81,7 @@ const summarySchema = { oneOf: [
 const mailContentSchema = { type: 'object', required: ['status', 'text', 'quality', 'limitation', 'failureCode', 'sourceUrl', 'capturedAt'], properties: { status: { enum: ['missing', 'limited', 'available'] }, text: nullableString, quality: nullableString, limitation: nullableString, failureCode: nullableString, sourceUrl: nullableString, capturedAt: nullableString } } as const;
 const missingContentSchema = { type: 'object', required: ['status', 'text'], properties: { status: { const: 'missing' }, text: { type: 'null' } } } as const;
 // Bump with every new migration (drizzle/meta/_journal.json "when").
-const LATEST_MIGRATION_VERSION = '1796623871836';
+const LATEST_MIGRATION_VERSION = '1796643717717';
 const mailItemSchema = { type: 'object', required: ['id', 'url', 'title', 'sourceId', 'sourceTitle', 'author', 'publishedAt', 'importedAt', 'kind', 'selectedAt', 'content', 'transcript', 'summary'], properties: { id: uuid, url: nullableString, title: nullableString, sourceId: nullableString, sourceTitle: nullableString, author: nullableString, publishedAt: nullableString, importedAt: { type: 'string' }, kind: { enum: ['article', 'video'] }, selectedAt: { type: 'string' }, content: mailContentSchema, transcript: missingContentSchema, summary: { oneOf: [missingContentSchema, { type: 'object', required: ['status', 'text'], properties: { status: { enum: ['available', 'limited'] }, text: { type: 'string' } } }] } } } as const;
 const runSchema = { type: 'object', required: ['id', 'contextId', 'status', 'phase', 'fetchedCount', 'confirmedCount', 'pendingCount', 'startedAt', 'endedAt', 'errorCode'], properties: {
   id: uuid, contextId: uuid, status: { type: 'string' }, phase: { type: 'string' }, fetchedCount: { type: 'integer' }, confirmedCount: { type: 'integer' }, pendingCount: { type: 'integer' }, startedAt: { type: 'string' }, endedAt: nullableString, errorCode: nullableString,
@@ -276,7 +280,7 @@ export async function buildHttpApp(deps: HttpDependencies) {
     catch { return reply.code(503).send({ error: { code: 'NOT_READY', message: 'Not ready', requestId: req.id } }); }
   });
   app.get<{ Querystring: ReaderQuery }>('/api/v1/articles', { schema: { querystring: { type: 'object', additionalProperties: false, properties: {
-    read: { enum: ['unread', 'read', 'all'], default: 'unread' }, sort: { enum: ['date', 'title', 'score'], default: 'date' }, direction: { enum: ['asc', 'desc'], default: 'desc' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, source: uuid, scoreId: { ...uuid, description: 'Required for score sort; must identify an active, non-deleted score' }, kind: { enum: ['article', 'video'] }, title: { type: 'string', minLength: 1, maxLength: 200 }, cursor: { type: 'string', minLength: 1, maxLength: 4096 }, favorite: { type: 'boolean', description: 'Only true filters, independent of read state' }, feedback: { type: 'boolean', description: 'Filter by presence (true) or absence (false) of a non-neutral vote' }, tag: { ...uuid, description: 'Only articles carrying this tag' }, category: { ...uuid, description: 'Only articles in this category' }, summary: { type: 'boolean', description: 'Filter by presence (true) or absence (false) of a saved summary' },
+    read: { enum: ['unread', 'read', 'all'], default: 'unread' }, sort: { enum: ['date', 'title', 'score'], default: 'date' }, direction: { enum: ['asc', 'desc'], default: 'desc' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, source: uuidList('Articles from any of these sources'), scoreId: { ...uuid, description: 'Required for score sort; must identify an active, non-deleted score' }, kind: { enum: ['article', 'video'] }, title: { type: 'string', minLength: 1, maxLength: 200 }, cursor: { type: 'string', minLength: 1, maxLength: 4096 }, favorite: { type: 'boolean', description: 'Only true filters, independent of read state' }, feedback: { type: 'boolean', description: 'Filter by presence (true) or absence (false) of a non-neutral vote' }, tag: uuidList('Articles carrying any of these tags'), category: uuidList('Articles in any of these categories'), summary: { type: 'boolean', description: 'Filter by presence (true) or absence (false) of a saved summary' },
   } }, response: { 200: { type: 'object', required: ['items', 'nextCursor'], properties: { items: { type: 'array', items: articleListItemSchema }, nextCursor: nullableString } }, ...commonResponses } } }, async request => listReaderArticles(deps.db, request.query));
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id', { schema: { params: idParams, response: { 200: articleReadSchema, ...commonResponses } } }, async (request, reply) => { const row = await reader.getArticle(request.params.id); return row ? { ...articleDto(row), hasSummary: row.hasSummary, hasFeedback: row.hasFeedback, karakeepState: row.karakeepState } : reply.code(404).send(notFound(request.id)); });
   app.get<{ Querystring: { ids: string } }>('/api/v1/article-scores', { schema: { querystring: { type: 'object', additionalProperties: false, required: ['ids'], properties: { ids: { type: 'string', maxLength: 1109, pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(,[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}){0,29}$' } } }, response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: { type: 'object', required: ['articleId', 'scores'], properties: { articleId: uuid, scores: { type: 'array', items: scoreResultItem } } } } } }, ...commonResponses } } }, async request => ({ items: (await new ScoreReaderStore(deps.pool).getManyForReader(request.query.ids.split(','))).map(item => ({ articleId: item.articleId, scores: item.items })) }));
@@ -473,6 +477,37 @@ export async function buildHttpApp(deps: HttpDependencies) {
     const saved = await readerSettings.set(request.body);
     return saved ?? reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid score', requestId: request.id } });
   });
+  // Saved reader views. Each holds a complete list filter; the first is the start view.
+  const idArray = { type: 'array', maxItems: 50, uniqueItems: true, items: uuid } as const;
+  const withState = { enum: ['', 'with', 'without'] } as const;
+  const readerViewFiltersSchema = { type: 'object', additionalProperties: false, required: ['read', 'kind', 'sources', 'tags', 'categories', 'summary', 'feedback', 'title', 'sort', 'scoreId', 'direction'], properties: {
+    read: { enum: ['unread', 'all', 'read', 'favorites'] }, kind: { enum: ['', 'article', 'video'] }, sources: idArray, tags: idArray, categories: idArray,
+    summary: withState, feedback: withState, title: { type: 'string', maxLength: 200 }, sort: { enum: ['date', 'title', 'score'] },
+    scoreId: { type: 'string', pattern: `^(${uuidPattern})?$`, description: 'Empty unless sort is score' }, direction: { enum: ['desc', 'asc'] },
+  } } as const;
+  const viewName = { type: 'string', minLength: 1, maxLength: 60, pattern: '\\S' } as const;
+  const readerViewSchema = { type: 'object', required: ['id', 'name', 'filters'], properties: { id: uuid, name: { type: 'string' }, filters: readerViewFiltersSchema } } as const;
+  const readerViewList = { type: 'object', required: ['items'], properties: { items: { type: 'array', items: readerViewSchema } } } as const;
+  const readerViews = new ReaderViewStore(deps.pool);
+  const scoreFilterValid = (filters: ReaderViewFilters | undefined) => !filters || (filters.sort === 'score') === (filters.scoreId !== '');
+  const invalidView = (requestId: string) => ({ error: { code: 'INVALID_REQUEST', message: 'A score sort needs a score, and only a score sort may name one', requestId } });
+  app.get('/api/v1/reader-views', { schema: { response: { 200: readerViewList, ...commonResponses } } }, async () => ({ items: await readerViews.list() }));
+  app.post<{ Body: { name: string; filters: ReaderViewFilters } }>('/api/v1/reader-views', { schema: { body: { type: 'object', additionalProperties: false, required: ['name', 'filters'], properties: { name: viewName, filters: readerViewFiltersSchema } }, response: { 201: readerViewSchema, 409: errorSchema, ...commonResponses } } }, async (request, reply) => {
+    if (!scoreFilterValid(request.body.filters)) return reply.code(400).send(invalidView(request.id));
+    const created = await readerViews.create(request.body.name, request.body.filters);
+    return created ? reply.code(201).send(created) : reply.code(409).send({ error: { code: 'LIMIT', message: `At most ${MAX_READER_VIEWS} views`, requestId: request.id } });
+  });
+  // Static path before the :id routes; Fastify prefers it anyway, this keeps the reading order obvious.
+  app.put<{ Body: { ids: string[] } }>('/api/v1/reader-views/order', { schema: { body: { type: 'object', additionalProperties: false, required: ['ids'], properties: { ids: { type: 'array', maxItems: MAX_READER_VIEWS, items: uuid } } }, response: { 200: readerViewList, ...commonResponses } } }, async (request, reply) => {
+    const items = await readerViews.reorder(request.body.ids);
+    return items ? { items } : reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'The order must name every view exactly once', requestId: request.id } });
+  });
+  app.patch<{ Params: { id: string }; Body: { name?: string; filters?: ReaderViewFilters } }>('/api/v1/reader-views/:id', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, minProperties: 1, properties: { name: viewName, filters: readerViewFiltersSchema } }, response: { 200: readerViewSchema, ...commonResponses } } }, async (request, reply) => {
+    if (!scoreFilterValid(request.body.filters)) return reply.code(400).send(invalidView(request.id));
+    return (await readerViews.update(request.params.id, request.body)) ?? reply.code(404).send(notFound(request.id));
+  });
+  app.delete<{ Params: { id: string }; Body: object }>('/api/v1/reader-views/:id', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, maxProperties: 0 }, response: { 200: { type: 'object', required: ['removed'], properties: { removed: { const: true } } }, ...commonResponses } } }, async (request, reply) =>
+    (await readerViews.remove(request.params.id)) ? { removed: true } : reply.code(404).send(notFound(request.id)));
   const offsetBody = { type: 'object', additionalProperties: false, required: ['manualOffset'], properties: { manualOffset: { type: 'number' } } } as const;
   const offsetResponse = { type: 'object', required: ['id', 'manualOffset'], properties: { id: uuid, manualOffset: { type: 'number' } } } as const;
   const preferenceItem = { type: 'object', required: ['id', 'label', 'archivedAt', 'manualOffset', 'weight', 'positive', 'negative'], properties: { id: uuid, label: { type: 'string' }, archivedAt: nullableString, manualOffset: { type: 'number' }, weight: { type: 'number' }, positive: { type: 'integer' }, negative: { type: 'integer' } } } as const;

@@ -155,6 +155,13 @@
       "when": 1796623871836,
       "tag": "0021_freshrss_mark_read",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796643717717,
+      "tag": "0022_reader_views",
+      "breakpoints": true
     }
   ]
 }
