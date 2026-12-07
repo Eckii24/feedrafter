@@ -5,7 +5,8 @@ import { activitySummary } from './activity';
 import { ArticleRow } from './ArticleRow';
 import { ExpandedArticle } from './ExpandedArticle';
 import { BulkBar } from './BulkBar';
-import { CheckIcon } from './icons';
+import { CheckIcon, RefreshIcon } from './icons';
+import { pullThreshold, usePullToRefresh } from './pull';
 import { ReaderHeader } from './ReaderHeader';
 import { SettingsPage } from './SettingsPage';
 import { Toolbar } from './Toolbar';
@@ -109,6 +110,9 @@ export default function App() {
     setCursors([]);
     setNotice('Die gewählte Bewertung ist nicht mehr aktiv. Sortiert nach Datum.');
   }, [scoreOptions.loaded, scoreOptions.active, filters.sort, filters.scoreId]);
+
+  // Dragging the list down from the very top reloads it, as in most mobile apps.
+  const pull = usePullToRefresh(() => { if (online && !list.loading && defaultsApplied) refreshList(); }, reader);
 
   const sourceName = (id: string | null) => sources.find(source => source.id === id)?.title?.trim() || 'Unbekannte Quelle';
   const sourceIcon = (id: string | null) => sources.find(source => source.id === id)?.iconUrl ?? null;
@@ -235,6 +239,10 @@ export default function App() {
     <ReaderHeader summary={summary} activity={activity} activityFailed={activityFailed} online={online} importing={importing}
       listStale={listStale} refreshing={list.loading || !defaultsApplied} onRefresh={refreshList}
       onImport={() => void startImport()} onSettings={() => setView('settings')} />
+    {pull > 0 && <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 z-20 flex justify-center" style={{ top: `${3.5 + pull / 16}rem` }}>
+      <span className={`grid size-10 place-items-center rounded-full bg-white shadow-md ring-1 ring-slate-200 ${pull >= pullThreshold ? 'text-brand-700' : 'text-slate-400'}`}
+        style={{ transform: `rotate(${pull * 3}deg)` }}><RefreshIcon /></span>
+    </div>}
     <main className="mx-auto w-full max-w-5xl space-y-3 px-3 py-4 sm:px-6">
       {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Bereits geladene Artikel bleiben sichtbar; Änderungen und Importe sind nicht möglich.</p>}
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}

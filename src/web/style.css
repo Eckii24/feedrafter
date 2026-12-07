@@ -12,6 +12,8 @@
 }
 
 @layer base {
+  /* The reader has its own pull-to-refresh; the browser's would reload the whole app. */
+  html { overscroll-behavior-y: contain; }
   body { font-family: var(--font-sans); background: var(--color-slate-100); }
   :focus-visible { outline: 3px solid #f0b429; outline-offset: 2px; }
 }

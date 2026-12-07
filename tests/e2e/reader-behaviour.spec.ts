@@ -104,6 +104,35 @@ test.describe('reader behaviour', () => {
     await expect(page.getByText('Die gewählte Bewertung ist nicht mehr aktiv. Sortiert nach Datum.')).toBeVisible();
   });
 
+  test('mobile: pulling down from the top reloads the list; the menu shows pending changes', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    await expect(row(page, 1)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Menü', exact: true })).toBeVisible();
+    const drag = (to: number) => page.evaluate(async end => {
+      const touch = (y: number) => new Touch({ identifier: 1, target: document.querySelector('main')!, clientX: 100, clientY: y });
+      const main = document.querySelector('main')!;
+      main.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [touch(200)] }));
+      for (let y = 210; y <= end; y += 10) main.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, touches: [touch(y)] }));
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      main.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [] }));
+    }, to);
+    state.calls.length = 0;
+    await drag(260);
+    expect(state.calls).not.toContain('GET /api/v1/articles');
+    const reloaded = page.waitForRequest(request => new URL(request.url()).pathname === '/api/v1/articles');
+    await drag(400);
+    await reloaded;
+    // Pending changes show on the menu button, and the refresh entry inside it.
+    await page.evaluate(() => window.__feed.reopen());
+    const menu = page.getByRole('button', { name: 'Menü', exact: true });
+    await expect(menu).toHaveAccessibleDescription('Änderungen an der Artikelliste verfügbar.');
+    await menu.click();
+    await page.getByRole('button', { name: 'Liste aktualisieren – Änderungen verfügbar', exact: true }).click();
+    await expect(menu).not.toHaveAttribute('aria-describedby');
+  });
+
   test('an expired cursor restarts at page one with a notice', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await mockReader(page, articles());

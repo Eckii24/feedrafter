@@ -44,3 +44,14 @@ describe('toggleFilters', () => {
     expect(toggleFilters({ ...defaultFilters, summary: 'with' }, { summary: 'with' })).toEqual({ summary: '' });
   });
 });
+
+describe('pull to refresh', () => {
+  it('damps the finger movement, ignores upward drags and caps the distance', async () => {
+    const { pullDistance, pullThreshold } = await import('../../src/web/pull.js');
+    expect(pullDistance(-30)).toBe(0);
+    expect(pullDistance(100)).toBe(50);
+    expect(pullDistance(100)).toBeLessThan(pullThreshold);
+    expect(pullDistance(160)).toBeGreaterThanOrEqual(pullThreshold);
+    expect(pullDistance(1000)).toBe(110);
+  });
+});

@@ -11,7 +11,9 @@ type Props = {
 };
 
 const iconButton = 'relative grid size-11 shrink-0 place-items-center rounded-lg text-white hover:bg-white/10 focus-visible:outline-2 disabled:opacity-50';
-const headerButton = 'inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium hover:bg-white/10';
+const headerButton = 'inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium hover:bg-white/10 disabled:opacity-50';
+/** Amber dot: the list changed since it was loaded. */
+const StaleDot = () => <span aria-hidden="true" className="absolute top-2 right-2 size-2.5 rounded-full bg-amber-300 ring-2 ring-brand-800" />;
 
 export function ReaderHeader({ summary, activity, activityFailed, online, importing, listStale, refreshing, onImport, onSettings, onRefresh }: Props) {
   const [panel, setPanel] = useState<'menu' | 'activity' | null>(null);
@@ -38,24 +40,24 @@ export function ReaderHeader({ summary, activity, activityFailed, online, import
   }
   const refreshLabel = listStale ? 'Liste aktualisieren – Änderungen verfügbar' : 'Liste aktualisieren';
 
-  return <header ref={header} className="sticky top-0 z-30 bg-brand-800 text-white shadow-md">
+  return <header ref={header} data-no-pull="" className="sticky top-0 z-30 bg-brand-800 text-white shadow-md">
     <div className="relative mx-auto flex max-w-5xl items-center gap-1 px-3 py-2 sm:gap-2 sm:px-6">
       <div className="mr-auto flex min-w-0 items-center gap-2.5">
         <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-200 font-serif text-lg font-bold text-brand-800">F</span>
         <h1 className="truncate text-base font-semibold leading-tight">Feedrafter</h1>
       </div>
-      <button type="button" className={iconButton} aria-label={refreshLabel} title={`${refreshLabel} (ab Seite 1)`} disabled={!online || refreshing} onClick={onRefresh}>
-        <RefreshIcon />
-        {listStale && <span aria-hidden="true" className="absolute top-2 right-2 size-2.5 rounded-full bg-amber-300 ring-2 ring-brand-800" />}
-      </button>
-      <span className="sr-only" role="status">{listStale ? 'Änderungen an der Artikelliste verfügbar.' : ''}</span>
-      <button ref={menu} id="nav-menu" type="button" aria-label="Menü" aria-expanded={menuOpen} aria-controls="reader-navigation"
-        className={`${iconButton} sm:hidden`} onClick={() => setPanel(menuOpen ? null : 'menu')}><MenuIcon /></button>
+      <span id="list-stale-note" className="sr-only" role="status">{listStale ? 'Änderungen an der Artikelliste verfügbar.' : ''}</span>
+      <button ref={menu} id="nav-menu" type="button" aria-label="Menü" aria-describedby={listStale ? 'list-stale-note' : undefined} aria-expanded={menuOpen} aria-controls="reader-navigation"
+        className={`${iconButton} sm:hidden`} onClick={() => setPanel(menuOpen ? null : 'menu')}><MenuIcon />{listStale && <StaleDot />}</button>
       <nav id="reader-navigation" aria-label="Hauptnavigation"
         className={`${menuOpen ? 'flex' : 'hidden'} absolute inset-x-2 top-full z-40 mt-2 min-w-0 flex-col gap-1 rounded-xl bg-brand-800 p-2 shadow-xl sm:static sm:mt-0 sm:flex sm:flex-row sm:items-center sm:gap-2 sm:p-0 sm:shadow-none`}>
         <ActivityButton summary={summary} open={panel === 'activity'} onToggle={() => panel === 'activity' ? closeActivity() : setPanel('activity')} />
         <button type="button" className="inline-flex min-h-11 shrink-0 items-center rounded-lg bg-brand-200 px-3 text-sm font-semibold text-brand-900 hover:bg-brand-100 disabled:opacity-50"
           disabled={!online || importing} onClick={() => { if (menuOpen) { setPanel(null); menu.current?.focus(); } onImport(); }}>Importieren</button>
+        <button type="button" className={`${headerButton} relative shrink-0 gap-2`} aria-label={refreshLabel} title={`${refreshLabel} (ab Seite 1)`} disabled={!online || refreshing}
+          onClick={() => { if (menuOpen) { setPanel(null); menu.current?.focus(); } onRefresh(); }}>
+          <RefreshIcon /><span aria-hidden="true" className="sm:sr-only">Aktualisieren</span>{listStale && <StaleDot />}
+        </button>
         <button id="nav-settings" type="button" className={`${headerButton} shrink-0`} onClick={onSettings}>Einstellungen</button>
       </nav>
       {panel === 'activity' && <ActivityPanel activity={activity} failed={activityFailed} onClose={closeActivity} />}
