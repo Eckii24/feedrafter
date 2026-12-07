@@ -128,9 +128,9 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       const attachedTags = (state.attached[id] ?? []).map(tagId => state.tags.find(tag => tag.id === tagId)!).filter(Boolean);
       return { category: article?.category ?? { id: uuid(301), label: 'Technik', archivedAt: null }, tags: attachedTags, assignmentRevision: 1 };
     };
-    if (method === 'GET' && path === '/api/v1/articles') {
+    // The list filters, shared by the list and the group counts like on the server.
+    const matching = () => {
       const read = url.searchParams.get('read') ?? 'unread';
-      const limit = Number(url.searchParams.get('limit') ?? 50);
       const favorite = url.searchParams.get('favorite') === 'true';
       const list = (key: string) => url.searchParams.get(key)?.split(',') ?? null;
       const sources = list('source');
@@ -139,11 +139,47 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       const tags = list('tag');
       const categories = list('category');
       const summary = url.searchParams.get('summary');
-      const items = state.articles.filter(item => (read === 'all' || (read === 'read') === item.isRead) && (!favorite || item.isFavorite)
+      return state.articles.filter(item => (read === 'all' || (read === 'read') === item.isRead) && (!favorite || item.isFavorite)
         && (!sources || sources.includes(item.sourceId ?? '')) && (feedback === null || item.hasFeedback === (feedback === 'true')) && (!kind || item.kind === kind)
         && (!tags || (state.attached[item.id] ?? []).some(id => tags.includes(id))) && (!categories || categories.includes(item.category?.id ?? ''))
-        && (summary === null || withSummaryFlag(item).hasSummary === (summary === 'true'))).slice(0, limit);
-      return json({ items: items.map(withSummaryFlag), nextCursor: null });
+        && (summary === null || withSummaryFlag(item).hasSummary === (summary === 'true')));
+    };
+    /** Group keys of an article, as /api/v1/article-groups names them. */
+    const groupKeys = (item: MockArticle, by: string, scoreId: string | null): string[] => {
+      if (by === 'category') return [`category:${item.category?.id ?? 'none'}`];
+      if (by === 'source') return [`source:${item.sourceId ?? 'none'}`];
+      if (by === 'tag') { const ids = state.attached[item.id] ?? []; return ids.length ? ids.map(id => `tag:${id}`) : ['tag:none']; }
+      const value = scoreRows(state, item.id).find(row => row.scoreTargetId === scoreId)?.value ?? null;
+      return [`score:${scoreId}:${value === null ? 'none' : value >= 70 ? 'high' : value >= 40 ? 'mid' : 'low'}`];
+    };
+    if (method === 'GET' && path === '/api/v1/articles') {
+      const limit = Number(url.searchParams.get('limit') ?? 50);
+      const group = url.searchParams.get('group');
+      const by = group?.split(':')[0] ?? '';
+      const scoreId = by === 'score' ? group!.split(':')[1]! : null;
+      // Offset cursors: enough for paging inside a group.
+      const offset = group ? Number(url.searchParams.get('cursor') ?? 0) : 0;
+      const all = matching().filter(item => !group || groupKeys(item, by, scoreId).includes(group));
+      const items = all.slice(offset, offset + limit);
+      return json({ items: items.map(withSummaryFlag), nextCursor: group && offset + limit < all.length ? String(offset + limit) : null });
+    }
+    if (method === 'GET' && path === '/api/v1/article-groups') {
+      const by = url.searchParams.get('by') ?? '';
+      const scoreId = url.searchParams.get('scoreId');
+      const counts = new Map<string, number>();
+      for (const item of matching()) for (const key of groupKeys(item, by, scoreId)) counts.set(key, (counts.get(key) ?? 0) + 1);
+      const label = (key: string) => {
+        const id = key.split(':')[1]!;
+        if (by === 'category') return state.categories.find(c => c.id === id)?.label ?? state.articles.find(a => a.category?.id === id)?.category?.label ?? null;
+        if (by === 'source') return state.sources.find(source => source.id === id)?.title ?? null;
+        if (by === 'tag') return state.tags.find(tag => tag.id === id)?.label ?? null;
+        return null;
+      };
+      const items = by === 'score'
+        ? ['high', 'mid', 'low', 'none'].map(band => ({ key: `score:${scoreId}:${band}`, id: band, label: null, count: counts.get(`score:${scoreId}:${band}`) ?? 0 }))
+        : [...counts].map(([key, count]) => ({ key, id: key.endsWith(':none') ? null : key.split(':')[1]!, label: label(key), count }))
+          .sort((a, b) => Number(a.id === null) - Number(b.id === null) || (a.label ?? '').localeCompare(b.label ?? ''));
+      return json({ items, truncated: false });
     }
     if (method === 'GET' && path === '/api/v1/article-scores') {
       const requested = (url.searchParams.get('ids') ?? '').split(',');

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { HttpError, isAbort, request, type Activity, type Page } from './api';
 import type { ListScoreResult } from './ArticleScores';
-import { normalizeFilters, type Filters, type ReaderView } from './filters';
+import { filterQuery, normalizeFilters, type Filters, type ReaderView } from './filters';
 import type { TagRef } from './TagPicker';
 
 export { defaultFilters, filterApplied, sameFilters, toggleFilters, type Filters, type OnFilter, type ReaderView } from './filters';
@@ -49,17 +49,8 @@ export function useArticleList(filters: Filters, cursor: string | null, online: 
       return;
     }
     const controller = new AbortController();
-    // "Favoriten" shows every favorite, read or not.
-    const query = new URLSearchParams({ read: filters.read === 'favorites' ? 'all' : filters.read, sort: filters.sort, direction: filters.direction, limit: String(pageSize) });
-    if (filters.read === 'favorites') query.set('favorite', 'true');
-    if (filters.kind) query.set('kind', filters.kind);
-    // Several IDs are alternatives; sorted, so the same selection always sends the same request.
-    if (filters.sources.length) query.set('source', [...filters.sources].sort().join(','));
-    if (filters.tags.length) query.set('tag', [...filters.tags].sort().join(','));
-    if (filters.categories.length) query.set('category', [...filters.categories].sort().join(','));
-    if (filters.summary) query.set('summary', String(filters.summary === 'with'));
-    if (filters.feedback) query.set('feedback', String(filters.feedback === 'with'));
-    if (filters.title) query.set('title', filters.title);
+    const query = filterQuery(filters);
+    query.set('sort', filters.sort); query.set('direction', filters.direction); query.set('limit', String(pageSize));
     if (filters.sort === 'score') query.set('scoreId', filters.scoreId);
     if (cursor) query.set('cursor', cursor);
     setLoading(true);

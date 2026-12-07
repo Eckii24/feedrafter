@@ -8,7 +8,8 @@ import { registerModelRoutes } from './models.js';
 import { SummarySettings, type SummaryRequests } from '../adapters/postgres/summary-jobs.js';
 import { readActivity } from '../adapters/postgres/activity-store.js';
 import { MAX_SUMMARY_PROMPT } from '../../shared/summaries.js';
-import { listReaderArticles, InvalidCursor, type ReaderQuery } from '../adapters/postgres/reader-query.js';
+import { listReaderArticles, listReaderGroups, InvalidCursor, MAX_READER_GROUPS, type ReaderQuery } from '../adapters/postgres/reader-query.js';
+import { groupByValues, groupKeyPattern, type GroupBy } from '../../shared/grouping.js';
 import { ReaderStore } from '../adapters/postgres/reader-store.js';
 import { SummaryStore } from '../adapters/postgres/summary-store.js';
 import { ScoreReaderStore } from '../adapters/postgres/score-reader-store.js';
@@ -281,7 +282,17 @@ export async function buildHttpApp(deps: HttpDependencies) {
   });
   app.get<{ Querystring: ReaderQuery }>('/api/v1/articles', { schema: { querystring: { type: 'object', additionalProperties: false, properties: {
     read: { enum: ['unread', 'read', 'all'], default: 'unread' }, sort: { enum: ['date', 'title', 'score'], default: 'date' }, direction: { enum: ['asc', 'desc'], default: 'desc' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, source: uuidList('Articles from any of these sources'), scoreId: { ...uuid, description: 'Required for score sort; must identify an active, non-deleted score' }, kind: { enum: ['article', 'video'] }, title: { type: 'string', minLength: 1, maxLength: 200 }, cursor: { type: 'string', minLength: 1, maxLength: 4096 }, favorite: { type: 'boolean', description: 'Only true filters, independent of read state' }, feedback: { type: 'boolean', description: 'Filter by presence (true) or absence (false) of a non-neutral vote' }, tag: uuidList('Articles carrying any of these tags'), category: uuidList('Articles in any of these categories'), summary: { type: 'boolean', description: 'Filter by presence (true) or absence (false) of a saved summary' },
+    group: { type: 'string', pattern: groupKeyPattern, description: 'Only the articles of one group from /api/v1/article-groups (its key)' },
   } }, response: { 200: { type: 'object', required: ['items', 'nextCursor'], properties: { items: { type: 'array', items: articleListItemSchema }, nextCursor: nullableString } }, ...commonResponses } } }, async request => listReaderArticles(deps.db, request.query));
+  // Groups of the filtered reader list with article counts over the whole result; each group is then listed with `group=<key>`.
+  app.get<{ Querystring: Omit<ReaderQuery, 'sort' | 'direction' | 'limit' | 'cursor' | 'scoreId' | 'group'> & { by: GroupBy; scoreId?: string } }>('/api/v1/article-groups', { schema: { querystring: { type: 'object', additionalProperties: false, required: ['by'], properties: {
+    by: { enum: [...groupByValues] }, scoreId: { ...uuid, description: 'Required for by=score: an active score whose value bands (70–100, 40–69, 0–39, none) are the groups' },
+    read: { enum: ['unread', 'read', 'all'], default: 'unread' }, source: uuidList('Articles from any of these sources'), kind: { enum: ['article', 'video'] }, title: { type: 'string', minLength: 1, maxLength: 200 }, favorite: { type: 'boolean' }, feedback: { type: 'boolean' }, tag: uuidList('Articles carrying any of these tags'), category: uuidList('Articles in any of these categories'), summary: { type: 'boolean' },
+  } }, response: { 200: { type: 'object', required: ['items', 'truncated'], properties: { items: { type: 'array', maxItems: MAX_READER_GROUPS + 4, items: { type: 'object', required: ['key', 'id', 'label', 'count'], properties: { key: { type: 'string' }, id: nullableString, label: nullableString, count: { type: 'integer' } } } }, truncated: { type: 'boolean', description: 'More groups exist than listed; the smallest are left out' } } }, ...commonResponses } } }, async request => {
+    const { by, scoreId, ...filters } = request.query;
+    if ((by === 'score') !== (scoreId !== undefined)) throw new InvalidCursor('scoreId is required for by=score and only allowed there');
+    return listReaderGroups(deps.db, { ...filters, by, ...(scoreId ? { scoreId } : {}) });
+  });
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id', { schema: { params: idParams, response: { 200: articleReadSchema, ...commonResponses } } }, async (request, reply) => { const row = await reader.getArticle(request.params.id); return row ? { ...articleDto(row), hasSummary: row.hasSummary, hasFeedback: row.hasFeedback, karakeepState: row.karakeepState } : reply.code(404).send(notFound(request.id)); });
   app.get<{ Querystring: { ids: string } }>('/api/v1/article-scores', { schema: { querystring: { type: 'object', additionalProperties: false, required: ['ids'], properties: { ids: { type: 'string', maxLength: 1109, pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(,[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}){0,29}$' } } }, response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: { type: 'object', required: ['articleId', 'scores'], properties: { articleId: uuid, scores: { type: 'array', items: scoreResultItem } } } } } }, ...commonResponses } } }, async request => ({ items: (await new ScoreReaderStore(deps.pool).getManyForReader(request.query.ids.split(','))).map(item => ({ articleId: item.articleId, scores: item.items })) }));
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id/scores', { schema: { params: idParams, response: { 200: { type: 'object', additionalProperties: false, required: ['items'], properties: { items: { type: 'array', items: scoreResultItem } } }, ...commonResponses } } }, async (request, reply) => (await new ScoreReaderStore(deps.pool).getForReader(request.params.id)) ?? reply.code(404).send(notFound(request.id)));
@@ -481,6 +492,7 @@ export async function buildHttpApp(deps: HttpDependencies) {
   const idArray = { type: 'array', maxItems: 50, uniqueItems: true, items: uuid } as const;
   const withState = { enum: ['', 'with', 'without'] } as const;
   const readerViewFiltersSchema = { type: 'object', additionalProperties: false, required: ['read', 'kind', 'sources', 'tags', 'categories', 'summary', 'feedback', 'title', 'sort', 'scoreId', 'direction'], properties: {
+    group: { enum: ['', ...groupByValues], description: 'Grouping of the list; absent in views saved before grouping (no grouping)' }, groupScoreId: { type: 'string', pattern: `^(${uuidPattern})?$`, description: 'Empty unless group is score' },
     read: { enum: ['unread', 'all', 'read', 'favorites'] }, kind: { enum: ['', 'article', 'video'] }, sources: idArray, tags: idArray, categories: idArray,
     summary: withState, feedback: withState, title: { type: 'string', maxLength: 200 }, sort: { enum: ['date', 'title', 'score'] },
     scoreId: { type: 'string', pattern: `^(${uuidPattern})?$`, description: 'Empty unless sort is score' }, direction: { enum: ['desc', 'asc'] },
@@ -489,7 +501,7 @@ export async function buildHttpApp(deps: HttpDependencies) {
   const readerViewSchema = { type: 'object', required: ['id', 'name', 'filters'], properties: { id: uuid, name: { type: 'string' }, filters: readerViewFiltersSchema } } as const;
   const readerViewList = { type: 'object', required: ['items'], properties: { items: { type: 'array', items: readerViewSchema } } } as const;
   const readerViews = new ReaderViewStore(deps.pool);
-  const scoreFilterValid = (filters: ReaderViewFilters | undefined) => !filters || (filters.sort === 'score') === (filters.scoreId !== '');
+  const scoreFilterValid = (filters: ReaderViewFilters | undefined) => !filters || ((filters.sort === 'score') === (filters.scoreId !== '') && (filters.group === 'score') === Boolean(filters.groupScoreId));
   const invalidView = (requestId: string) => ({ error: { code: 'INVALID_REQUEST', message: 'A score sort needs a score, and only a score sort may name one', requestId } });
   app.get('/api/v1/reader-views', { schema: { response: { 200: readerViewList, ...commonResponses } } }, async () => ({ items: await readerViews.list() }));
   app.post<{ Body: { name: string; filters: ReaderViewFilters } }>('/api/v1/reader-views', { schema: { body: { type: 'object', additionalProperties: false, required: ['name', 'filters'], properties: { name: viewName, filters: readerViewFiltersSchema } }, response: { 201: readerViewSchema, 409: errorSchema, ...commonResponses } } }, async (request, reply) => {

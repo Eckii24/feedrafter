@@ -695,3 +695,76 @@ test('the theme switch cycles automatic, light and dark and is kept per device',
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(html).toHaveClass(/dark/);
 });
+
+test.describe('grouping', () => {
+  const groupBy = async (page: Page, label: string) => {
+    await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
+    await page.getByRole('combobox', { name: 'Gruppierung' }).selectOption({ label });
+    await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
+  };
+  const group = (page: Page, name: RegExp) => page.getByRole('region', { name });
+  const header = (page: Page, name: RegExp) => page.getByRole('heading', { level: 3, name }).getByRole('button');
+
+  test('groups by category with counts over the whole result; groups collapse and stay collapsed', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, [article(1, { title: 'Eins' }), article(2, { title: 'Zwei', category: { id: uuid(302), label: 'Politik' } }), article(3, { title: 'Drei' })]);
+    const groupCalls = () => state.calls.filter(call => call === 'GET /api/v1/article-groups').length;
+    await page.goto('/');
+    await groupBy(page, 'Kategorie');
+    await expect(page.getByRole('heading', { level: 3 })).toHaveText([/Politik\s*,?\s*1/, /Technik\s*,?\s*2/]);
+    const technik = group(page, /^Technik/);
+    await expect(technik.locator('li[data-article-id]')).toHaveCount(2);
+    await expect(technik.getByRole('button', { name: /^Eins/ })).toContainText('Facts: 1');
+    await expect(group(page, /^Politik/).getByRole('button', { name: /Zwei/ })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Seiten' })).toHaveCount(0);
+    await header(page, /^Technik/).click();
+    await expect(header(page, /^Technik/)).toHaveAttribute('aria-expanded', 'false');
+    await expect(technik.locator('li[data-article-id]')).toHaveCount(0);
+    expect(groupCalls()).toBe(1);
+    // The collapsed group stays collapsed after a reload of the page (the grouping is not saved, so choose it again).
+    await page.reload();
+    await groupBy(page, 'Kategorie');
+    await expect(header(page, /^Technik/)).toHaveAttribute('aria-expanded', 'false');
+    await expect(header(page, /^Politik/)).toHaveAttribute('aria-expanded', 'true');
+    await page.getByRole('button', { name: 'Alle einklappen' }).click();
+    await expect(header(page, /^Politik/)).toHaveAttribute('aria-expanded', 'false');
+    await page.getByRole('button', { name: 'Alle ausklappen' }).click();
+    await expect(group(page, /^Technik/).locator('li[data-article-id]')).toHaveCount(2);
+  });
+
+  test('an article with two tags is listed in both groups; one copy expands, changes show in both', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, [article(1, { title: 'Beides' }), article(2, { title: 'Ohne Tag' })]);
+    state.attached[uuid(1)] = [uuid(201), uuid(202)];
+    await page.goto('/');
+    await groupBy(page, 'Schlagwort');
+    await expect(page.getByRole('heading', { level: 3 })).toHaveText([/Kubernetes/, /Sicherheit/, /Ohne Schlagwörter/]);
+    const kubernetes = group(page, /^Kubernetes/);
+    const security = group(page, /^Sicherheit/);
+    await kubernetes.getByRole('button', { name: /Beides/ }).click();
+    await expect(kubernetes.getByRole('button', { name: /Beides/ })).toHaveAttribute('aria-expanded', 'true');
+    await expect(security.getByRole('button', { name: /Beides/ })).toHaveAttribute('aria-expanded', 'false');
+    await security.getByRole('button', { name: 'Als gelesen markieren', exact: true }).click();
+    await expect(kubernetes.getByRole('button', { name: 'Als gelesen markieren', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[id]')).toHaveCount(await page.locator('[id]').evaluateAll(nodes => new Set(nodes.map(node => node.id)).size));
+  });
+
+  test('score bands group by the chosen score, load more on request and are kept in a saved view', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    // Facts is n % 100 in the mock: 1–39 low, 40–69 mid, 70–99 high.
+    const state = await mockReader(page, Array.from({ length: 20 }, (_, i) => article(i + 75, { title: `Hoch ${i + 75}` })).concat([article(10, { title: 'Niedrig' })]));
+    await page.goto('/');
+    await groupBy(page, 'Bewertung: Facts');
+    await expect(page.getByRole('heading', { level: 3 })).toHaveText([/Hoch · ab 70\s*,?\s*20/, /Niedrig · unter 40\s*,?\s*1/]);
+    const high = group(page, /^Hoch/);
+    await expect(high.locator('li[data-article-id]')).toHaveCount(15);
+    await high.getByRole('button', { name: 'Weitere laden (5)' }).click();
+    await expect(high.locator('li[data-article-id]')).toHaveCount(20);
+    await expect(high.getByRole('button', { name: /Weitere laden/ })).toHaveCount(0);
+    await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
+    await page.getByRole('textbox', { name: /Als neue Ansicht speichern/ }).fill('Nach Facts');
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Nach Facts' })).toBeVisible();
+    expect(state.views.at(-1)!.filters).toMatchObject({ group: 'score', groupScoreId: uuid(101) });
+  });
+});

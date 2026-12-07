@@ -5,6 +5,7 @@ import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
 import { listReaderArticles } from '../../src/server/adapters/postgres/reader-query.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
+import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
 import type { FreshRssEntry } from '../../src/server/ports/freshrss.js';
 
 const host = { host: 'localhost:3000', origin: 'http://localhost:3000' };
@@ -226,6 +227,65 @@ describe('tag, category and summary filters', () => {
   });
 });
 
+describe('grouping', () => {
+  async function fixture() {
+    const alpha = await source(`Alpha ${randomUUID().slice(0, 8)}`);
+    const beta = await source(`Beta ${randomUUID().slice(0, 8)}`);
+    const ids = {
+      a: await article(alpha, 'a', '2026-09-01T00:00:00Z'),
+      b: await article(alpha, 'b', '2026-09-02T00:00:00Z'),
+      c: await article(beta, 'c', '2026-09-03T00:00:00Z'),
+      d: await article(beta, 'd', '2026-09-04T00:00:00Z', { isRead: true }),
+    };
+    const tag = async (label: string) => (await db.pool.query("insert into tags(label,key) values ($1,'') returning id", [label])).rows[0].id as string;
+    const t1 = await tag(`Zeta ${randomUUID().slice(0, 8)}`); const t2 = await tag(`Eta ${randomUUID().slice(0, 8)}`);
+    const c1 = (await db.pool.query('insert into categories(label) values ($1) returning id', [`Kat ${randomUUID().slice(0, 8)}`])).rows[0].id as string;
+    await db.pool.query('insert into article_tags(article_id,tag_id) values ($1,$3),($2,$3),($2,$4)', [ids.a, ids.b, t1, t2]);
+    await db.pool.query('update articles set category_id = $2 where id = any($1)', [[ids.a, ids.c], c1]);
+    const score = (await db.pool.query("insert into score_definitions(name,description,prompt,active) values ($1,'','p',true) returning id", [`g-${randomUUID()}`])).rows[0].id as string;
+    await db.pool.query('insert into article_scores(article_id,score_id,value,calculated_at,content_revision,assignment_revision) values ($1,$4,90,now(),0,0),($2,$4,70,now(),0,0),($3,$4,39.5,now(),0,0)', [ids.a, ids.b, ids.c, score]);
+    const scope = `source=${[alpha, beta].sort().join(',')}&read=all`;
+    const groups = async (query: string) => (await inject('GET', `/api/v1/article-groups?${scope}&${query}`)).json() as { items: Array<{ key: string; id: string | null; label: string | null; count: number }>; truncated: boolean };
+    const titles = async (group: string) => ((await inject('GET', `/api/v1/articles?${scope}&group=${group}`)).json() as { items: Array<{ title: string }> }).items.map(x => x.title);
+    return { alpha, beta, ids, t1, t2, c1, score, scope, groups, titles };
+  }
+
+  it('counts every group over the whole filtered result and lists one group with group=<key>', async () => {
+    const { alpha, beta, t1, t2, c1, score, groups, titles } = await fixture();
+    const bySource = await groups('by=source');
+    expect(bySource.items.map(g => [g.key, g.count])).toEqual([[`source:${alpha}`, 2], [`source:${beta}`, 2]]);
+    expect(bySource.truncated).toBe(false);
+    expect((await groups('by=category')).items.map(g => [g.key, g.count])).toEqual([[`category:${c1}`, 2], [`category:${fallbackCategoryId}`, 2]]);
+    // An article with two tags counts in both; articles without tags form the last group. Labels sort alphabetically.
+    expect((await groups('by=tag')).items.map(g => [g.key, g.count])).toEqual([[`tag:${t2}`, 1], [`tag:${t1}`, 2], ['tag:none', 2]]);
+    expect((await groups(`by=score&scoreId=${score}`)).items.map(g => [g.key, g.count])).toEqual([[`score:${score}:high`, 2], [`score:${score}:mid`, 0], [`score:${score}:low`, 1], [`score:${score}:none`, 1]]);
+    expect((await inject('GET', `/api/v1/article-groups?by=source&read=unread&source=${beta}`)).json().items.map((g: { count: number }) => g.count)).toEqual([1]);
+    expect(await titles(`tag:${t1}`)).toEqual(['b', 'a']);
+    expect(await titles('tag:none')).toEqual(['d', 'c']);
+    expect(await titles(`category:${c1}`)).toEqual(['c', 'a']);
+    expect(await titles(`category:${fallbackCategoryId}`)).toEqual(['d', 'b']);
+    expect(await titles('category:none')).toEqual([]);
+    expect(await titles(`source:${alpha}`)).toEqual(['b', 'a']);
+    expect(await titles(`score:${score}:high`)).toEqual(['b', 'a']);
+    expect(await titles(`score:${score}:low`)).toEqual(['c']);
+    expect(await titles(`score:${score}:none`)).toEqual(['d']);
+  });
+
+  it('binds cursors to the group and rejects malformed groupings', async () => {
+    const { alpha, beta, scope } = await fixture();
+    const first = (await inject('GET', `/api/v1/articles?${scope}&group=source:${alpha}&limit=1`)).json() as { nextCursor: string };
+    expect(first.nextCursor).toBeTruthy();
+    expect((await inject('GET', `/api/v1/articles?${scope}&group=source:${alpha}&limit=1&cursor=${first.nextCursor}`)).json().items.map((x: { title: string }) => x.title)).toEqual(['a']);
+    expect((await inject('GET', `/api/v1/articles?${scope}&group=source:${beta}&limit=1&cursor=${first.nextCursor}`)).statusCode).toBe(400);
+    for (const query of ['group=source:x', 'group=score:none', `group=score:${alpha}`, `group=kind:${alpha}`]) {
+      expect((await inject('GET', `/api/v1/articles?${scope}&${query}`)).statusCode, query).toBe(400);
+    }
+    for (const query of ['by=kind', 'by=score', `by=source&scoreId=${randomUUID()}`, `by=score&scoreId=${randomUUID()}`, '']) {
+      expect((await inject('GET', `/api/v1/article-groups?${scope}&${query}`)).statusCode, query).toBe(400);
+    }
+  });
+});
+
 describe('reader defaults', () => {
   const def = { read: 'unread', sort: 'date', scoreId: null, direction: 'desc' };
   const score = async (active = true) => (await db.pool.query("insert into score_definitions(name, description, prompt, active) values ($1, 'd', 'p', $2) returning id", [`Reader ${randomUUID().slice(0, 8)}`, active])).rows[0].id as string;
@@ -325,12 +385,22 @@ describe('reader views', () => {
     expect((await list()).map(item => item.name)).toEqual(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten']);
   });
 
+  it('stores the grouping with the view; views without one stay valid', async () => {
+    const scoreId = randomUUID();
+    const grouped = await inject('POST', '/api/v1/reader-views', { name: 'Gruppiert', filters: { ...filters, group: 'score', groupScoreId: scoreId } });
+    expect(grouped.statusCode).toBe(201);
+    expect(grouped.json()).toMatchObject({ filters: { group: 'score', groupScoreId: scoreId } });
+    expect((await inject('PATCH', `/api/v1/reader-views/${grouped.json().id}`, { filters: { ...filters, group: 'tag', groupScoreId: '' } })).json()).toMatchObject({ filters: { group: 'tag' } });
+    expect((await inject('DELETE', `/api/v1/reader-views/${grouped.json().id}`, {})).statusCode).toBe(200);
+  });
+
   it('rejects invalid views', async () => {
     for (const body of [
       { name: '', filters }, { name: '   ', filters }, { name: 'x'.repeat(61), filters }, { name: 'x' },
       { name: 'x', filters: { ...filters, read: 'later' } }, { name: 'x', filters: { ...filters, tags: ['nope'] } },
       { name: 'x', filters: { ...filters, sort: 'score' } }, { name: 'x', filters: { ...filters, scoreId: randomUUID() } },
       { name: 'x', filters: { read: 'all' } },
+      { name: 'x', filters: { ...filters, group: 'kind' } }, { name: 'x', filters: { ...filters, group: 'score' } }, { name: 'x', filters: { ...filters, group: 'tag', groupScoreId: randomUUID() } },
     ]) expect((await inject('POST', '/api/v1/reader-views', body)).statusCode, JSON.stringify(body)).toBe(400);
   });
 

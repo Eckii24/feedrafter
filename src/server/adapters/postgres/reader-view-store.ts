@@ -6,6 +6,8 @@ export type ReaderViewFilters = {
   sources: string[]; tags: string[]; categories: string[];
   summary: '' | 'with' | 'without'; feedback: '' | 'with' | 'without'; title: string;
   sort: 'date' | 'title' | 'score'; scoreId: string; direction: 'desc' | 'asc';
+  /** Optional: views saved before grouping existed have neither. */
+  group?: '' | 'category' | 'source' | 'tag' | 'score'; groupScoreId?: string;
 };
 export type ReaderView = { id: string; name: string; filters: ReaderViewFilters };
 

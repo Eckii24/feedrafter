@@ -3,7 +3,7 @@ import { check, index, integer, jsonb, pgTable, text, timestamp, uuid } from "dr
 
 /**
  * Saved reader views: a name plus the complete list filter (status, sources, tags, categories, kind,
- * summary, feedback, title, sort, direction). The view with the lowest position is the start view.
+ * summary, feedback, title, sort, direction and optionally the grouping). The view with the lowest position is the start view.
  * The filter shape is validated by the API; see `readerViewFiltersSchema` in http/app.ts.
  */
 export const readerViews = pgTable("reader_views", {

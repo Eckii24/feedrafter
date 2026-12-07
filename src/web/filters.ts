@@ -1,12 +1,16 @@
 // Reader list filters: pure, so unit tests can import them without the web data layer.
+import type { GroupBy } from '../shared/grouping.js';
+
 export type Filters = {
   read: 'unread' | 'read' | 'all' | 'favorites'; kind: '' | 'article' | 'video';
   /** Alternatives: an article matches when it has any of the listed sources, tags or categories. */
   sources: string[]; tags: string[]; categories: string[];
   summary: '' | 'with' | 'without'; feedback: '' | 'with' | 'without'; title: string;
   sort: 'date' | 'title' | 'score'; scoreId: string; direction: 'desc' | 'asc';
+  /** Collapsible groups instead of one list; `groupScoreId` names the score whose value bands group (only for `score`). */
+  group: '' | GroupBy; groupScoreId: string;
 };
-export const defaultFilters: Filters = { read: 'unread', kind: '', sources: [], tags: [], categories: [], summary: '', feedback: '', title: '', sort: 'date', scoreId: '', direction: 'desc' };
+export const defaultFilters: Filters = { read: 'unread', kind: '', sources: [], tags: [], categories: [], summary: '', feedback: '', title: '', sort: 'date', scoreId: '', direction: 'desc', group: '', groupScoreId: '' };
 
 type ListKey = 'sources' | 'tags' | 'categories';
 const listKeys: readonly ListKey[] = ['sources', 'tags', 'categories'];
@@ -41,6 +45,24 @@ export function toggleFilters(current: Filters, next: Partial<Filters>): Partial
   return result;
 }
 
+/**
+ * The list request for these filters, without sort, cursor and limit: the same restriction serves the list and the
+ * group counts. Several IDs are alternatives; sorted, so the same selection always sends the same request.
+ */
+export function filterQuery(filters: Filters): URLSearchParams {
+  // "Favoriten" shows every favorite, read or not.
+  const query = new URLSearchParams({ read: filters.read === 'favorites' ? 'all' : filters.read });
+  if (filters.read === 'favorites') query.set('favorite', 'true');
+  if (filters.kind) query.set('kind', filters.kind);
+  if (filters.sources.length) query.set('source', [...filters.sources].sort().join(','));
+  if (filters.tags.length) query.set('tag', [...filters.tags].sort().join(','));
+  if (filters.categories.length) query.set('category', [...filters.categories].sort().join(','));
+  if (filters.summary) query.set('summary', String(filters.summary === 'with'));
+  if (filters.feedback) query.set('feedback', String(filters.feedback === 'with'));
+  if (filters.title) query.set('title', filters.title);
+  return query;
+}
+
 /** Same filter, ignoring the order of list IDs. */
 export function sameFilters(a: Filters, b: Filters): boolean {
   return (Object.keys(defaultFilters) as (keyof Filters)[]).every(key => isList(key)
@@ -57,6 +79,9 @@ export function normalizeFilters(value: unknown): Filters {
   const sort = oneOf(raw.sort, ['date', 'title', 'score'] as const, 'date');
   const scoreId = typeof raw.scoreId === 'string' ? raw.scoreId : '';
   const scored = sort === 'score' && scoreId !== '';
+  const group = oneOf(raw.group, ['', 'category', 'source', 'tag', 'score'] as const, '');
+  const groupScoreId = typeof raw.groupScoreId === 'string' ? raw.groupScoreId : '';
+  const groupScored = group === 'score' && groupScoreId !== '';
   return {
     read: oneOf(raw.read, ['unread', 'read', 'all', 'favorites'] as const, 'unread'),
     kind: oneOf(raw.kind, ['', 'article', 'video'] as const, ''),
@@ -66,8 +91,12 @@ export function normalizeFilters(value: unknown): Filters {
     title: typeof raw.title === 'string' ? raw.title.slice(0, 200) : '',
     sort: scored ? 'score' : sort === 'score' ? 'date' : sort, scoreId: scored ? scoreId : '',
     direction: oneOf(raw.direction, ['desc', 'asc'] as const, 'desc'),
+    group: groupScored ? 'score' : group === 'score' ? '' : group, groupScoreId: groupScored ? groupScoreId : '',
   };
 }
+
+/** Name of a grouping in labels, e.g. "gruppiert nach Kategorie". */
+export const groupText: Record<Exclude<Filters['group'], ''>, string> = { category: 'Kategorie', source: 'Quelle', tag: 'Schlagwort', score: 'Bewertung' };
 
 const describedRead: Record<Filters['read'], string> = { unread: 'Ungelesen', all: 'Alle', read: 'Gelesen', favorites: 'Favoriten' };
 const count = (n: number, one: string, many: string) => n === 1 ? `1 ${one}` : `${n} ${many}`;
@@ -84,5 +113,6 @@ export function describeFilters(filters: Filters, scoreName: (id: string) => str
   if (filters.title) parts.push(`Titel enthält „${filters.title}“`);
   const sort = filters.sort === 'score' ? `Bewertung ${scoreName(filters.scoreId) ?? '(inaktiv)'}` : filters.sort === 'title' ? 'Titel' : 'Datum';
   parts.push(`${sort} ${filters.direction === 'asc' ? 'aufsteigend' : 'absteigend'}`);
+  if (filters.group) parts.push(`gruppiert nach ${filters.group === 'score' ? `Bewertung ${scoreName(filters.groupScoreId) ?? '(inaktiv)'}` : groupText[filters.group]}`);
   return parts.join(' · ');
 }

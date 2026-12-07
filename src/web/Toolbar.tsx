@@ -23,7 +23,7 @@ const readText: Record<Filters['read'], string> = { unread: 'Ungelesen', all: 'A
 const choices = (items: TagRef[], selected: string[]) => items.filter(item => !item.archivedAt || selected.includes(item.id))
   .map(item => ({ id: item.id, label: item.archivedAt ? `${item.label} (archiviert)` : item.label }));
 
-/** Saved views as one row, then search and a disclosure with sorting, every filter and the save-as-view form. */
+/** Saved views as one row, then search and a disclosure with sorting, grouping, every filter and the save-as-view form. */
 export function Toolbar({ filters, views, viewId, online, sources, tags, categories, scores, status, onChange, onSelectView, onViewsChanged }: Props) {
   const [titleDraft, setTitleDraft] = useState(filters.title);
   const [open, setOpen] = useState(false);
@@ -89,6 +89,16 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
       <label className={label}>Richtung
         <select value={filters.direction} onChange={event => onChange({ direction: event.target.value as Filters['direction'] })} className={field}>
           <option value="desc">Absteigend</option><option value="asc">Aufsteigend</option>
+        </select>
+      </label>
+      <label className={`${label} col-span-2 sm:col-span-1`}>Gruppierung
+        <select value={filters.group === 'score' ? `score:${filters.groupScoreId}` : filters.group} onChange={event => {
+          const value = event.target.value;
+          if (value.startsWith('score:')) onChange({ group: 'score', groupScoreId: value.slice('score:'.length) });
+          else onChange({ group: value as Filters['group'], groupScoreId: '' });
+        }} className={field}>
+          <option value="">Keine</option><option value="category">Kategorie</option><option value="source">Quelle</option><option value="tag">Schlagwort</option>
+          {scores.map(score => <option key={score.id} value={`score:${score.id}`}>Bewertung: {score.name}</option>)}
         </select>
       </label>
       <label className={label}>Status

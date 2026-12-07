@@ -9,7 +9,9 @@ import { SourceIcon } from './SourceIcon';
 import { useWide } from './media';
 
 type Props = {
-  article: Article; expanded: boolean; online: boolean; busy: boolean; sourceName: string; sourceIcon: string | null; filters: Filters; onFilter: OnFilter;
+  article: Article; expanded: boolean;
+  /** Prefix for element IDs when the same article is shown more than once (grouped by tag). */
+  domId?: string; online: boolean; busy: boolean; sourceName: string; sourceIcon: string | null; filters: Filters; onFilter: OnFilter;
   scores: ListScoreResult[] | undefined; scoresFailed: boolean; definitions: ScoreOption[];
   onToggle(id: string): void; onRead(article: Article): void; onFavorite(article: Article): void; onMail(article: Article): void;
   selected: boolean; onSelect(article: Article, selected: boolean): void;
@@ -44,9 +46,9 @@ function Status({ label, tone, children }: { label: string; tone: string; childr
  * Narrow screens get a compact row: one plain meta line with state icons, scores as dots behind the title and only the
  * read toggle beside it; the other actions open with the detail, the filters live there and in the filter panel.
  */
-export function ArticleRow({ article, expanded, online, busy, sourceName, sourceIcon, filters, onFilter, scores, scoresFailed, definitions, onToggle, onRead, onFavorite, onMail, selected, onSelect, karakeep, children }: Props) {
-  const panelId = `article-panel-${article.id}`;
-  const titleId = `article-title-${article.id}`;
+export function ArticleRow({ article, domId = article.id, expanded, online, busy, sourceName, sourceIcon, filters, onFilter, scores, scoresFailed, definitions, onToggle, onRead, onFavorite, onMail, selected, onSelect, karakeep, children }: Props) {
+  const panelId = `article-panel-${domId}`;
+  const titleId = `article-title-${domId}`;
   const link = safeLink(article.url);
   const title = article.title || 'Ohne Titel';
   const disabled = !online || busy;

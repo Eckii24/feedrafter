@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { activitySummary } from '../../src/web/activity.js';
-import { defaultFilters, filterApplied, normalizeFilters, sameFilters, toggleFilters } from '../../src/web/filters.js';
+import { defaultFilters, describeFilters, filterApplied, normalizeFilters, sameFilters, toggleFilters } from '../../src/web/filters.js';
+import { parseGroupKey, scoreBand } from '../../src/shared/grouping.js';
 import { relativeTime } from '../../src/web/format.js';
 
 const idle = { worker: { state: 'online' as const }, counts: { running: 0, queued: 0, waiting: 0, paused: 0 } };
@@ -70,5 +71,30 @@ describe('pull to refresh', () => {
     expect(pullDistance(100)).toBeLessThan(pullThreshold);
     expect(pullDistance(160)).toBeGreaterThanOrEqual(pullThreshold);
     expect(pullDistance(1000)).toBe(110);
+  });
+});
+
+describe('grouping', () => {
+  const score = '00000000-0000-4000-8000-000000000101';
+  it('normalizes the grouping of stored filters; a score grouping needs its score', () => {
+    expect(normalizeFilters({}).group).toBe('');
+    expect(normalizeFilters({ group: 'tag', groupScoreId: score })).toMatchObject({ group: 'tag', groupScoreId: '' });
+    expect(normalizeFilters({ group: 'score', groupScoreId: score })).toMatchObject({ group: 'score', groupScoreId: score });
+    expect(normalizeFilters({ group: 'score' })).toMatchObject({ group: '', groupScoreId: '' });
+    expect(normalizeFilters({ group: 'kind' }).group).toBe('');
+    expect(sameFilters(defaultFilters, { ...defaultFilters, group: 'category' })).toBe(false);
+  });
+
+  it('names the grouping in the view summary', () => {
+    expect(describeFilters({ ...defaultFilters, group: 'category' }, () => undefined)).toBe('Ungelesen · Datum absteigend · gruppiert nach Kategorie');
+    expect(describeFilters({ ...defaultFilters, group: 'score', groupScoreId: score }, () => 'Signal')).toContain('gruppiert nach Bewertung Signal');
+  });
+
+  it('parses group keys and bands scores like the badges', () => {
+    expect(parseGroupKey(`tag:${score}`)).toEqual({ by: 'tag', id: score });
+    expect(parseGroupKey('source:none')).toEqual({ by: 'source', id: null });
+    expect(parseGroupKey(`score:${score}:mid`)).toEqual({ by: 'score', scoreId: score, band: 'mid' });
+    for (const bad of ['tag:x', 'score:none', `score:${score}`, `kind:${score}`, `category:${score}:high`]) expect(parseGroupKey(bad), bad).toBeNull();
+    expect([null, 0, 39.9, 40, 69.9, 70, 100].map(scoreBand)).toEqual(['none', 'low', 'low', 'mid', 'mid', 'high', 'high']);
   });
 });
