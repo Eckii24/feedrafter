@@ -450,6 +450,83 @@ test.describe('saved views', () => {
   });
 });
 
+test.describe('views editor', () => {
+  const viewNames = (page: Page) => page.getByRole('group', { name: 'Ansichten' }).getByRole('button');
+  const editorNames = (page: Page) => page.getByRole('region', { name: 'Ansichten bearbeiten' }).getByRole('textbox')
+    .evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value));
+
+  test('opens next to the view bar, summarizes each view and closes with Escape', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const state = await mockReader(page, articles());
+    state.views[1]!.filters = viewFilters({ read: 'all', tags: [uuid(201), uuid(202)], sort: 'score', scoreId: uuid(102), direction: 'asc' });
+    await page.goto('/');
+    const edit = page.getByRole('button', { name: 'Ansichten bearbeiten' });
+    await edit.click();
+    await expect(edit).toHaveAttribute('aria-expanded', 'true');
+    const editor = page.getByRole('region', { name: 'Ansichten bearbeiten' });
+    const items = editor.getByRole('listitem');
+    await expect(items).toHaveCount(4);
+    await expect(items.nth(0)).toContainText('Start · Ungelesen · Datum absteigend');
+    await expect(items.nth(1)).toContainText('Alle · 2 Schlagwörter · Bewertung Signal aufsteigend');
+    await expect(editor.getByRole('button', { name: 'Ungelesen nach oben' })).toBeDisabled();
+    await expect(editor.getByRole('button', { name: '★ Favoriten nach unten' })).toBeDisabled();
+    for (const button of await editor.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveCount(0);
+    await expect(edit).toBeFocused();
+  });
+
+  test('renames, reorders and deletes views; the bar and the start view follow', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Ansichten bearbeiten' }).click();
+    const editor = page.getByRole('region', { name: 'Ansichten bearbeiten' });
+
+    const name = editor.getByRole('textbox', { name: 'Name der Ansicht Gelesen' });
+    await name.fill('  Archiv ');
+    await name.press('Enter');
+    await expect(editor.getByRole('status')).toHaveText('Umbenannt in „Archiv“.');
+    await expect(viewNames(page)).toHaveText(['Ungelesen', 'Alle', 'Archiv', '★ Favoriten']);
+
+    await editor.getByRole('button', { name: '★ Favoriten nach oben' }).click();
+    await expect(editor.getByRole('status')).toHaveText('Reihenfolge gespeichert.');
+    await editor.getByRole('button', { name: 'Alle nach oben' }).click();
+    await expect(editor.getByRole('status')).toHaveText('„Alle“ ist jetzt die Startansicht.');
+    await expect(viewNames(page)).toHaveText(['Alle', 'Ungelesen', '★ Favoriten', 'Archiv']);
+    await expect.poll(() => editorNames(page)).toEqual(['Alle', 'Ungelesen', '★ Favoriten', 'Archiv']);
+
+    // A failed write is reported and the stored order shows again.
+    await page.route('**/api/v1/reader-views/order', route => json(route, { error: { code: 'INTERNAL', message: 'boom', requestId: 'r' } }, 500), { times: 1 });
+    await editor.getByRole('button', { name: 'Archiv nach oben' }).click();
+    await expect(editor.getByRole('alert')).toContainText('Nicht gespeichert');
+    await expect.poll(() => editorNames(page)).toEqual(['Alle', 'Ungelesen', '★ Favoriten', 'Archiv']);
+
+    page.once('dialog', dialog => dialog.accept());
+    await editor.getByRole('button', { name: 'Ungelesen löschen' }).click();
+    await expect(editor.getByRole('status')).toHaveText('Ansicht „Ungelesen“ gelöscht.');
+    await expect(viewNames(page)).toHaveText(['Alle', '★ Favoriten', 'Archiv']);
+    expect(state.views.map(view => view.name)).toEqual(['Alle', '★ Favoriten', 'Archiv']);
+
+    // A click outside closes the editor.
+    await page.getByRole('heading', { name: 'Artikel', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+  });
+
+  test('offline the editor is read-only', async ({ page, context }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Ansichten bearbeiten' }).click();
+    await context.setOffline(true);
+    const editor = page.getByRole('region', { name: 'Ansichten bearbeiten' });
+    await expect(editor.getByRole('textbox', { name: 'Name der Ansicht Alle' })).toBeDisabled();
+    await expect(editor.getByRole('button', { name: 'Alle löschen' })).toBeDisabled();
+    await context.setOffline(false);
+  });
+});
+
 test.describe('summary markdown', () => {
   const text = [
     '**TL;DR:** Kurz und *klar* mit `code`.',

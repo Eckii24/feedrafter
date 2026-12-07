@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { mutation, request } from './api';
-import { ReaderViewsSettings } from './ReaderViewsSettings';
 import { field, input, NoteText, offlineNotice, primary, secondary, SettingHelp, useFocusRestore, type Note } from './settings-ui';
 
 type Loaded = { halfLifeDays: number };
 const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
 
 /**
- * Saved reader views and the vote half-life. A read of the half-life that started before or during
+ * The vote half-life. A read that started before or during
  * a save never replaces the saved value.
  */
 export function GeneralSettings({ online, onHalfLifeSaved }: { online: boolean; onHalfLifeSaved: () => void }) {
@@ -53,8 +52,6 @@ export function GeneralSettings({ online, onHalfLifeSaved }: { online: boolean; 
     {!online && <p role="status" className={offlineNotice}>Offline. Einstellungen sind nicht änderbar.</p>}
     {error && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>
       {online && <button type="button" onClick={() => setRetry(r => r + 1)} className={secondary}>Erneut laden</button>}</div>}
-
-    <ReaderViewsSettings online={online} />
 
     <section aria-labelledby="half-life-heading" className="space-y-3">
       <div>

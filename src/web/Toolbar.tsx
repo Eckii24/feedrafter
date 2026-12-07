@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { mutation, request } from './api';
 import { sameFilters, type Filters, type ReaderView, type ScoreOption, type Source } from './data';
+import { PencilIcon } from './icons';
 import { MultiSelect } from './MultiSelect';
+import { ViewsEditor } from './ViewsEditor';
 import type { TagRef } from './TagPicker';
 
 type Props = {
@@ -25,6 +27,7 @@ const choices = (items: TagRef[], selected: string[]) => items.filter(item => !i
 export function Toolbar({ filters, views, viewId, online, sources, tags, categories, scores, status, onChange, onSelectView, onViewsChanged }: Props) {
   const [titleDraft, setTitleDraft] = useState(filters.title);
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   // A view or a reset can change the title from outside; the field follows.
   useEffect(() => { setTitleDraft(draft => draft.trim() === filters.title ? draft : filters.title); }, [filters.title]);
   // Search applies after a short pause; typing never triggers a request per keystroke.
@@ -52,9 +55,16 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
   const activeCount = chips.length + (filters.direction === 'asc' ? 1 : 0);
   const sourceOptions = sources.map(source => ({ id: source.id, label: source.title?.trim() || 'Unbenannte Quelle' }));
   return <section aria-label="Filter und Sortierung" className="space-y-2">
-    {views.length > 0 && <div role="group" aria-label="Ansichten" className="flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-slate-200/70 p-1 sm:w-fit">
-      {views.map(view => <button key={view.id} type="button" aria-pressed={view === activeView} className={segment(view === activeView)} onClick={() => onSelectView(view)}>{view.name}</button>)}
+    {views.length > 0 && <div className="flex items-center gap-1">
+      <div role="group" aria-label="Ansichten" className="flex min-w-0 max-w-full gap-0.5 overflow-x-auto rounded-lg bg-slate-200/70 p-1">
+        {views.map(view => <button key={view.id} type="button" aria-pressed={view === activeView} className={segment(view === activeView)} onClick={() => onSelectView(view)}>{view.name}</button>)}
+      </div>
+      <button id="views-edit" type="button" aria-label="Ansichten bearbeiten" title="Ansichten bearbeiten" aria-expanded={editing} aria-controls="views-editor"
+        onClick={() => setEditing(value => !value)}
+        className={`grid size-11 shrink-0 place-items-center rounded-lg sm:size-9 ${editing ? 'bg-brand-700 text-white' : 'text-slate-500 hover:bg-slate-200'}`}><PencilIcon /></button>
     </div>}
+    {editing && views.length > 0 && <ViewsEditor views={views} scores={scores} online={online} onChanged={() => onViewsChanged(viewId)}
+      onClose={() => { setEditing(false); document.getElementById('views-edit')?.focus({ preventScroll: true }); }} />}
     <div className="flex flex-wrap items-center gap-2">
       <select aria-label="Sortierung" value={sortValue} onChange={event => {
         const value = event.target.value;
