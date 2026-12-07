@@ -1,5 +1,6 @@
 import type { FreshRssEntry, FreshRssPage, FreshRssPort, FreshRssSubscription } from '../../ports/freshrss.js';
 import { sendExactReadAcknowledgement } from './acknowledgement-protocol.js';
+import { feedHtmlToText } from './feed-text.js';
 import { idForm, isValidContinuation, parseReadStates, parseSubscriptions } from './schemas.js';
 
 const MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
@@ -15,6 +16,17 @@ function optionalString(value: unknown): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'string') throw new Error('Invalid FreshRSS response');
   return value;
+}
+
+/** Body HTML from `content` or `summary`; the longer one wins. Malformed bodies are ignored, never fatal. */
+function bodyHtml(item: ObjectValue): string | null {
+  const read = (value: unknown) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+    const content = (value as ObjectValue).content;
+    return typeof content === 'string' && content.trim() ? content : null;
+  };
+  const candidates = [read(item.content), read(item.summary)].filter((value): value is string => value !== null);
+  return candidates.sort((a, b) => b.length - a.length)[0] ?? null;
 }
 
 function parseItem(value: unknown): FreshRssEntry {
@@ -41,6 +53,7 @@ function parseItem(value: unknown): FreshRssEntry {
     publishedAt,
     feedId: origin ? optionalString(origin.streamId) : null,
     feedTitle: origin ? optionalString(origin.title) : null,
+    feedText: feedHtmlToText(bodyHtml(item)),
   };
 }
 

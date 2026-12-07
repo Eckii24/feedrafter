@@ -1,8 +1,9 @@
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { decodePreparationReceiptV1 } from "../../domain/article-handoff.js";
 import type { Database } from "./client.js";
-import { articleContents, contentChunks, chunkResults } from "./schema/enrichment.js";
-import { articles } from "./schema/import.js";
+import type { ArticleFeedEvidence, FeedEvidence } from "../../application/prepare-article.js";
+import { articleContents, articleFeedContents, contentChunks, chunkResults } from "./schema/enrichment.js";
+import { articles, sources } from "./schema/import.js";
 import { processingTasks } from "./schema/processing.js";
 
 type Content = Omit<typeof articleContents.$inferInsert, "articleId" | "revision">;
@@ -25,8 +26,16 @@ function validateContent(content: Content) {
 
 // Persist only a successful refresh. An extraction failure belongs in task state
 // and must not remove the previous full text or advance its revision.
-export class ContentStore {
+export class ContentStore implements ArticleFeedEvidence {
   constructor(private readonly db: Database) {}
+
+  /** Title, source and FreshRSS body: the evidence preparation falls back to when the page cannot be used. */
+  async load(articleId: string): Promise<FeedEvidence | null> {
+    const [row] = await this.db.select({ title: articles.title, author: articles.author, sourceTitle: sources.title, feedText: articleFeedContents.text })
+      .from(articles).leftJoin(sources, eq(sources.id, articles.sourceId)).leftJoin(articleFeedContents, eq(articleFeedContents.articleId, articles.id))
+      .where(eq(articles.id, articleId));
+    return row ?? null;
+  }
 
   async get(articleId: string) {
     const [row] = await this.db.select().from(articleContents).where(eq(articleContents.articleId, articleId));

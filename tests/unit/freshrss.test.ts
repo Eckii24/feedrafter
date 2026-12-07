@@ -20,6 +20,17 @@ describe('FreshRSS read adapter', () => {
     expect(second.continuation).toBeNull();
   });
 
+  it('keeps the longer feed body as plain text and ignores malformed bodies', async () => {
+    const items = [
+      { id: 'a', summary: { content: '<p>Short teaser</p>' }, content: { content: '<h1>Heading</h1><p>First&nbsp;paragraph <b>bold</b>.</p><script>alert(1)</script><ul><li>One</li><li>Two</li></ul>' } },
+      { id: 'b', summary: { content: 42 } },
+      { id: 'c', summary: { content: '   ' } },
+    ];
+    const transport: typeof fetch = async input => String(input).endsWith('/ClientLogin') ? new Response('Auth=t\n') : Response.json({ items });
+    const page = await new FreshRssClient({ baseUrl, email: 'user', password: 'password', transport }).listUnreadPage();
+    expect(page.items.map(item => item.feedText)).toEqual(['Heading\nFirst paragraph bold.\nOne\nTwo', null, null]);
+  });
+
   it('authenticates and passes an opaque continuation without coercing IDs', async () => {
     const requests: Array<{ url: string; init: RequestInit }> = [];
     const transport: typeof fetch = async (input, init = {}) => {
@@ -32,7 +43,7 @@ describe('FreshRSS read adapter', () => {
     expect(page.items[0]).toEqual({
       id: '9007199254740993123', title: 'News', author: 'Writer',
       publishedAt: new Date('2023-11-14T22:13:20.000Z'),
-      url: 'https://example.com/article', feedId: 'feed/1', feedTitle: 'Feed',
+      url: 'https://example.com/article', feedId: 'feed/1', feedTitle: 'Feed', feedText: null,
     });
     expect(page.continuation).toBe('opaque+/=');
     expect(requests[0]?.url).toBe(`${baseUrl}/accounts/ClientLogin`);

@@ -6,6 +6,8 @@ export interface FreshRssEntry {
   publishedAt: Date | null;
   feedId: string | null;
   feedTitle: string | null;
+  /** Plain text of the body FreshRSS delivered; may be a teaser. Absent or null when there is none. */
+  feedText?: string | null;
 }
 
 export interface FreshRssPage {

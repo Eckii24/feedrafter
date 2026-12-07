@@ -162,6 +162,13 @@
       "when": 1796643717717,
       "tag": "0022_reader_views",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796652751238,
+      "tag": "0023_feed_contents",
+      "breakpoints": true
     }
   ]
 }

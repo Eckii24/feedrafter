@@ -1,5 +1,5 @@
 import type { AiOutcome, AiPort, GenerationRequest } from '../ports/ai.js';
-import { isProcessableContentQuality } from '../domain/content-quality.js';
+import { isSummarizableContentQuality } from '../domain/content-quality.js';
 import { validSummaryString, validSummaryText } from '../../shared/summaries.js';
 import { measureRequest, validateRequestModel, type RequestModel } from './score-context-request.js';
 import { modelLabel } from './score-long-text.js';
@@ -34,7 +34,7 @@ export async function summarizeArticle(input: SummaryInput, ai: Pick<AiPort, 'ge
   const positive = (n: number) => Number.isSafeInteger(n) && n > 0;
   const nonnegative = (n: number) => Number.isSafeInteger(n) && n >= 0;
   if (!articleId?.trim() || !taskId?.trim() || !executionToken?.trim() || !nonnegative(generation) || generation > 2147483647 || !positive(contentRevision) || contentRevision > 2147483647 ||
-      (title !== null && typeof title !== 'string') || typeof content !== 'string' || !content.trim() || !isProcessableContentQuality(quality) ||
+      (title !== null && typeof title !== 'string') || typeof content !== 'string' || !content.trim() || !isSummarizableContentQuality(quality) ||
       (limitation !== null && (typeof limitation !== 'string' || !validSummaryString(limitation))) || typeof prompt !== 'string' || !prompt.trim() ||
       (bucket !== 'automatic' && bucket !== 'interactive') || !signal || typeof signal.addEventListener !== 'function') throw new RangeError('invalid summary input');
   try { validateRequestModel(input.generator); } catch { return { kind: 'unsupported_context' }; }

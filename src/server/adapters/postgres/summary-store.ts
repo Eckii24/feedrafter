@@ -1,4 +1,4 @@
-import { isProcessableContentQuality } from '../../domain/content-quality.js';
+import { isSummarizableContentQuality } from '../../domain/content-quality.js';
 import { and, desc, eq, gt } from 'drizzle-orm';
 import { validSummaryString, validSummaryText, type ArticleSummary } from '../../../shared/summaries.js';
 import type { SummaryCandidate } from '../../application/summarize-article.js';
@@ -47,7 +47,7 @@ export class SummaryStore {
       )).limit(1);
       if (newer) return false;
       const [content] = await tx.select({ revision: articleContents.revision, quality: articleContents.quality, limitation: articleContents.limitation }).from(articleContents).where(eq(articleContents.articleId, candidate.articleId));
-      if (!content || content.revision !== candidate.contentRevision || !isProcessableContentQuality(content.quality) || content.limitation !== candidate.limitation) return false;
+      if (!content || content.revision !== candidate.contentRevision || !isSummarizableContentQuality(content.quality) || content.limitation !== candidate.limitation) return false;
       const value = { text: candidate.text, contentRevision: candidate.contentRevision, limitation: candidate.limitation, completedAt: at,
         prompt: typeof candidate.prompt === 'string' && candidate.prompt.length <= 8000 ? candidate.prompt : null, model: typeof candidate.model === 'string' && candidate.model.length <= 200 ? candidate.model : null };
       await tx.insert(articleSummaries).values({ articleId: candidate.articleId, ...value }).onConflictDoUpdate({ target: articleSummaries.articleId, set: value });

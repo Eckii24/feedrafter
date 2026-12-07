@@ -49,7 +49,7 @@ it('atomically persists opt-in processing intent with an imported article, but n
     expect(await automatic.processAutomaticImportsOnce(deps)).toBe(true);
     expect((await f.pool.query('select state,error_code from processing_tasks where article_id=$1', [missingUrlId])).rows).toEqual([{ state: 'failed', error_code: 'processing_ineligible' }]);
     const failRun = await new ImportJobs(f.db, boss).startImport(context.id);
-    const failedFresh = { ...fresh, async listUnreadPage() { return { items: [{ id: 'failed', title: 'Synthetic', url: 'https://example.com/fail', author: null, publishedAt: null, feedId: null, feedTitle: null }], continuation: null }; } };
+    const failedFresh = { ...fresh, async listUnreadPage() { return { items: [{ id: 'failed', title: null, url: 'https://example.com/fail', author: null, publishedAt: null, feedId: null, feedTitle: null }], continuation: null }; } };
     await runImport(f.pool, failRun.run.id, failedFresh, { lastAttempt: true, automaticProcessing: true });
     expect(await automatic.processAutomaticImportsOnce({ ...deps, classifier: { async classify() { return { usable: false, probability: 0 }; } } })).toBe(true);
     expect((await f.pool.query("select t.state,t.error_code from processing_tasks t join articles a on a.id=t.article_id where a.freshrss_id='failed'")).rows).toEqual([{ state: 'failed', error_code: 'content_unusable' }]);

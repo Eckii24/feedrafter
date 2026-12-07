@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { articleKindForUrl } from "../../domain/article-kind.js";
 import type { FreshRssEntry, FreshRssSubscription } from "../../ports/freshrss.js";
 import type { Database } from "./client.js";
-import { acknowledgements, appSettings, articles, importContexts, sources } from "./schema/index.js";
+import { acknowledgements, appSettings, articleFeedContents, articles, importContexts, sources } from "./schema/index.js";
 
 export type ImportTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 export type ImportedArticleIdentity = { id: string; inserted: boolean };
@@ -51,6 +51,12 @@ export class ImportStore {
         set: { sourceId, title: entry.title, url: entry.url, author: entry.author, publishedAt: entry.publishedAt, kind: articleKindForUrl(entry.url) },
       }).returning({ id: articles.id, inserted: sql<boolean>`old.id is null` });
       identities.push(article!);
+      // A later import without a body keeps the earlier evidence.
+      if (entry.feedText) {
+        await tx.insert(articleFeedContents).values({ articleId: article!.id, text: entry.feedText, updatedAt: importedAt })
+          .onConflictDoUpdate({ target: articleFeedContents.articleId, set: { text: entry.feedText, updatedAt: importedAt },
+            setWhere: sql`${articleFeedContents.text} is distinct from excluded.text` });
+      }
       // An entry observed unread again needs a new confirmation; existing pending
       // intents keep their eligibility and diagnostics until reconciliation.
       await tx.insert(acknowledgements).values({ contextId, articleId: article!.id })

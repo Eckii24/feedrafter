@@ -16,12 +16,19 @@ export interface ArticleExtractionFallback {
   /** Trusted adapter must use only this fetch capability; no model/tool runtime is supplied here. */
   extract(input: { originalUrl: string; webFetch: (url: string) => Promise<PublicWebResponse> }, signal: AbortSignal): Promise<unknown>;
 }
+/** What the import already knows about the article, independent of the web page. */
+export type FeedEvidence = { title: string | null; author: string | null; sourceTitle: string | null; feedText: string | null };
+export interface ArticleFeedEvidence {
+  load(articleId: string): Promise<FeedEvidence | null>;
+}
 type Dependencies = {
   web: PublicWeb;
   content: Pick<ContentStore, 'publishTask'>;
   classifier: ArticleQualityClassifier;
   fallback?: ArticleExtractionFallback;
   permission?: SourceFallbackPermission;
+  /** Without it a page that cannot be used fails the task, as before feed evidence existed. */
+  feed?: ArticleFeedEvidence;
   now?: () => Date;
 };
 type Input = {
@@ -31,6 +38,14 @@ type Input = {
   allowPreDispatchPause?: boolean;
 };
 const MAX_TEXT = 1_000_000;
+/** Feed bodies shorter than this are teasers: not worth a quality call, but kept as metadata context. */
+const MIN_FEED_TEXT = 400;
+const METADATA_EXCERPT = 4_000;
+const FAILURE_CODES = new Set(['quality_provider_failed', 'invalid_classifier', 'invalid_fallback', 'access_denied', 'fetch_failed', 'not_html', 'unsupported_encoding', 'content_uncertain', 'content_unusable', 'fallback_permission_denied', 'youtube_captions_missing', 'youtube_captions_invalid', 'youtube_fetch_failed', 'podcast_feed_missing', 'podcast_episode_missing', 'podcast_transcript_missing', 'podcast_transcript_invalid', 'podcast_fetch_failed']);
+const failureCode = (error: unknown) => {
+  const message = error instanceof Error ? error.message : '';
+  return FAILURE_CODES.has(message) ? message : 'preparation_failed';
+};
 const ACCESS = /\b(?:subscribe to (?:continue|read|access)|subscription required|subscribers only|sign in to (?:continue|read|access)|log in to (?:continue|read|access)|access denied|you do not have permission|payment required|article is behind a paywall)\b/i;
 
 function bounded<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -42,6 +57,7 @@ function bounded<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 type Quality = 'usable' | 'uncertain' | 'unusable' | 'unassessed';
+type PreparedText = { text: string; sourceUrl: string | null; quality: 'usable' | 'uncertain' | 'unassessed' | 'metadata'; limitation: string; failureCode?: string };
 type Assessment = { quality: Quality; sampled: boolean };
 function assessment(value: unknown): { quality: 'usable' | 'uncertain' | 'unusable'; sampled: boolean } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid_classifier');
@@ -81,6 +97,9 @@ export async function prepareArticle(deps: Dependencies, input: Input): Promise<
   const now = deps.now ?? (() => new Date());
   const context = { ...input.context };
   let outcome: Parameters<ContentStore['publishTask']>[1];
+  // Text taken from the article page (or transcript); undefined when the page could not be used.
+  let page: PreparedText | undefined;
+  let pageError: unknown;
   let classificationCompleted = false;
   // Set when the quality provider itself failed (not merely an invalid answer), for outage circuit breakers.
   let providerFailed = false;
@@ -101,6 +120,42 @@ export async function prepareArticle(deps: Dependencies, input: Input): Promise<
       return { quality: 'unassessed', sampled: false };
     }
   };
+  /**
+   * Priority: page text (full article or transcript) first; FreshRSS feed text when the page failed
+   * or is only uncertain and the feed body is usable; title, source and feed teaser as metadata last.
+   */
+  const chooseText = async (found: PreparedText | undefined, error: unknown): Promise<PreparedText> => {
+    if (found?.quality === 'usable' || !deps.feed) {
+      if (found) return found;
+      throw error;
+    }
+    let evidence: FeedEvidence | null = null;
+    try { evidence = await bounded(deps.feed.load(context.articleId), signal); }
+    catch (loadError) { if (signal.aborted) throw loadError; }
+    const feedText = evidence?.feedText?.trim() ?? '';
+    let sourceUrl: string | null = null;
+    try { sourceUrl = publicUrl(input.originalUrl).href; } catch { /* metadata stays usable without a link */ }
+    if (found) {
+      // Only uncertain page text is worth replacing; unassessed text means the classifier is unavailable anyway.
+      if (found.quality !== 'uncertain' || feedText.length < MIN_FEED_TEXT || !sourceUrl) return found;
+      const verdict = await assess({ text: feedText, sourceUrl });
+      return verdict.quality === 'usable'
+        ? { text: feedText, sourceUrl, quality: verdict.quality, limitation: limitationFor('feed text from FreshRSS', verdict, 'page text quality uncertain') }
+        : found;
+    }
+    const code = failureCode(error);
+    if (feedText && sourceUrl) {
+      const verdict = await assess({ text: feedText, sourceUrl });
+      classificationCompleted = true;
+      if (verdict.quality !== 'unusable') return { text: feedText, sourceUrl, quality: verdict.quality, limitation: limitationFor('feed text from FreshRSS', verdict, `page unavailable (${code})`), failureCode: code };
+    }
+    const title = evidence?.title?.trim();
+    if (!title) throw error;
+    const lines = [title, evidence?.sourceTitle?.trim() && `Quelle: ${evidence.sourceTitle.trim()}`, evidence?.author?.trim() && `Autor: ${evidence.author.trim()}`]
+      .filter((line): line is string => !!line);
+    if (feedText) lines.push('', feedText.length > METADATA_EXCERPT ? `${feedText.slice(0, METADATA_EXCERPT).trimEnd()} …` : feedText);
+    return { text: lines.join('\n'), sourceUrl, quality: 'metadata', limitation: `metadata only: title, source and feed excerpt; page unavailable (${code})`, failureCode: code };
+  };
   try {
     const validatedOriginal = publicUrl(input.originalUrl);
     const originalUrl = validatedOriginal.href;
@@ -113,8 +168,7 @@ export async function prepareArticle(deps: Dependencies, input: Input): Promise<
       classificationCompleted = true;
       if (assessed.quality === 'unusable') throw new Error('content_unusable');
       signal.throwIfAborted();
-      const at = now();
-      outcome = { kind: 'success', at, content: { text: media.text, sourceUrl: media.sourceUrl, quality: assessed.quality, limitation: limitationFor(`transcript (${media.method})`, assessed), capturedAt: at } };
+      page = { text: media.text, sourceUrl: media.sourceUrl, quality: assessed.quality, limitation: limitationFor(`transcript (${media.method})`, assessed) };
     } else {
     const response = await bounded(deps.web.get(originalUrl, signal), signal);
     if (response.status === 401 || response.status === 403 || response.status === 402) throw new Error('access_denied');
@@ -198,14 +252,20 @@ export async function prepareArticle(deps: Dependencies, input: Input): Promise<
     }
     if (assessed.quality === 'unusable') throw new Error('content_unusable');
     if (signal.aborted) throw signal.reason;
-    const at = now();
-    outcome = { kind: 'success', at, content: { text: result.text, sourceUrl: result.sourceUrl, quality: assessed.quality, limitation: limitationFor(fromFallback ? 'fallback' : '', assessed, fallbackNote), capturedAt: at } };
+    page = { text: result.text, sourceUrl: result.sourceUrl, quality: assessed.quality, limitation: limitationFor(fromFallback ? 'fallback' : '', assessed, fallbackNote) };
     }
+  } catch (error) { pageError = error; }
+  try {
+    if (!page) {
+      if (signal.aborted || pageError instanceof QualityClassifierPause) throw pageError;
+    }
+    const chosen = await chooseText(page, pageError);
+    signal.throwIfAborted();
+    const at = now();
+    outcome = { kind: 'success', at, content: { ...chosen, capturedAt: at } };
   } catch (error) {
     if (error instanceof QualityClassifierPause && input.allowPreDispatchPause && !classificationCompleted && !signal.aborted) throw error;
-    const allowed = new Set(['quality_provider_failed', 'invalid_classifier', 'invalid_fallback', 'access_denied', 'fetch_failed', 'not_html', 'unsupported_encoding', 'content_uncertain', 'content_unusable', 'fallback_permission_denied', 'youtube_captions_missing', 'youtube_captions_invalid', 'youtube_fetch_failed', 'podcast_feed_missing', 'podcast_episode_missing', 'podcast_transcript_missing', 'podcast_transcript_invalid', 'podcast_fetch_failed']);
-    const message = error instanceof Error ? error.message : '';
-    outcome = { kind: 'failure', errorCode: signal.aborted ? 'cancelled_or_timeout' : allowed.has(message) ? message : 'preparation_failed', at: now() };
+    outcome = { kind: 'failure', errorCode: signal.aborted ? 'cancelled_or_timeout' : failureCode(error), at: now() };
   }
   // Do not catch publication errors or attempt an unfenced second write.
   const revision = await deps.content.publishTask(context, outcome);

@@ -58,6 +58,13 @@ export const articleContents = pgTable("article_contents", {
   capturedAt: time("captured_at").notNull(),
 }, (t) => [check("content_revision_positive", sql`${t.revision} > 0`)]);
 
+/** Plain text of the body FreshRSS delivered with the entry. Evidence for preparation only, never shown as published content. */
+export const articleFeedContents = pgTable("article_feed_contents", {
+  articleId: uuid("article_id").primaryKey().references(() => articles.id, { onDelete: "cascade" }),
+  text: text().notNull(),
+  updatedAt: time("updated_at").notNull(),
+}, (t) => [check("feed_content_bounds", sql`length(trim(${t.text})) > 0 and length(${t.text}) <= 200000`)]);
+
 export const contextPlans = pgTable("context_plans", {
   id: text().primaryKey(),
   taskId: uuid("task_id").notNull().references(() => processingTasks.id, { onDelete: "cascade" }),

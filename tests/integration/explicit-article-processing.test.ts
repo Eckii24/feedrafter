@@ -13,8 +13,8 @@ it('enqueues explicit processing without fetching, lets the worker run it once, 
   try {
     const store = new ImportStore(f.database.db);
     const context = await store.ensureContext('explicit-test', 'synthetic');
-    const create = async () => {
-      const [row] = await store.importPageWithIdentities(context.id, [{ id: randomUUID(), title: 'Test', url: 'https://example.com/article', author: null, publishedAt: null, feedId: null, feedTitle: null }], new Date());
+    const create = async (title: string | null = 'Test', feedText: string | null = null) => {
+      const [row] = await store.importPageWithIdentities(context.id, [{ id: randomUUID(), title, url: 'https://example.com/article', author: null, publishedAt: null, feedId: null, feedTitle: null, feedText }], new Date());
       if (!row) throw new Error('Import failed');
       return row.id;
     };
@@ -37,11 +37,25 @@ it('enqueues explicit processing without fetching, lets the worker run it once, 
     expect(rows.rows.filter(row => row.action === 'prepare')).toEqual([{ action: 'prepare', state: 'succeeded', error_code: null }]);
     expect(rows.rows.filter(row => row.action === 'category')).toHaveLength(1);
 
-    const failed = await create();
+    // Neither usable page, feed body nor title: the preparation fails and nothing follows.
+    const failed = await create(null);
     expect((await enqueue([failed])).map(result => result.kind)).toEqual(['queued']);
     await drain({ ...deps, classifier: { async classify() { return { usable: false, probability: 0 }; } } });
     expect((await enqueue([failed]))[0]?.kind).toBe('already_started');
     expect((await f.database.pool.query('select action,state from processing_tasks where article_id=$1', [failed])).rows).toEqual([{ action: 'prepare', state: 'failed' }]);
+
+    // A denied page falls back to the stored FreshRSS body, then to title metadata; both continue the chain.
+    const denied = { ...deps, web: { async get() { return { status: 403, finalUrl: 'https://example.com/article', headers: { 'content-type': 'text/html' }, body }; } } };
+    const fromFeed = await create('Feed', 'A feed body with useful factual details. '.repeat(20));
+    const metadataOnly = await create('Only a title');
+    await enqueue([fromFeed, metadataOnly]);
+    await drain(denied);
+    const published = await f.database.pool.query(`select a.id, c.quality, c.failure_code, c.text, exists(select 1 from processing_tasks t where t.article_id=a.id and t.action='category') as chained
+      from articles a join article_contents c on c.article_id=a.id where a.id = any($1::uuid[]) order by a.title`, [[fromFeed, metadataOnly]]);
+    expect(published.rows).toEqual([
+      { id: fromFeed, quality: 'usable', failure_code: 'access_denied', text: expect.stringContaining('feed body'), chained: true },
+      { id: metadataOnly, quality: 'metadata', failure_code: 'access_denied', text: 'Only a title', chained: true },
+    ]);
 
     // Same outcome mapping as the automatic path: a text saved after a failed quality check is labelled, not silent.
     const providerDown = await create();

@@ -115,7 +115,8 @@ export async function runNextExplicitPreparation(deps: Worker, signal?: AbortSig
   const { taskId, articleId, url, revision, generation } = claimed;
   let prepared: Awaited<ReturnType<typeof prepareArticle>>;
   try {
-    prepared = await prepareArticle({ web: deps.web, classifier: deps.classifier, content: new ContentStore(deps.db) }, {
+    const content = new ContentStore(deps.db);
+    prepared = await prepareArticle({ web: deps.web, classifier: deps.classifier, content, feed: content }, {
       context: { articleId, taskId, action: 'prepare', generation, executionToken: token, expectedContentRevision: revision },
       originalUrl: url!, ...(signal ? { signal } : {}),
     });

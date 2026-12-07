@@ -59,5 +59,5 @@ export function stepText(action: string, scoreName: string | null): string {
 export const runStatusText: Record<string, string> = { queued: 'wartet', running: 'läuft', succeeded: 'fertig', completed: 'fertig', failed: 'fehlgeschlagen', cancelled: 'abgebrochen' };
 export const runPhaseText: Record<string, string> = { fetch: 'Abruf', ack: 'Bestätigung', complete: 'abgeschlossen' };
 export const qualityText: Record<string, string> = {
-  usable: 'Volltext', uncertain: 'Qualität unsicher', unassessed: 'Qualität nicht geprüft', unusable: 'Nicht verwertbar',
+  usable: 'Volltext', uncertain: 'Qualität unsicher', unassessed: 'Qualität nicht geprüft', metadata: 'Nur Titel und Feed-Auszug', unusable: 'Nicht verwertbar',
 };

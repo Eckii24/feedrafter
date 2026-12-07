@@ -3,7 +3,8 @@ import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import { extractHtml } from '../../src/server/adapters/web/extract.js';
 import { createPublicWeb, type TransportSeam } from '../../src/server/adapters/web/request.js';
-import { prepareArticle, type ArticleQualityClassifier, type ArticleExtractionFallback } from '../../src/server/application/prepare-article.js';
+import { prepareArticle, type ArticleFeedEvidence, type ArticleQualityClassifier, type ArticleExtractionFallback, type FeedEvidence } from '../../src/server/application/prepare-article.js';
+import { QualityClassifierPause } from '../../src/server/application/classify-article-quality.js';
 import type { ContentExecutionContext, ContentStore } from '../../src/server/adapters/postgres/content-store.js';
 import type { PublicWeb } from '../../src/server/ports/public-web.js';
 import type { SourceFallbackPermission } from '../../src/server/ports/source-fallback-permission.js';
@@ -278,6 +279,64 @@ describe('article preparation', () => {
     const f = fixture(); f.web.get = () => new Promise(() => {});
     const abort = new AbortController(); const pending = f.run({ signal: abort.signal }); abort.abort();
     expect((await pending).status).toBe('failed'); expect(f.publications[0]).toMatchObject({ kind: 'failure', errorCode: 'cancelled_or_timeout' }); expect(f.content()).toBe('previous');
+  });
+});
+
+describe('article preparation with feed evidence', () => {
+  const feedText = 'Feed body with the complete announcement and several independent facts. '.repeat(10);
+  function feedFixture(options: { status?: number; feed?: Partial<FeedEvidence> | null } = {}) {
+    const publications: Array<Parameters<ContentStore['publishTask']>[1]> = [];
+    const store: Pick<ContentStore, 'publishTask'> = { async publishTask(_context, outcome) { publications.push(outcome); return outcome.kind === 'success' ? 5 : 4; } };
+    const web: PublicWeb = { get: vi.fn(async () => ({ status: options.status ?? 403, finalUrl: 'https://example.com/article', headers: { 'content-type': 'text/html; charset=utf-8' }, body: Buffer.from(html(paragraph)) })) };
+    const classifier: ArticleQualityClassifier = { classify: vi.fn(async () => usable) };
+    const evidence = options.feed === null ? null : { title: 'Rider 2026.3.1 Is Here', author: 'Jane', sourceTitle: '.NET Tools Blog', feedText, ...options.feed };
+    const feed: ArticleFeedEvidence = { load: vi.fn(async () => evidence) };
+    const run = (extra: { allowPreDispatchPause?: boolean } = {}) => prepareArticle({ web, content: store, classifier, feed, now: () => new Date('2026-01-01Z') }, { context, originalUrl: 'https://example.com/article', ...extra });
+    return { run, classifier, feed, publications };
+  }
+  it('uses the FreshRSS body when the page is denied', async () => {
+    const f = feedFixture();
+    expect((await f.run()).status).toBe('succeeded');
+    expect(f.publications[0]).toMatchObject({ kind: 'success', content: { text: feedText.trim(), quality: 'usable', failureCode: 'access_denied', sourceUrl: 'https://example.com/article', limitation: expect.stringMatching(/^feed text from FreshRSS.*page unavailable \(access_denied\)/) } });
+  });
+  it('falls back to title, source and teaser when the feed body is unusable', async () => {
+    const f = feedFixture({ feed: { feedText: 'Read more on our blog.' } });
+    vi.mocked(f.classifier.classify).mockResolvedValue({ probability: 0.1, usable: false });
+    expect((await f.run()).status).toBe('succeeded');
+    expect(f.publications[0]).toMatchObject({ kind: 'success', content: { text: 'Rider 2026.3.1 Is Here\nQuelle: .NET Tools Blog\nAutor: Jane\n\nRead more on our blog.', quality: 'metadata', failureCode: 'access_denied' } });
+  });
+  it('falls back to metadata without a feed body, without a quality call', async () => {
+    const f = feedFixture({ feed: { feedText: null, author: null } });
+    expect((await f.run()).status).toBe('succeeded');
+    expect(f.classifier.classify).not.toHaveBeenCalled();
+    expect(f.publications[0]).toMatchObject({ kind: 'success', content: { text: 'Rider 2026.3.1 Is Here\nQuelle: .NET Tools Blog', quality: 'metadata' } });
+  });
+  it('still fails when there is neither page, feed body nor title', async () => {
+    const f = feedFixture({ feed: { feedText: null, title: '  ' } });
+    expect(await f.run()).toEqual({ status: 'failed', revision: 4 });
+    expect(f.publications[0]).toMatchObject({ kind: 'failure', errorCode: 'access_denied' });
+  });
+  it('prefers usable page text and never loads feed evidence for it', async () => {
+    const f = feedFixture({ status: 200 });
+    expect((await f.run()).status).toBe('succeeded');
+    expect(f.feed.load).not.toHaveBeenCalled();
+    expect(f.publications[0]).toMatchObject({ content: { quality: 'usable', text: expect.stringContaining('thoughtful report') } });
+  });
+  it('replaces uncertain page text only with a usable feed body', async () => {
+    const better = feedFixture({ status: 200 });
+    vi.mocked(better.classifier.classify).mockResolvedValueOnce({ probability: 0.5, usable: true }).mockResolvedValueOnce(usable);
+    await better.run();
+    expect(better.publications[0]).toMatchObject({ content: { text: feedText.trim(), quality: 'usable', limitation: expect.stringMatching(/page text quality uncertain/) } });
+    const worse = feedFixture({ status: 200 });
+    vi.mocked(worse.classifier.classify).mockResolvedValue({ probability: 0.5, usable: true });
+    await worse.run();
+    expect(worse.publications[0]).toMatchObject({ content: { quality: 'uncertain', text: expect.stringContaining('thoughtful report') } });
+  });
+  it('pauses before dispatch instead of publishing metadata when the feed check is paused', async () => {
+    const f = feedFixture();
+    vi.mocked(f.classifier.classify).mockRejectedValue(new QualityClassifierPause({ kind: 'paused_budget', reason: 'daily_limit' }));
+    await expect(f.run({ allowPreDispatchPause: true })).rejects.toBeInstanceOf(QualityClassifierPause);
+    expect(f.publications).toEqual([]);
   });
 });
 

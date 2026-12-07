@@ -40,7 +40,7 @@ it('creates and runs automatic preparation for video-kind imports', async () => 
     await migrateDatabase(f.pool); await boss.start(); await provisionImportQueues(boss);
     await f.pool.query(`create function test_video_kind() returns trigger language plpgsql as $$ begin new.kind := 'video'; return new; end $$; create trigger test_video before insert on articles for each row execute function test_video_kind()`);
     const context = await new ImportStore(f.db).ensureContext('video-review', 'fixture');
-    const fresh = { async listUnreadPage() { return { items: [{ id: 'v', title: 'v', url: 'https://example.com/a', author: null, publishedAt: null, feedId: null, feedTitle: null }], continuation: null }; }, async getReadState() { return new Map([['v', true]]); }, async markRead() {} };
+    const fresh = { async listUnreadPage() { return { items: [{ id: 'v', title: null, url: 'https://example.com/a', author: null, publishedAt: null, feedId: null, feedTitle: null }], continuation: null }; }, async getReadState() { return new Map([['v', true]]); }, async markRead() {} };
     const run = await new ImportJobs(f.db, boss).startImport(context.id);
     await runImport(f.pool, run.run.id, fresh, { lastAttempt: true, automaticProcessing: true });
     expect((await f.pool.query("select t.state from processing_tasks t join articles a on a.id=t.article_id where a.kind='video'")).rows).toEqual([{ state: 'queued' }]);

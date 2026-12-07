@@ -17,7 +17,7 @@ it('explicitly retries a terminal failure once, retaining its history and admitt
   try {
     const store = new ImportStore(f.database.db);
     const context = await store.ensureContext('retry-test', 'synthetic');
-    const [article] = await store.importPageWithIdentities(context.id, [{ id: randomUUID(), title: 'Retry', url: 'https://example.com/article', author: null, publishedAt: null, feedId: null, feedTitle: null }], new Date());
+    const [article] = await store.importPageWithIdentities(context.id, [{ id: randomUUID(), title: null, url: 'https://example.com/article', author: null, publishedAt: null, feedId: null, feedTitle: null }], new Date());
     if (!article) throw new Error('Import failed');
     const body = Buffer.from(`<html><body><article><p>${'Synthetic useful report. '.repeat(100)}</p></article></body></html>`);
     let calls = 0;
@@ -49,7 +49,7 @@ it('refuses stale authorizations, active work, content revisions and downstream 
     let calls = 0;
     const deps = { db: f.database.db, boss: f.boss, web: { async get() { calls++; return { status: 200, finalUrl: 'https://example.com/article', headers: { 'content-type': 'text/html' }, body }; } }, classifier: { async classify() { return { usable: false, probability: 0 }; } } };
     const createFailed = async () => {
-      const [article] = await store.importPageWithIdentities(context.id, [{ id: randomUUID(), title: 'Retry', url: 'https://example.com/article', author: null, publishedAt: null, feedId: null, feedTitle: null }], new Date());
+      const [article] = await store.importPageWithIdentities(context.id, [{ id: randomUUID(), title: null, url: 'https://example.com/article', author: null, publishedAt: null, feedId: null, feedTitle: null }], new Date());
       if (!article) throw new Error('Import failed');
       await processing.enqueueExplicitArticles({ db: f.database.db }, [article.id]);
       await drain(deps);
@@ -82,7 +82,7 @@ it('keeps previous usage, enforces the classifier cap on retry and keeps found t
   try {
     const store = new ImportStore(f.database.db);
     const context = await store.ensureContext('retry-cap', 'synthetic');
-    const [article] = await store.importPageWithIdentities(context.id, [{ id: randomUUID(), title: 'Cap', url: 'https://example.com/article', author: null, publishedAt: null, feedId: null, feedTitle: null }], new Date());
+    const [article] = await store.importPageWithIdentities(context.id, [{ id: randomUUID(), title: null, url: 'https://example.com/article', author: null, publishedAt: null, feedId: null, feedTitle: null }], new Date());
     if (!article) throw new Error('Import failed');
     const body = Buffer.from(`<html><body><article><p>${'Synthetic report details. '.repeat(100)}</p></article></body></html>`);
     const usage = new UsageService(new PostgresUsageAdmissionStore(f.database.pool, { now: () => new Date() }, f.database.pool, { classifier: { daily: 1, concurrency: 1 } }));

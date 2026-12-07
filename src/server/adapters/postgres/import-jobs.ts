@@ -160,7 +160,8 @@ export async function processAutomaticImportsOnce(deps: AutomaticDependencies, s
   if ('conflict' in claimed) return true;
   let prepared: Awaited<ReturnType<typeof prepareArticle>>;
   try {
-    prepared = await prepareArticle({ web: deps.web, classifier: deps.classifier, content: new ContentStore(deps.db) }, {
+    const content = new ContentStore(deps.db);
+    prepared = await prepareArticle({ web: deps.web, classifier: deps.classifier, content, feed: content }, {
       context: { articleId: claimed.article_id, taskId: claimed.id, action: 'prepare', generation: 1, executionToken: token, expectedContentRevision: claimed.content_revision },
       originalUrl: claimed.url, allowPreDispatchPause: true, ...(signal ? { signal } : {}),
     });

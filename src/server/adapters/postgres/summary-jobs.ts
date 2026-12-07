@@ -7,7 +7,7 @@ import { summarizeArticle } from '../../application/summarize-article.js';
 import { UsageAbortError, UsageAttemptError } from '../../application/usage.js';
 import type { RequestModel } from '../../application/score-context-request.js';
 import type { AiPort } from '../../ports/ai.js';
-import { isProcessableContentQuality } from '../../domain/content-quality.js';
+import { isSummarizableContentQuality } from '../../domain/content-quality.js';
 import { defaultSummaryPrompt, validateSummaryPrompt } from '../../../shared/summaries.js';
 import { startPollLoop } from './poll-loop.js';
 
@@ -59,7 +59,7 @@ export class SummaryRequests {
       const [article] = await tx.select({ id: articles.id, revision: articles.contentRevision }).from(articles).where(eq(articles.id, articleId)).for('update');
       if (!article) return { kind: 'not_found' as const };
       const [content] = await tx.select({ revision: articleContents.revision, quality: articleContents.quality }).from(articleContents).where(eq(articleContents.articleId, article.id));
-      if (!content || content.revision !== article.revision || !isProcessableContentQuality(content.quality)) return { kind: 'content_missing' as const };
+      if (!content || content.revision !== article.revision || !isSummarizableContentQuality(content.quality)) return { kind: 'content_missing' as const };
       // Checked under the article lock, so a summary that is being saved cannot slip in between check and insert.
       if (options.onlyIfNoSummary && (await tx.select({ id: articleSummaries.articleId }).from(articleSummaries).where(eq(articleSummaries.articleId, article.id))).length) return { kind: 'summary_exists' as const };
       const history = await tx.select().from(processingTasks).where(and(eq(processingTasks.articleId, article.id), eq(processingTasks.action, 'summary'))).orderBy(desc(processingTasks.generation));
@@ -102,7 +102,7 @@ export class SummaryJobs {
     };
     const [article] = await this.db.select({ title: articles.title, revision: articles.contentRevision }).from(articles).where(eq(articles.id, claimed.articleId));
     const [content] = await this.db.select().from(articleContents).where(eq(articleContents.articleId, claimed.articleId));
-    if (!article || !content || content.revision !== article.revision || !isProcessableContentQuality(content.quality)) return settle('needs_input', 'content_missing');
+    if (!article || !content || content.revision !== article.revision || !isSummarizableContentQuality(content.quality)) return settle('needs_input', 'content_missing');
     const { prompt } = await new SummarySettings(this.db).get();
     let outcome: Awaited<ReturnType<typeof summarizeArticle>>;
     try {
