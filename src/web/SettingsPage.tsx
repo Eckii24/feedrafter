@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { CatalogSettings } from './CatalogSettings';
 import { GeneralSettings } from './GeneralSettings';
+import { ProcessingSettings } from './ProcessingSettings';
 import { ScoreSettings } from './ScoreSettings';
 import { SourceSettings } from './SourceSettings';
 import { SummaryPromptSettings } from './SummaryPromptSettings';
@@ -11,10 +12,11 @@ const tabs = [
   { id: 'catalog', label: 'Kategorien & Schlagwörter' },
   { id: 'scores', label: 'Bewertungen' },
   { id: 'summary', label: 'Zusammenfassung' },
+  { id: 'processing', label: 'Verarbeitung' },
 ] as const;
 type TabId = (typeof tabs)[number]['id'];
 
-/** One settings page with five tabs, "Allgemein" first. Panels stay mounted so unsaved edits survive a tab switch. */
+/** One settings page with six tabs, "Allgemein" first. Panels stay mounted so unsaved edits survive a tab switch. */
 export function SettingsPage({ online, onBack }: { online: boolean; onBack: () => void }) {
   const [tab, setTab] = useState<TabId>('general');
   // Bumped when the vote half-life changes, so the tag list drops weights and cursors computed with the old one.
@@ -51,5 +53,6 @@ export function SettingsPage({ online, onBack }: { online: boolean; onBack: () =
     <div id="settings-panel-catalog" role="tabpanel" aria-labelledby="settings-tab-catalog" hidden={tab !== 'catalog'} tabIndex={0} className="pt-6"><CatalogSettings online={online} revision={halfLifeRevision} /></div>
     <div id="settings-panel-scores" role="tabpanel" aria-labelledby="settings-tab-scores" hidden={tab !== 'scores'} tabIndex={0} className="pt-6"><ScoreSettings online={online} /></div>
     <div id="settings-panel-summary" role="tabpanel" aria-labelledby="settings-tab-summary" hidden={tab !== 'summary'} tabIndex={0} className="pt-6"><SummaryPromptSettings online={online} /></div>
+    <div id="settings-panel-processing" role="tabpanel" aria-labelledby="settings-tab-processing" hidden={tab !== 'processing'} tabIndex={0} className="pt-6"><ProcessingSettings online={online} /></div>
   </main>;
 }

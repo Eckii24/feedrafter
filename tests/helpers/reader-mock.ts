@@ -1,5 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import type { SavedSummary } from '../../src/web/api.js';
+import { createProcessingState, handleProcessing } from './processing-api';
 
 /**
  * Stateful fake of the reader API for browser tests. Every request is recorded in `calls`
@@ -42,6 +43,8 @@ function createState(articles: MockArticle[]) {
     /** manualOffset by target id (tags, sources and categories share one id space in the mock). */
     offsets: {} as Record<string, number>,
     halfLifeDays: 90,
+    /** Limits, usage and import schedule behind the Verarbeitung tab; see processing-api.ts. */
+    processing: createProcessingState(),
     summaries: {} as Record<string, SavedSummary>,
     activity: {
       worker: { state: 'online', lastSeenAt: new Date().toISOString(), processing: 'enabled' },
@@ -175,6 +178,8 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
     if (method === 'GET' && path === '/api/v1/settings/sources') return json({ items: state.sources.map(source => ({ id: source.id, title: source.title, articleCount: state.articles.filter(item => item.sourceId === source.id).length, unreadCount: 0, defaultCategory: null, defaultTags: [], manualOffset: state.offsets[source.id] ?? 0 })) });
     if (method === 'GET' && path === '/api/v1/settings/source-permissions') return json({ sources: state.sources.map(source => ({ id: source.id, contextId: 'c', externalFeedId: source.id, title: source.title, override: null })), hostRules: [] });
     if (method === 'GET' && path === '/api/v1/settings/reader') return json(state.readerSettings);
+    const processed = handleProcessing(state.processing, method, path, url.searchParams, body);
+    if (processed) return json(processed.body, processed.status);
     const icon = /^\/api\/v1\/sources\/([^/]+)\/icon$/.exec(path);
     if (method === 'GET' && icon) {
       if (!state.sources.some(source => source.id === icon[1] && source.iconUrl)) return json({ error: { code: 'NOT_FOUND', message: 'No icon', requestId: 'r' } }, 404);
