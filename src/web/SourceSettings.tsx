@@ -143,8 +143,8 @@ export function SourceSettings({ online }: { online: boolean }) {
   const note = (value: Note | null | undefined) => value && (value.tone === 'error'
     ? <p role="alert" className="text-sm text-red-800">{value.text}</p>
     : <p role="status" className="text-sm text-emerald-800">{value.text}</p>);
-  const inputClass = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-500';
-  const primary = 'min-h-11 rounded-lg border border-brand-700 bg-brand-700 px-4 text-sm font-semibold text-white disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-600';
+  const inputClass = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-surface px-3 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-500';
+  const primary = 'min-h-11 rounded-lg border border-primary bg-primary px-4 text-sm font-semibold text-white disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-600';
   const chip = 'inline-flex max-w-full items-center rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-900 ring-1 ring-brand-100';
 
   const names = data ? displayNames(data.sources) : new Map<string, string>();
@@ -157,10 +157,10 @@ export function SourceSettings({ online }: { online: boolean }) {
       {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Änderungen an Quellen sind nicht möglich.</p>}
       {loading && <p role="status" className="text-sm text-slate-600">Quellen werden geladen…</p>}
       {error && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-red-800">{error}</p>
-        <button type="button" disabled={!online || !navigator.onLine || writing || loading} onClick={() => void load()} className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium">Erneut laden</button></div>}
+        <button type="button" disabled={!online || !navigator.onLine || writing || loading} onClick={() => void load()} className="min-h-11 rounded-lg border border-slate-300 bg-surface px-4 text-sm font-medium">Erneut laden</button></div>}
       {data && <>
-        {data.sources.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-slate-600">Keine Quellen.</p>}
-        <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">{data.sources.map(row => {
+        {data.sources.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-surface p-6 text-center text-slate-600">Keine Quellen.</p>}
+        <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-sm">{data.sources.map(row => {
           const name = names.get(row.id) ?? 'Unbenannte Quelle';
           const permission = data.permissions.sources.find(source => source.id === row.id);
           const weight = data.weights[row.id];
@@ -241,7 +241,7 @@ export function SourceSettings({ online }: { online: boolean }) {
             help="Gib einen Hostnamen wie beispiel.de ein, keine URL. Eine Regel für beispiel.de gilt nicht für www.beispiel.de. Andere Hosts in Links oder Weiterleitungen brauchen eigene Regeln. Ohne Regel gilt „verboten“; für den Original-Host hat eine Quellen-Freigabe Vorrang."
             action={<AddButton label="Host-Regel" disabled={locked} onClick={() => { setHostNote(null); setHostOpen(true); }} />} />
           {data.permissions.hostRules.length === 0 ? <p className="text-sm text-slate-500">Keine Host-Regeln.</p> :
-            <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white text-sm">{data.permissions.hostRules.map(rule => <li key={rule.host} className="flex flex-wrap justify-between gap-2 px-4 py-2 break-all">
+            <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-surface text-sm">{data.permissions.hostRules.map(rule => <li key={rule.host} className="flex flex-wrap justify-between gap-2 px-4 py-2 break-all">
               <span>{rule.host}</span><span className="text-slate-600">{rule.allowed ? 'erlaubt' : 'verboten'}</span></li>)}</ul>}
           {hostOpen && <Modal title="Neue Host-Regel" onClose={() => setHostOpen(false)}>
             <form className="space-y-4" onSubmit={event => void saveHost(event)}>
@@ -249,7 +249,7 @@ export function SourceSettings({ online }: { online: boolean }) {
               <div className="flex min-w-0 flex-col gap-1"><label htmlFor="host-permission" className="text-sm font-medium text-slate-700">Freigabe</label><select id="host-permission" value={hostAllowed} disabled={locked} onChange={event => setHostAllowed(event.target.value as 'allow' | 'deny')} className={inputClass}><option value="allow">Erlauben</option><option value="deny">Verbieten</option></select></div>
               {hostNote?.tone === 'error' && note(hostNote)}
               <div className="flex flex-wrap justify-end gap-2">
-                <button type="button" onClick={() => setHostOpen(false)} className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 hover:bg-slate-50">Abbrechen</button>
+                <button type="button" onClick={() => setHostOpen(false)} className="min-h-11 rounded-lg border border-slate-300 bg-surface px-4 text-sm font-medium text-slate-800 hover:bg-slate-50">Abbrechen</button>
                 <button type="submit" disabled={locked || !host.trim()} className={primary}>Host-Regel speichern</button>
               </div>
             </form>

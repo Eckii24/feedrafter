@@ -8,8 +8,8 @@ const dot: Record<Tone, string> = { ok: 'bg-emerald-400', idle: 'bg-slate-400', 
 
 export function ActivityButton({ summary, open, onToggle }: { summary: { tone: Tone; label: string }; open: boolean; onToggle(): void }) {
   return <button id="nav-activity" type="button" aria-expanded={open} aria-controls="activity-panel" onClick={onToggle}
-    className="inline-flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-2 text-sm text-white hover:bg-white/10">
-    <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${dot[summary.tone]}`} />
+    className="inline-flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-3 text-sm text-white hover:bg-white/10 sm:px-2">
+    <span aria-hidden="true" className={`mx-[0.3125rem] size-2.5 shrink-0 rounded-full ${dot[summary.tone]}`} />
     <span className="truncate"><span className="sm:sr-only">Aktivität: </span>{summary.label}</span>
   </button>;
 }
@@ -27,7 +27,7 @@ export function ActivityPanel({ activity, failed, onClose }: PanelProps) {
   }, [onClose]);
   const run = activity?.import;
   return <section id="activity-panel" role="dialog" aria-modal="false" aria-labelledby="activity-heading"
-    className="absolute inset-x-2 top-full z-40 mt-2 max-h-[75vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 text-slate-900 shadow-xl sm:inset-x-auto sm:right-6 sm:w-[30rem]">
+    className="absolute inset-x-2 top-full z-40 mt-2 max-h-[75vh] overflow-y-auto rounded-xl border border-slate-200 bg-surface p-4 text-slate-900 shadow-xl sm:inset-x-auto sm:right-6 sm:w-[30rem]">
     <div className="flex items-start justify-between gap-3">
       <h2 id="activity-heading" tabIndex={-1} className="text-base font-semibold focus:outline-none">Aktivität</h2>
       <button type="button" onClick={onClose} className="min-h-11 rounded-lg px-3 text-sm text-brand-800 hover:bg-brand-50">Schließen</button>

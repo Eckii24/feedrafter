@@ -111,7 +111,7 @@ function CategorySection({ online, revision, openId, onOpen, barSlot }: SectionP
     {loadError && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-red-800">{loadError}</p>
       <button type="button" disabled={!online} onClick={() => void load()} className={secondary}>Erneut laden</button></div>}
     {items.length === 0 && !loadError && <p className="text-sm text-slate-500">Noch keine Kategorien.</p>}
-    {items.length > 0 && <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">{items.map(item => {
+    {items.length > 0 && <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-sm">{items.map(item => {
       const isOpen = openId === item.id;
       const panelId = `category-panel-${item.id}`;
       const draft = drafts[item.id] ?? {};

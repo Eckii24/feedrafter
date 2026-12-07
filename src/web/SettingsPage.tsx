@@ -44,7 +44,7 @@ export function SettingsPage({ online, onBack }: { online: boolean; onBack: () =
   return <main className="mx-auto w-full max-w-5xl px-3 py-4 sm:px-6">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold text-slate-900 focus:outline-none">Einstellungen</h1>
-      <button type="button" onClick={onBack} className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 hover:bg-slate-50">← Zurück zur Liste</button>
+      <button type="button" onClick={onBack} className="min-h-11 rounded-lg border border-slate-300 bg-surface px-4 text-sm font-medium text-slate-800 hover:bg-slate-50">← Zurück zur Liste</button>
     </div>
     <div role="tablist" aria-label="Einstellungsbereiche" className="mt-4 flex flex-wrap gap-1 border-b border-slate-300">
       {tabs.map((item, index) => <button key={item.id} type="button" role="tab" id={`settings-tab-${item.id}`} aria-selected={tab === item.id} aria-controls={`settings-panel-${item.id}`}

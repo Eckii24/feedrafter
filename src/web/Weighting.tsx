@@ -6,8 +6,8 @@ import type { PreferenceKind } from './preferences';
 type Vote = { articleId: string; title: string | null; value: -1 | 0 | 1; votedAt: string; contribution: number };
 type Votes = { items: Vote[]; truncated: boolean };
 
-const toggle = 'inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50';
-const removeButton = 'min-h-11 shrink-0 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 sm:min-h-9';
+const toggle = 'inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50';
+const removeButton = 'min-h-11 shrink-0 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 sm:min-h-9';
 
 function Marker({ value }: { value: Vote['value'] }) {
   if (value === 1) return <span role="img" aria-label="Mehr davon">👍</span>;
@@ -68,7 +68,7 @@ function VoteList({ kind, id, name, online, disabled, toggleRef, onChanged }: {
     <p role="status" className={status ? 'text-sm text-emerald-800' : 'sr-only'}>{status}</p>
     {!votes ? !error && <p role="status" className="text-sm text-slate-600">Stimmen werden geladen…</p>
       : votes.items.length === 0 ? <p className="text-sm text-slate-600">Keine Stimmen.</p>
-      : <ul ref={list} aria-label={`Stimmen für ${name}`} className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white px-3">
+      : <ul ref={list} aria-label={`Stimmen für ${name}`} className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-surface px-3">
         {votes.items.map((vote, index) => <li key={vote.articleId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-1">
           <div className="min-w-0">
             <p className="wrap-anywhere text-sm font-medium text-slate-900">{vote.title || 'Ohne Titel'}</p>

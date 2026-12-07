@@ -3,9 +3,10 @@ import { safeLink, type Article } from './api';
 import { ArticleScores, type ListScoreResult } from './ArticleScores';
 import { dateText } from './format';
 import type { Filters, OnFilter, ScoreOption } from './data';
-import { BookmarkIcon, ExternalLinkIcon, MailCheckIcon, MailIcon, MailOpenIcon, SendIcon, StarIcon } from './icons';
+import { BookmarkIcon, ExternalLinkIcon, MailCheckIcon, MailIcon, MailOpenIcon, PlayIcon, SendIcon, SparklesIcon, StarIcon } from './icons';
 import type { KarakeepState } from './api';
 import { SourceIcon } from './SourceIcon';
+import { useWide } from './media';
 
 type Props = {
   article: Article; expanded: boolean; online: boolean; busy: boolean; sourceName: string; sourceIcon: string | null; filters: Filters; onFilter: OnFilter;
@@ -14,7 +15,8 @@ type Props = {
   selected: boolean; onSelect(article: Article, selected: boolean): void;
   /** Absent while Karakeep is not configured: the row then shows no Karakeep action. */
   karakeep?: { state: KarakeepState; canSave: boolean; busy: boolean; onSave(article: Article): void };
-  children?: ReactNode;
+  /** The detail, rendered while expanded. Narrow screens hand it the row actions to show at its top. */
+  children?: (actions: ReactNode) => ReactNode;
 };
 
 const karakeepTitle: Record<KarakeepState, string> = { none: 'In Karakeep speichern', pending: 'Wird in Karakeep gespeichert…', saved: 'In Karakeep gespeichert', uncertain: 'Karakeep-Ergebnis unklar – bitte in Karakeep nachsehen' };
@@ -31,9 +33,16 @@ function FilterChip({ label, aria, pressed, disabled, tone, ring, onClick }: { l
   </button>;
 }
 
+/** Small state icon for the compact meta line on narrow screens, where the action buttons sit in the detail. */
+function Status({ label, tone, children }: { label: string; tone: string; children: ReactNode }) {
+  return <span role="img" aria-label={label} className={`inline-flex shrink-0 [&_svg]:size-3.5 ${tone}`}>{children}</span>;
+}
+
 /**
  * One list row: selection box, clickable title area (aria-expanded) plus icon actions for read, favorite, mail, Karakeep and
  * the original. When expanded, the detail follows below a divider; the accent stripe spans title and detail.
+ * Narrow screens get a compact row: one plain meta line with state icons, scores as dots behind the title and only the
+ * read toggle beside it; the other actions open with the detail, the filters live there and in the filter panel.
  */
 export function ArticleRow({ article, expanded, online, busy, sourceName, sourceIcon, filters, onFilter, scores, scoresFailed, definitions, onToggle, onRead, onFavorite, onMail, selected, onSelect, karakeep, children }: Props) {
   const panelId = `article-panel-${article.id}`;
@@ -42,65 +51,89 @@ export function ArticleRow({ article, expanded, online, busy, sourceName, source
   const title = article.title || 'Ohne Titel';
   const disabled = !online || busy;
   const sourceSelected = !!article.sourceId && filters.sources.includes(article.sourceId);
-  return <li className={`border-b border-l-4 border-b-slate-200 last:border-b-0 ${expanded ? 'border-l-brand-600 bg-brand-50/40' : selected ? 'border-l-transparent bg-brand-50/30' : 'border-l-transparent bg-white'}`} data-article-id={article.id}>
-    <div className="grid grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center">
-      <label title={selected ? 'Auswahl aufheben' : 'Auswählen'} className="flex w-11 cursor-pointer items-start justify-center pt-2.5 sm:items-center sm:pt-0">
+  const date = dateText(article.publishedAt || article.importedAt);
+  const scoresUnavailable = !scores && (!online || scoresFailed);
+  const wide = useWide();
+  const actions = <>
+    <button type="button" aria-label="Favorit" aria-describedby={titleId} aria-pressed={article.isFavorite} disabled={disabled} onClick={() => onFavorite(article)}
+      title={article.isFavorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}
+      className={`${quiet} ${article.isFavorite ? 'text-amber-600' : 'text-slate-500'}`}>
+      <StarIcon filled={article.isFavorite} />
+    </button>
+    {article.mailState === 'sent'
+      ? <span title="Versendet" className={`${action} text-slate-500`}><MailCheckIcon /><span className="sr-only">Versendet</span></span>
+      : <button type="button" aria-label="Für Mail" aria-describedby={titleId} aria-pressed={article.mailState === 'selected'} disabled={disabled} onClick={() => onMail(article)}
+          title={article.mailState === 'selected' ? 'Für Mail vorgemerkt – Auswahl aufheben' : 'Für Mail vormerken'}
+          className={article.mailState === 'selected' ? `${action} bg-primary text-white hover:bg-primary-hover` : `${quiet} text-slate-500`}>
+          <SendIcon />
+        </button>}
+    {karakeep && (karakeep.state === 'none'
+      ? <button type="button" aria-label="In Karakeep speichern" aria-describedby={titleId} disabled={disabled || karakeep.busy || !karakeep.canSave} onClick={() => karakeep.onSave(article)}
+          title={karakeep.canSave ? 'In Karakeep speichern (markiert als gelesen)' : 'Keine geeignete Adresse für Karakeep'} className={`${quiet} text-slate-500`}>
+          <BookmarkIcon />
+        </button>
+      : <span role="img" aria-label={karakeepTitle[karakeep.state]} title={karakeepTitle[karakeep.state]}
+          className={`${action} ${karakeep.state === 'saved' ? 'text-brand-700' : karakeep.state === 'pending' ? 'animate-pulse text-brand-600' : 'text-amber-600'}`}>
+          <BookmarkIcon filled={karakeep.state !== 'uncertain'} />
+        </span>)}
+    {link
+      ? <a href={link} target="_blank" rel="noopener noreferrer" aria-label={`Original öffnen: ${title}`} title="Original öffnen (neuer Tab)" className={`${quiet} text-brand-700`}><ExternalLinkIcon /></a>
+      : <span aria-hidden="true" className="size-11 shrink-0 sm:size-9" />}
+  </>;
+  return <li className={`border-b border-l-4 border-b-slate-200 last:border-b-0 ${expanded ? 'border-l-brand-600 bg-brand-50/40' : selected ? 'border-l-transparent bg-brand-50/30' : 'border-l-transparent bg-surface'}`} data-article-id={article.id}>
+    <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start sm:items-center">
+      <label title={selected ? 'Auswahl aufheben' : 'Auswählen'} className="flex w-11 cursor-pointer items-start justify-center self-stretch pt-3 sm:items-center sm:pt-0">
         <input type="checkbox" checked={selected} onChange={event => onSelect(article, event.target.checked)} aria-describedby={titleId}
           aria-label="Auswählen" className="size-5 cursor-pointer accent-brand-700" />
       </label>
-      <div className="min-w-0 pr-4 pb-2 sm:py-2">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+      <div className="min-w-0 pt-2 sm:pr-4 sm:pb-2">
+        {wide ? <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
           {article.sourceId ? <button type="button" aria-label={`Nach Quelle filtern: ${sourceName}`} aria-pressed={sourceSelected} title={sourceSelected ? 'Quellenfilter entfernen' : 'Nach dieser Quelle filtern'} disabled={!online}
             onClick={() => { if (article.sourceId) onFilter({ sources: [article.sourceId] }); }}
-            className={`inline-flex min-h-11 min-w-0 items-center gap-1.5 rounded px-1 text-left font-medium text-brand-700 underline decoration-brand-200 underline-offset-2 hover:bg-brand-100 disabled:opacity-70 sm:min-h-7 ${sourceSelected ? 'bg-brand-100' : ''}`}>
+            className={`inline-flex min-h-7 min-w-0 items-center gap-1.5 rounded px-1 text-left font-medium text-brand-700 underline decoration-brand-200 underline-offset-2 hover:bg-brand-100 disabled:opacity-70 ${sourceSelected ? 'bg-brand-100' : ''}`}>
             <SourceIcon key={sourceIcon ?? ''} src={sourceIcon} /><span className="min-w-0 wrap-anywhere">{sourceName}</span>
-          </button> : <span className="inline-flex min-h-11 items-center gap-1.5 font-medium sm:min-h-7"><SourceIcon src={null} />{sourceName}</span>}
-          <span aria-hidden="true">·</span><span>{dateText(article.publishedAt || article.importedAt)}</span>
+          </button> : <span className="inline-flex min-h-7 items-center gap-1.5 font-medium"><SourceIcon src={null} />{sourceName}</span>}
+          <span aria-hidden="true">·</span><span>{date}</span>
           {article.category && <FilterChip label={article.category.label} aria={`Nach Kategorie filtern: ${article.category.label}`} pressed={filters.categories.includes(article.category.id)} disabled={!online} tone="bg-brand-50 text-brand-800" ring="ring-brand-100" onClick={() => onFilter({ categories: [article.category!.id] })} />}
           {article.kind === 'video' && <FilterChip label="Video" aria="Nach Videos filtern" pressed={filters.kind === 'video'} disabled={!online} tone="bg-violet-50 text-violet-800" ring="ring-violet-200" onClick={() => onFilter({ kind: 'video' })} />}
           {article.hasSummary && <FilterChip label="Zusammenfassung" aria="Nach Zusammenfassung filtern" pressed={filters.summary === 'with'} disabled={!online} tone="bg-sky-50 text-sky-800" ring="ring-sky-200" onClick={() => onFilter({ summary: 'with' })} />}
           {article.hasFeedback && <FilterChip label="Feedback" aria="Nach Feedback filtern" pressed={filters.feedback === 'with'} disabled={!online} tone="bg-emerald-50 text-emerald-900" ring="ring-emerald-200" onClick={() => onFilter({ feedback: 'with' })} />}
-        </div>
+        </div> : <div className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
+          <SourceIcon key={sourceIcon ?? ''} src={sourceIcon} />
+          <span className="min-w-0 truncate font-medium text-slate-600">{sourceName}</span>
+          <span aria-hidden="true">·</span><span className="shrink-0">{date}</span>
+          {article.category && <><span aria-hidden="true">·</span><span className="min-w-0 shrink-[3] truncate text-brand-800">{article.category.label}</span></>}
+          <span className="ml-auto flex shrink-0 items-center gap-1 pl-1">
+            {article.kind === 'video' && <Status label="Video" tone="text-violet-700"><PlayIcon /></Status>}
+            {article.hasSummary && <Status label="Mit Zusammenfassung" tone="text-sky-700"><SparklesIcon /></Status>}
+            {article.isFavorite && <Status label="Favorit" tone="text-amber-600"><StarIcon filled /></Status>}
+            {article.mailState === 'selected' && <Status label="Für Mail vorgemerkt" tone="text-brand-700"><SendIcon /></Status>}
+            {article.mailState === 'sent' && <Status label="Versendet" tone="text-slate-500"><MailCheckIcon /></Status>}
+            {karakeep && karakeep.state !== 'none' && <Status label={karakeepTitle[karakeep.state]} tone={karakeep.state === 'uncertain' ? 'text-amber-600' : 'text-brand-700'}><BookmarkIcon filled={karakeep.state !== 'uncertain'} /></Status>}
+          </span>
+        </div>}
         <button type="button" aria-expanded={expanded} aria-controls={panelId} onClick={() => onToggle(article.id)}
-          className="block min-h-11 w-full min-w-0 cursor-pointer text-left sm:min-h-8">
-        <span id={titleId} className={`mt-1 block break-words text-[0.98rem] leading-snug ${article.isRead ? 'font-normal text-slate-500' : 'font-semibold text-slate-900'}`}>{title}</span>
-        <span className="mt-2 flex flex-wrap items-center gap-1.5">
-          <ArticleScores scores={scores} definitions={definitions} unavailable={!scores && (!online || scoresFailed)} />
-        </span>
+          className="block min-h-11 w-full min-w-0 cursor-pointer pb-2 text-left sm:min-h-8 sm:pb-0">
+          <span className={`mt-0.5 block break-words text-[0.98rem] leading-snug sm:mt-1 ${article.isRead ? 'font-normal text-slate-500' : 'font-semibold text-slate-900'}`}>
+            <span id={titleId}>{title}</span>
+            {!wide && <>{' '}<ArticleScores dots scores={scores} definitions={definitions} unavailable={scoresUnavailable} /></>}
+          </span>
+          {wide && <span className="mt-2 flex flex-wrap items-center gap-1.5">
+            <ArticleScores scores={scores} definitions={definitions} unavailable={scoresUnavailable} />
+          </span>}
         </button>
       </div>
-      <div className="col-span-2 flex items-center justify-end gap-0.5 px-3 pb-2 sm:col-span-1 sm:pr-3 sm:pb-0">
+      <div className="flex items-center gap-0.5 pt-1 pr-1 sm:pt-0 sm:pr-3">
         <button type="button" aria-label="Als gelesen markieren" aria-describedby={titleId} aria-pressed={article.isRead} disabled={disabled} onClick={() => onRead(article)}
           title={article.isRead ? 'Gelesen – als ungelesen markieren' : 'Ungelesen – als gelesen markieren'}
           className={`${quiet} ${article.isRead ? 'text-slate-500' : 'text-orange-600'}`}>
           {article.isRead ? <MailOpenIcon /> : <MailIcon />}
         </button>
-        <button type="button" aria-label="Favorit" aria-describedby={titleId} aria-pressed={article.isFavorite} disabled={disabled} onClick={() => onFavorite(article)}
-          title={article.isFavorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}
-          className={`${quiet} ${article.isFavorite ? 'text-amber-600' : 'text-slate-500'}`}>
-          <StarIcon filled={article.isFavorite} />
-        </button>
-        {article.mailState === 'sent'
-          ? <span title="Versendet" className={`${action} text-slate-500`}><MailCheckIcon /><span className="sr-only">Versendet</span></span>
-          : <button type="button" aria-label="Für Mail" aria-describedby={titleId} aria-pressed={article.mailState === 'selected'} disabled={disabled} onClick={() => onMail(article)}
-              title={article.mailState === 'selected' ? 'Für Mail vorgemerkt – Auswahl aufheben' : 'Für Mail vormerken'}
-              className={article.mailState === 'selected' ? `${action} bg-brand-700 text-white hover:bg-brand-800` : `${quiet} text-slate-500`}>
-              <SendIcon />
-            </button>}
-        {karakeep && (karakeep.state === 'none'
-          ? <button type="button" aria-label="In Karakeep speichern" aria-describedby={titleId} disabled={disabled || karakeep.busy || !karakeep.canSave} onClick={() => karakeep.onSave(article)}
-              title={karakeep.canSave ? 'In Karakeep speichern (markiert als gelesen)' : 'Keine geeignete Adresse für Karakeep'} className={`${quiet} text-slate-500`}>
-              <BookmarkIcon />
-            </button>
-          : <span role="img" aria-label={karakeepTitle[karakeep.state]} title={karakeepTitle[karakeep.state]}
-              className={`${action} ${karakeep.state === 'saved' ? 'text-brand-700' : karakeep.state === 'pending' ? 'animate-pulse text-brand-600' : 'text-amber-600'}`}>
-              <BookmarkIcon filled={karakeep.state !== 'uncertain'} />
-            </span>)}
-        {link
-          ? <a href={link} target="_blank" rel="noopener noreferrer" aria-label={`Original öffnen: ${title}`} title="Original öffnen (neuer Tab)" className={`${quiet} text-brand-700`}><ExternalLinkIcon /></a>
-          : <span aria-hidden="true" className="size-11 shrink-0 sm:size-9" />}
+        {wide && actions}
       </div>
     </div>
-    {expanded && <section id={panelId} aria-labelledby={titleId} className="mr-4 ml-3 border-t border-slate-300 pt-4 pb-5 sm:mr-5 sm:ml-11">{children}</section>}
+    {expanded && <section id={panelId} aria-labelledby={titleId} className="mr-4 ml-3 border-t border-slate-300 pt-4 pb-5 sm:mr-5 sm:ml-11">
+      {children?.(wide ? null : <div role="group" aria-label="Aktionen" className="-my-1 flex items-center gap-1">{actions}</div>)}
+    </section>}
   </li>;
 }

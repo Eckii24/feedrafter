@@ -8,7 +8,7 @@ export function ActionBar({ label, children }: { label: string; children: ReactN
   return <>
     <div aria-hidden="true" className="h-20" />
     <div role="region" aria-label={label}
-      className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_12px_rgba(15,23,42,0.08)] backdrop-blur">
+      className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-surface/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_12px_rgba(15,23,42,0.08)] backdrop-blur">
       <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-end gap-2 px-3 py-2 sm:px-6">{children}</div>
     </div>
   </>;

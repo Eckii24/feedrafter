@@ -142,7 +142,7 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot, policy,
     <SectionHeader id="tags-heading" headingRef={heading} title="Schlagwörter" description="Öffne ein Schlagwort, um Name, Gewicht, Stimmen, Archivierung und Zusammenführen zu bearbeiten."
       help="Das Gewicht ergibt sich aus den abklingenden Stimmen und einem festen manuellen Ausgleich. Bewertungen erhalten diese Gewichte nur, wenn „Schlagwort-Gewichte einbeziehen“ aktiv ist. Archivierte Schlagwörter werden nicht mehr vergeben und können nicht zusammengeführt werden. Sie sind in der Liste ausgeblendet, bis du sie einblendest."
       action={<CreateForm label="Neues Schlagwort" trigger="Schlagwort" button="Schlagwort anlegen" disabled={locked} error={notes.create?.text} create={create} />} />
-    <details className="rounded-xl border border-slate-200 bg-white px-3" onToggle={event => {
+    <details className="rounded-xl border border-slate-200 bg-surface px-3" onToggle={event => {
       if (event.currentTarget.open && online) void loadSuggestions();
     }}>
       <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-brand-800">Bereinigungsvorschläge</summary>
@@ -177,7 +177,7 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot, policy,
     {loading && online && <p role="status" className="text-sm text-slate-600">Schlagwörter werden geladen…</p>}
     {page && <>
       {!page.items.length && <p className="text-sm text-slate-500">Keine Schlagwörter gefunden.</p>}
-      {page.items.length > 0 && <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">{page.items.map(tag => {
+      {page.items.length > 0 && <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-sm">{page.items.map(tag => {
         const isOpen = openId === tag.id;
         const panelId = `tag-panel-${tag.id}`;
         const draft = drafts[tag.id] ?? {};

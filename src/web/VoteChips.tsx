@@ -24,9 +24,9 @@ const spoken = (chip: Chip) => `${kinds[chip.type].noun}: ${chip.label}${chip.de
 
 const pill = 'inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-sm';
 const tone = (chip: Chip, open: boolean) => chip.detached ? `border border-dashed bg-slate-100 text-slate-700 ${open ? 'border-brand-700' : 'border-slate-400'}`
-  : `${chip.type === 'category' ? 'bg-brand-50 text-brand-900' : 'bg-white text-slate-900'} ${open ? 'ring-2 ring-brand-700' : chip.type === 'category' ? 'ring-1 ring-brand-200' : 'ring-1 ring-slate-300'}`;
+  : `${chip.type === 'category' ? 'bg-brand-50 text-brand-900' : 'bg-surface text-slate-900'} ${open ? 'ring-2 ring-brand-700' : chip.type === 'category' ? 'ring-1 ring-brand-200' : 'ring-1 ring-slate-300'}`;
 const action = 'inline-flex min-h-11 items-center justify-center rounded-lg border px-3 text-sm font-medium sm:min-h-9';
-const choice = (on: boolean) => `${action} ${on ? 'border-brand-700 bg-brand-700 text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`;
+const choice = (on: boolean) => `${action} ${on ? 'border-primary bg-primary text-white' : 'border-slate-300 bg-surface text-slate-800 hover:bg-slate-50'}`;
 
 function PillContent({ chip, icon }: { chip: Chip; icon: string | null }) {
   return <>
@@ -153,7 +153,7 @@ export function VoteChips({ article, online, token, version, filters, sourceIcon
   function panelFor(chip: Chip): ReactNode {
     const { noun, filter, applied } = kinds[chip.type];
     const on = applied(filters, chip.id);
-    return <div ref={panel} id={`${baseId}-${chip.key}`} role="group" aria-label={`Aktionen für ${noun} ${chip.label}`} className="mt-1 mb-2 rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
+    return <div ref={panel} id={`${baseId}-${chip.key}`} role="group" aria-label={`Aktionen für ${noun} ${chip.label}`} className="mt-1 mb-2 rounded-lg border border-slate-200 bg-surface p-3 shadow-sm">
       <p className="wrap-anywhere text-sm text-slate-700"><span className="font-medium text-slate-900">{noun} „{chip.label}“</span>{chip.weight === null ? ': Auffangkategorie, Stimmen sind nicht möglich.' : `: ${voteText(chip.value)}, Gewicht ${signedWeight(chip.weight)}`}</p>
       <div className={`mt-2 flex flex-wrap gap-2 ${busy ? 'opacity-70' : ''}`}>
         {chip.weight !== null && !chip.detached && <>

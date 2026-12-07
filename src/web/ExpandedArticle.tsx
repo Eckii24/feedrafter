@@ -13,10 +13,12 @@ import { VideoPlayer } from './VideoPlayer';
 import { VoteChips } from './VoteChips';
 
 const section = 'border-t border-slate-200 pt-4 first:border-t-0 first:pt-0';
-const button = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50';
+const button = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50';
 
 type Props = {
   article: Article; online: boolean; token: number;
+  /** Row actions shown at the top on narrow screens, where the collapsed row only keeps the read toggle. */
+  actions?: ReactNode;
   scores: { id: string; name: string }[];
   karakeep: KarakeepApi;
   filters: Filters; sourceIcon: string | null; onFilter: OnFilter;
@@ -25,10 +27,11 @@ type Props = {
 };
 
 /**
- * Detail under a list row. Read, mail and the original link live in the row, so they are not repeated here.
+ * Detail under a list row. Read, mail and the original link live in the row, so they are not repeated here (narrow
+ * screens pass them in as `actions`).
  * Saving to Karakeep lives in the row; here only its status shows. Order: video, Karakeep status with the action menu, summary, scores (with source, category and tags), raw text, history.
  */
-export function ExpandedArticle({ article, online, token, scores, karakeep, filters, sourceIcon, onFilter, onCategoryChanged, onFeedbackChanged }: Props) {
+export function ExpandedArticle({ article, online, token, actions, scores, karakeep, filters, sourceIcon, onFilter, onCategoryChanged, onFeedbackChanged }: Props) {
   const summary = useSummary(article.id, online, token, article.hasSummary);
   const [rawOpen, setRawOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -40,6 +43,7 @@ export function ExpandedArticle({ article, online, token, scores, karakeep, filt
   return <div className="space-y-4">
     {article.kind === 'video' && <div className={section}><VideoPlayer url={article.url} title={article.title} /></div>}
     <div className={`${section} flex flex-wrap items-center gap-x-3 gap-y-2`}>
+      {actions}
       <p role="status" aria-live="polite" className="min-w-0 flex-1 text-sm text-slate-700">{karakeepText}</p>
       <ActionMenu>
         {summary.hasSavedSummary && <SummaryRequestAction state={summary} online={online} />}
@@ -84,9 +88,9 @@ function ActionMenu({ children }: { children: ReactNode }) {
     return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', close); };
   }, [open]);
   return <details ref={ref} onToggle={event => setOpen(event.currentTarget.open)} className="relative ml-auto">
-    <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 [&::-webkit-details-marker]:hidden">
-      <MoreIcon />Weitere Aktionen
+    <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 [&::-webkit-details-marker]:hidden">
+      <MoreIcon /><span className="sr-only sm:not-sr-only">Weitere Aktionen</span>
     </summary>
-    <div className="absolute right-0 top-full z-20 mt-2 w-[min(24rem,calc(100vw-2rem))] space-y-4 rounded-xl bg-white p-4 shadow-lg ring-1 ring-slate-200">{children}</div>
+    <div className="absolute right-0 top-full z-20 mt-2 w-[min(24rem,calc(100vw-2rem))] space-y-4 rounded-xl bg-surface p-4 shadow-lg ring-1 ring-slate-200">{children}</div>
   </details>;
 }

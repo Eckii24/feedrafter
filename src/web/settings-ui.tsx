@@ -6,9 +6,9 @@ import { without } from './settings-logic';
 export type Note = { tone: 'ok' | 'error'; text: string };
 
 export const field = 'wrap-anywhere flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-700';
-export const input = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900 disabled:bg-slate-100 disabled:text-slate-500';
-export const primary = 'min-h-11 shrink-0 rounded-lg border border-brand-700 bg-brand-700 px-4 text-sm font-semibold text-white disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-600';
-export const secondary = 'min-h-11 shrink-0 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50';
+export const input = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-normal text-slate-900 disabled:bg-slate-100 disabled:text-slate-500';
+export const primary = 'min-h-11 shrink-0 rounded-lg border border-primary bg-primary px-4 text-sm font-semibold text-white disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-600';
+export const secondary = 'min-h-11 shrink-0 rounded-lg border border-slate-300 bg-surface px-4 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50';
 export const badge = 'inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1';
 export const archivedBadge = `${badge} bg-amber-50 text-amber-900 ring-amber-200`;
 export const protectedBadge = `${badge} bg-brand-50 text-brand-900 ring-brand-100`;
@@ -25,7 +25,7 @@ export function SettingHelp({ topic, beside, children }: { topic: string; beside
       <button type="button" aria-label={`Info: ${topic}`} aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}
         onKeyDown={event => { if (open && event.key === 'Escape') { event.stopPropagation(); setOpen(false); } }}
         className="grid size-11 shrink-0 place-items-center rounded-lg text-brand-700 hover:bg-brand-100 focus-visible:ring-2 focus-visible:ring-brand-700 sm:size-8">
-        <span aria-hidden="true" className={`grid size-5 place-items-center rounded-full border border-current text-xs font-semibold ${open ? 'bg-brand-700 text-white' : ''}`}>i</span>
+        <span aria-hidden="true" className={`grid size-5 place-items-center rounded-full border border-current text-xs font-semibold ${open ? 'bg-primary text-white' : ''}`}>i</span>
       </button>
     </div>
     <p id={id} hidden={!open} className="mt-1 wrap-anywhere rounded-lg bg-brand-50 px-3 py-2 text-sm font-normal text-brand-900 ring-1 ring-brand-100">{children}</p>
@@ -146,7 +146,7 @@ export function Modal({ title, onClose, children, wide = false }: { title: strin
   }, []);
   return <dialog ref={ref} aria-labelledby={headingId} onCancel={event => { event.preventDefault(); onClose(); }}
     onClick={event => { if (event.target === ref.current) onClose(); }}
-    className={`m-auto max-h-[90dvh] w-[calc(100vw-1.5rem)] overflow-auto rounded-xl bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-900/40 ${wide ? 'max-w-3xl' : 'max-w-lg'}`}>
+    className={`m-auto max-h-[90dvh] w-[calc(100vw-1.5rem)] overflow-auto rounded-xl bg-surface p-0 text-slate-900 shadow-xl backdrop:bg-black/50 ${wide ? 'max-w-3xl' : 'max-w-lg'}`}>
     <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
       <h2 id={headingId} className="text-base font-semibold">{title}</h2>
       <button type="button" aria-label="Schließen" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 sm:size-9">
@@ -160,7 +160,7 @@ export function Modal({ title, onClose, children, wide = false }: { title: strin
 /** The "+" button that opens a create dialog; one look for every list. */
 export function AddButton({ label, disabled, onClick, buttonRef }: { label: string; disabled?: boolean; onClick: () => void; buttonRef?: (node: HTMLButtonElement | null) => void }) {
   return <button ref={buttonRef} type="button" disabled={disabled} onClick={onClick} aria-label={`${label} hinzufügen`} title={`${label} hinzufügen`}
-    className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-brand-700 bg-brand-700 px-3 text-sm font-semibold text-white hover:bg-brand-800 disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-600">
+    className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-primary bg-primary px-3 text-sm font-semibold text-white hover:bg-primary-hover disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-600">
     <span aria-hidden="true" className="text-lg leading-none">+</span>{label}
   </button>;
 }

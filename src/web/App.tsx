@@ -9,6 +9,7 @@ import { CheckIcon, RefreshIcon } from './icons';
 import { pullThreshold, usePullToRefresh } from './pull';
 import { ReaderHeader } from './ReaderHeader';
 import { SettingsPage } from './SettingsPage';
+import { useTheme } from './theme';
 import { Toolbar } from './Toolbar';
 import { defaultFilters, message, toggleFilters, useActivity, useArticleList, useCatalogOptions, useListScores, useReaderViews, useScoreOptions, useSources, type Filters, type OnFilter, type ReaderView } from './data';
 import { useLiveUpdates, useOnline, type Changes } from './live';
@@ -18,6 +19,7 @@ type View = 'reader' | 'settings';
 
 export default function App() {
   const online = useOnline();
+  const [theme, setTheme] = useTheme();
   const [view, setView] = useState<View>('reader');
   const [filters, setFilters] = useState<Filters>(defaultFilters);
   // The first saved view is the start view. The list waits until the views arrived or failed.
@@ -244,13 +246,13 @@ export default function App() {
 
   if (view === 'settings') return <div className="min-h-screen bg-slate-100 text-slate-900"><SettingsPage online={online} onBack={backToReader} /></div>;
 
-  const pager = 'inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 font-medium disabled:opacity-50';
+  const pager = 'inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 bg-surface px-3 font-medium disabled:opacity-50';
   return <div className="min-h-screen bg-slate-100 text-slate-900">
     <ReaderHeader summary={summary} activity={activity} activityFailed={activityFailed} online={online} importing={importing}
-      listStale={listStale} refreshing={list.loading || !defaultsApplied} onRefresh={refreshList}
+      listStale={listStale} refreshing={list.loading || !defaultsApplied} onRefresh={refreshList} theme={theme} onTheme={setTheme}
       onImport={() => void startImport()} onSettings={() => setView('settings')} />
     {pull > 0 && <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 z-20 flex justify-center" style={{ top: `${3.5 + pull / 16}rem` }}>
-      <span className={`grid size-10 place-items-center rounded-full bg-white shadow-md ring-1 ring-slate-200 ${pull >= pullThreshold ? 'text-brand-700' : 'text-slate-400'}`}
+      <span className={`grid size-10 place-items-center rounded-full bg-surface shadow-md ring-1 ring-slate-200 ${pull >= pullThreshold ? 'text-brand-700' : 'text-slate-400'}`}
         style={{ transform: `rotate(${pull * 3}deg)` }}><RefreshIcon /></span>
     </div>}
     <main className="mx-auto w-full max-w-5xl space-y-3 px-3 py-4 sm:px-6">
@@ -273,15 +275,15 @@ export default function App() {
           </div>
         </div>
         {list.error && <p role="alert" className="mt-2 text-sm text-red-800">{list.error}</p>}
-        {page && page.items.length === 0 && <p className="mt-3 rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-slate-600">Keine passenden Artikel. Ändere Suche oder Filter oder importiere neue Artikel.</p>}
-        <ul className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        {page && page.items.length === 0 && <p className="mt-3 rounded-xl border border-dashed border-slate-300 bg-surface p-6 text-center text-slate-600">Keine passenden Artikel. Ändere Suche oder Filter oder importiere neue Artikel.</p>}
+        <ul className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-sm">
           {page?.items.map(item => <ArticleRow key={item.id} article={item} expanded={expandedId === item.id} online={online} busy={!!busy[item.id]}
             sourceName={sourceName(item.sourceId)} sourceIcon={sourceIcon(item.sourceId)} filters={filters} onFilter={onFilter}
             scores={listScores.scores[item.id]} scoresFailed={listScores.failed} definitions={scoreOptions.active}
             onToggle={toggleExpanded} onRead={article => void toggleRead(article)} onFavorite={article => void toggleFavorite(article)} onMail={article => void toggleMail(article)}
             selected={selected.has(item.id)} onSelect={selectArticle}
             karakeep={karakeep.available || karakeep.stateOf(item) !== 'none' ? { state: karakeep.stateOf(item), canSave: karakeep.canSave(item), busy: !!karakeep.submitting[item.id], onSave: article => void karakeep.save(article.id) } : undefined}>
-            {expandedId === item.id && <ExpandedArticle article={item} online={online} token={token} scores={scoreOptions.active}
+            {actions => expandedId === item.id && <ExpandedArticle article={item} actions={actions} online={online} token={token} scores={scoreOptions.active}
               karakeep={karakeep} filters={filters} sourceIcon={sourceIcon(item.sourceId)} onFilter={onFilter} onCategoryChanged={category => { patchArticle(item.id, { category }); if (filters.categories.length) setListStale(true); }}
               onFeedbackChanged={() => { void refreshRows([item.id]); if (filters.feedback) setListStale(true); }} />}
           </ArticleRow>)}
@@ -301,7 +303,7 @@ export default function App() {
         </button>
       </nav>
       <button type="button" disabled={!online || markable === 0} onClick={() => void markPageRead()}
-        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50">
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50">
         <CheckIcon /><span aria-hidden="true" className="sm:hidden">{markable > 0 ? `(${markable})` : ''}</span>
         <span className="sr-only sm:not-sr-only">Seite als gelesen markieren{markable > 0 ? ` (${markable})` : ''}</span>
       </button>

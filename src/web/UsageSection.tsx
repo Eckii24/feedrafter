@@ -45,7 +45,7 @@ export function UsageSection({ online, revision }: { online: boolean; revision: 
 
 function UsageTable({ usage }: { usage: Usage }) {
   // Narrow screens (about 360px and below) scroll the table inside this box instead of the page; the day column stays in view.
-  return <div tabIndex={0} className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+  return <div tabIndex={0} className="overflow-x-auto rounded-lg border border-slate-200 bg-surface">
     <table className="w-full text-sm">
       <caption className="sr-only">Anfragen pro UTC-Tag und Gruppe; heute gegen das Tageslimit</caption>
       <thead className="bg-slate-50 text-xs font-semibold text-slate-700">
@@ -56,7 +56,7 @@ function UsageTable({ usage }: { usage: Usage }) {
       </thead>
       <tbody className="divide-y divide-slate-100">
         {usage.days.map(day => <tr key={day} className={day === usage.today ? 'bg-brand-50 font-medium' : ''}>
-          <th scope="row" className={`sticky left-0 whitespace-nowrap px-1.5 py-2 text-left align-top font-medium text-slate-800 ${day === usage.today ? 'bg-brand-50' : 'bg-white'}`}>
+          <th scope="row" className={`sticky left-0 whitespace-nowrap px-1.5 py-2 text-left align-top font-medium text-slate-800 ${day === usage.today ? 'bg-brand-50' : 'bg-surface'}`}>
             {day === usage.today ? <>Heute<span className="block text-xs font-normal text-slate-600"><time dateTime={day}>{dayLabel(day)}</time></span></> : <time dateTime={day}>{dayLabel(day)}</time>}
           </th>
           {usage.items.map(item => {

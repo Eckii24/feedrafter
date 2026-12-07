@@ -97,7 +97,7 @@ function BucketCard({ budget, draft, note, locked, saveRef, onDraft, onSubmit, o
   const daily = dailyField(budget, draft);
   const ceiling = ceilingText(budget);
   const effective = effectiveText(budget);
-  const box = 'space-y-3 rounded-lg border border-slate-200 bg-white p-4';
+  const box = 'space-y-3 rounded-lg border border-slate-200 bg-surface p-4';
   const heading = <div>
     <h3 id={`${id}-name`} className="text-base font-semibold text-slate-900">{texts.name}</h3>
     <p className="mt-1 text-sm text-slate-600">{texts.runs}</p>

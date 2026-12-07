@@ -86,7 +86,7 @@ export function ArticleCatalog({ articleId, online, token, onCategoryChanged, on
     {!state ? <p className="text-sm text-slate-600">Wird geladen…</p> : <>
       <label className="flex max-w-sm flex-col gap-1 text-sm font-medium text-slate-700">Kategorie
         <select value={state.category.id} disabled={!online} onChange={event => changeCategory(event.target.value)}
-          className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900">
+          className="min-h-11 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-normal text-slate-900">
           {state.category.archivedAt && <option value={state.category.id} disabled>{state.category.label} (archiviert)</option>}
           {!activeCategories.some(item => item.id === state.category.id) && !state.category.archivedAt && <option value={state.category.id}>{state.category.label}</option>}
           {activeCategories.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}

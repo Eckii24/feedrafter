@@ -56,7 +56,7 @@ export function ScoreReevaluation({ articleId, online, token }: { articleId: str
     <h3 className="font-semibold text-slate-900">Bewertungen neu berechnen</h3>
     <p className="text-xs text-slate-500">Jede Anfrage erzeugt neue Generationen und kann unfertige Aufträge ersetzen. Die Ausführung braucht eine freigegebene KI-Konfiguration.</p>
     <button type="button" disabled={!online || busy} onClick={() => void submit()}
-      className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50">Neu bewerten</button>
+      className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-surface px-3 font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50">Neu bewerten</button>
     {!online && <p>Offline. Neubewertung und Statusabfrage sind nicht verfügbar.</p>}
     <div role="status" aria-live="polite">
       {message && <p>{message}</p>}

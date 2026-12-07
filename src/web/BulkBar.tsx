@@ -113,7 +113,7 @@ export function BulkBar({ articles, online, karakeep, onPatch, onDone, onError, 
 
 function Action({ label, icon, disabled, onClick }: { label: string; icon: ReactNode; disabled: boolean; onClick(): void }) {
   return <button type="button" title={label} disabled={disabled} onClick={onClick}
-    className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50">
+    className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-surface px-2.5 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50">
     {icon}<span className="sr-only lg:not-sr-only">{label}</span>
   </button>;
 }

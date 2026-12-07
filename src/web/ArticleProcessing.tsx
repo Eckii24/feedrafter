@@ -62,7 +62,7 @@ export function ArticleProcessing({ articleId, online, token, scores }: { articl
   const fenced = (id: string | null | undefined) => !!id && retryFenced(id);
   // Prominent only while work runs, something failed, or a retry is offered; settled history stays one quiet line.
   const prominent = !!history && (latest.some(task => activeStates.includes(task.state) || ['failed', 'needs_input', 'paused_auth', 'paused_budget'].includes(task.state)) || !!pipelineCandidate || !!history.retryFailedTaskId);
-  const button = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50';
+  const button = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50';
   const process = <button type="button" className={button} disabled={!online || busy} onClick={() => void act('/processing', {}, null, { ok: 'Verarbeitung angenommen. Das Ergebnis erscheint, sobald sie fertig ist.', rejected: 'Verarbeitung abgelehnt', unconfirmed: 'Verarbeitung nicht bestätigt. Sie läuft eventuell schon.', kinds: { queued: 'Verarbeitung angenommen. Das Ergebnis erscheint, sobald sie fertig ist.' } })}>{busy ? 'Startet…' : 'Artikel verarbeiten'}</button>;
   const history_ = <details className="group rounded-lg bg-slate-50 px-3 ring-1 ring-slate-200">
       <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-brand-800">Alle Schritte</summary>

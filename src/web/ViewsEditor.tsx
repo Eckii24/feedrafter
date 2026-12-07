@@ -3,7 +3,7 @@ import { mutation, request } from './api';
 import { describeFilters, type ReaderView } from './filters';
 
 const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
-const small = 'grid size-11 shrink-0 place-items-center rounded-md border border-slate-300 bg-white text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40 sm:size-9';
+const small = 'grid size-11 shrink-0 place-items-center rounded-md border border-slate-300 bg-surface text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40 sm:size-9';
 
 type Props = {
   views: ReaderView[]; scores: { id: string; name: string }[]; online: boolean;
@@ -76,7 +76,7 @@ export function ViewsEditor({ views, scores, online, onChanged, onClose }: Props
 
   const scoreName = (id: string) => scores.find(score => score.id === id)?.name;
   return <div ref={root} id="views-editor" role="region" aria-labelledby="views-editor-heading" data-no-pull=""
-    className="rounded-lg bg-white p-3 shadow-sm ring-1 ring-slate-200">
+    className="rounded-lg bg-surface p-3 shadow-sm ring-1 ring-slate-200">
     <div className="flex items-center justify-between gap-2">
       <h3 id="views-editor-heading" tabIndex={-1} className="text-sm font-semibold text-slate-900 focus:outline-none">Ansichten bearbeiten</h3>
       <button type="button" onClick={onClose} className="min-h-11 rounded-lg px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 sm:min-h-9">Fertig</button>
@@ -90,7 +90,7 @@ export function ViewsEditor({ views, scores, online, onChanged, onClose }: Props
             <input aria-label={`Name der Ansicht ${view.name}`} value={draft} maxLength={60} disabled={locked}
               onChange={event => setDrafts(current => ({ ...current, [view.id]: event.target.value }))}
               onBlur={event => { if (draft.trim() && draft.trim() !== view.name) rename(event, view); }}
-              className="min-h-11 w-full min-w-0 rounded-md border border-transparent bg-transparent px-2 text-sm font-medium text-slate-900 hover:border-slate-300 focus:border-slate-300 focus:bg-white disabled:text-slate-500 sm:min-h-9" />
+              className="min-h-11 w-full min-w-0 rounded-md border border-transparent bg-transparent px-2 text-sm font-medium text-slate-900 hover:border-slate-300 focus:border-slate-300 focus:bg-surface disabled:text-slate-500 sm:min-h-9" />
             <p className="truncate px-2 text-xs text-slate-500">{index === 0 && <span className="font-medium text-brand-800">{'Start · '}</span>}{describeFilters(view.filters, scoreName)}</p>
           </form>
           <button type="button" aria-label={`${view.name} nach oben`} disabled={locked || index === 0} onClick={() => move(index, -1)} className={small}>↑</button>

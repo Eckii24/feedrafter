@@ -41,10 +41,10 @@ export function MultiSelect({ label, allText, options, selected, onChange }: {
   return <div ref={root} className="relative flex min-w-0 flex-col gap-1 text-xs font-medium text-slate-600">
     <span id={`${id}-label`}>{label}</span>
     <button ref={button} type="button" aria-expanded={open} aria-controls={`${id}-list`} aria-labelledby={`${id}-label ${id}-value`} onClick={() => setOpen(value => !value)}
-      className="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-2.5 text-left text-sm font-normal text-slate-900 sm:min-h-9">
+      className="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-slate-300 bg-surface px-2.5 text-left text-sm font-normal text-slate-900 sm:min-h-9">
       <span id={`${id}-value`} className="truncate">{summary}</span><span aria-hidden="true" className="text-slate-500">▾</span>
     </button>
-    {open && <div id={`${id}-list`} data-no-pull="" className="absolute inset-x-0 top-full z-20 mt-1 min-w-[14rem] rounded-lg bg-white p-2 shadow-lg ring-1 ring-slate-200">
+    {open && <div id={`${id}-list`} data-no-pull="" className="absolute inset-x-0 top-full z-20 mt-1 min-w-[14rem] rounded-lg bg-surface p-2 shadow-lg ring-1 ring-slate-200">
       {options.length > 8 && <input type="search" aria-label={`${label} durchsuchen`} value={query} onChange={event => setQuery(event.target.value)} placeholder="Suchen…"
         className="mb-2 min-h-11 w-full rounded-md border border-slate-300 px-2 text-sm font-normal text-slate-900 sm:min-h-9" />}
       <ul role="group" aria-label={label} className="max-h-64 overflow-y-auto overscroll-contain">

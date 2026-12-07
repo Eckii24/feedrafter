@@ -54,11 +54,11 @@ export function SummaryRequestAction({ state, online }: { state: SummaryState; o
   const label = state.running ? 'Zusammenfassung läuft…' : state.hasSavedSummary ? 'Zusammenfassung neu anfordern' : 'Zusammenfassung anfordern';
   return <div className="space-y-2">
     <button type="button" disabled={!online || state.busy || state.unavailable} onClick={() => void state.requestSummary()}
-      className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50">{label}</button>
+      className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50">{label}</button>
     {state.notice && <p role="status" className="text-sm text-slate-700">{state.notice}</p>}
     {state.needsConfirmation && <div role="alertdialog" aria-label="Wiederholung bestätigen" className="rounded-lg bg-amber-50 p-3 text-sm ring-1 ring-amber-200">
       <p>Die letzte Anforderung kam eventuell schon beim Anbieter an. Eine Wiederholung sendet den Artikel erneut und kann zusätzliche Kosten verursachen.</p>
-      <button type="button" className="mt-2 min-h-11 rounded-lg border border-amber-400 bg-white px-3 font-medium disabled:opacity-50" disabled={!online || state.busy} onClick={() => void state.requestSummary(true)}>Trotzdem erneut anfordern</button>
+      <button type="button" className="mt-2 min-h-11 rounded-lg border border-amber-400 bg-surface px-3 font-medium disabled:opacity-50" disabled={!online || state.busy} onClick={() => void state.requestSummary(true)}>Trotzdem erneut anfordern</button>
     </div>}
   </div>;
 }

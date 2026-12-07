@@ -87,7 +87,7 @@ export function ModelsSection({ online }: { online: boolean }) {
           onAsk={(choice, trigger) => open(choice, trigger)} onConfirm={choice => void confirm(choice)} onCancel={close} />
       </li>)}
     </ul>}
-    {unused.length > 0 && <details className="rounded-lg border border-slate-200 bg-white">
+    {unused.length > 0 && <details className="rounded-lg border border-slate-200 bg-surface">
       <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-medium text-slate-800">Nicht verwendete Aufgaben ({unused.length})</summary>
       <ul className="divide-y divide-slate-100 border-t border-slate-100">
         {unused.map(item => <li key={item.role} className="space-y-1 px-4 py-3">
@@ -119,7 +119,7 @@ function RoleCard({ item, draft, note, locked, pending, cardRef, onDraft, onAsk,
   const restore = modelRestore(item);
   const problem = modelProblem(item);
   const hasFallback = !!(item.fallbackProvider && item.fallbackModel);
-  return <div ref={cardRef} role="group" tabIndex={-1} aria-labelledby={`${id}-name`} className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700">
+  return <div ref={cardRef} role="group" tabIndex={-1} aria-labelledby={`${id}-name`} className="space-y-3 rounded-lg border border-slate-200 bg-surface p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700">
     <div>
       <h3 id={`${id}-name`} className="text-base font-semibold text-slate-900">{texts.name}</h3>
       <p className="mt-1 text-sm text-slate-600">{texts.runs}</p>

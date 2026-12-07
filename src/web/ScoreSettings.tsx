@@ -18,10 +18,10 @@ const flags = [
   ['includeCategoryWeight', 'Kategorie-Gewicht einbeziehen', 'Gibt das Gewicht der Artikelkategorie an das Modell weiter. Das Gewicht kombiniert abklingende Stimmen und manuellen Ausgleich. Die Kategorie „Nicht zugeordnet“ hat kein Gewicht.'],
 ] as const;
 const field = 'wrap-anywhere flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-700';
-const input = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900 disabled:bg-slate-100';
-const area = 'min-h-24 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900 disabled:bg-slate-100';
-const primary = 'min-h-11 rounded-lg border border-brand-700 bg-brand-700 px-4 text-sm font-semibold text-white disabled:opacity-40';
-const secondary = 'min-h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50';
+const input = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-normal text-slate-900 disabled:bg-slate-100';
+const area = 'min-h-24 w-full min-w-0 rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm font-normal text-slate-900 disabled:bg-slate-100';
+const primary = 'min-h-11 rounded-lg border border-primary bg-primary px-4 text-sm font-semibold text-white disabled:opacity-40';
+const secondary = 'min-h-11 rounded-lg border border-slate-300 bg-surface px-4 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50';
 
 /** Score definitions (create, edit, soft-delete) and per-category prompt overrides. */
 export function ScoreSettings({ online }: { online: boolean }) {
@@ -78,7 +78,7 @@ export function ScoreSettings({ online }: { online: boolean }) {
         register={() => {}} />
     </Modal>}
     {visible.length === 0 && <p className="text-sm text-slate-500">Noch keine Bewertungen.</p>}
-    {visible.length > 0 && <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">{visible.map(item => {
+    {visible.length > 0 && <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-sm">{visible.map(item => {
       const isOpen = openId === item.id;
       const panelId = `score-panel-${item.id}`;
       return <li key={item.id}>
@@ -159,7 +159,7 @@ function CategoryPrompts({ score, categories, online, disabled }: { score: Score
     <p className="text-sm text-slate-600">Ein eigener Prompt ersetzt den Standard-Prompt dieser Bewertung nur für Artikel in der gewählten Kategorie.</p>
     {!form && error && <p role="alert" className="text-sm text-red-800">{error}</p>}{status && <p role="status" className="text-sm text-emerald-800">{status}</p>}
     {loaded && !rows.length && !form && <p className="text-sm text-slate-500">Noch keine Kategorie-Prompts.</p>}
-    {rows.length > 0 && <ul className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-white">{rows.map(item => <li key={item.categoryId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+    {rows.length > 0 && <ul className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-surface">{rows.map(item => <li key={item.categoryId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
       <div className="min-w-0 flex-1 basis-56">
         <p className="wrap-anywhere text-sm font-semibold text-slate-900">{label(item.categoryId)}{archived(item.categoryId) && <span className={`ml-2 ${archivedBadge}`}>Archiviert</span>}</p>
         <p className="wrap-anywhere text-sm text-slate-600">{preview(item.prompt)}</p>

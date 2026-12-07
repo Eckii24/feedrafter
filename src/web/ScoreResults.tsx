@@ -51,6 +51,6 @@ export function ScoreResults({ articleId, online, token }: { articleId: string; 
   return <section aria-labelledby={`scores-${articleId}`}>
     <h3 id={`scores-${articleId}`} className="mb-2 text-sm font-semibold text-slate-900">Bewertungen</h3>
     {!online ? <p className="text-sm text-slate-600">Bewertungen nur online verfügbar.</p> : failed ? <p role="status" className="text-sm text-red-800">Bewertungen konnten nicht geladen werden.</p> : !visible ? <p role="status" className="text-sm text-slate-600">Bewertungen werden geladen…</p> : visible.length === 0 ? <p className="text-sm text-slate-600">Keine Bewertungen eingerichtet.</p> :
-      <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white px-3">{visible.map(item => <ScoreResultItem key={item.scoreTargetId} item={item} />)}</ul>}
+      <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-surface px-3">{visible.map(item => <ScoreResultItem key={item.scoreTargetId} item={item} />)}</ul>}
   </section>;
 }

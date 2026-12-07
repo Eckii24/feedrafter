@@ -70,12 +70,12 @@ export function TagPicker({ label, options, attached, disabled, inputRef, onPick
       <input id={inputId} ref={inputRef} type="text" autoComplete="off" maxLength={200} value={query} disabled={disabled} onChange={event => setQuery(event.target.value)}
         placeholder="Suchen oder neu anlegen" aria-controls={`${inputId}-list`} aria-autocomplete="list"
         onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); } }}
-        className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900" />
+        className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-surface px-3 text-sm text-slate-900" />
       <button type="button" onClick={submit} disabled={blocked || (!suggestions.length && !createable && !exact)}
-        className="min-h-11 shrink-0 rounded-lg border border-brand-700 bg-brand-700 px-3 text-sm font-medium text-white disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-600">Hinzufügen</button>
+        className="min-h-11 shrink-0 rounded-lg border border-primary bg-primary px-3 text-sm font-medium text-white disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-600">Hinzufügen</button>
     </div>
     {message && <p role="alert" className="mt-1 text-sm text-red-800">{message}</p>}
-    {typed && <ul id={`${inputId}-list`} className="mt-1 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200 bg-white text-sm shadow-md">
+    {typed && <ul id={`${inputId}-list`} className="mt-1 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200 bg-surface text-sm shadow-md">
       {suggestions.map(tag => <li key={tag.id}><button type="button" disabled={blocked} onClick={() => void pick(tag)} className="flex min-h-11 w-full items-center px-3 text-left hover:bg-brand-50">{tag.label}</button></li>)}
       {createable && <li><button type="button" disabled={blocked} onClick={() => void create()} className="flex min-h-11 w-full items-center px-3 text-left text-brand-800 hover:bg-brand-50">„{query.trim()}“ neu anlegen</button></li>}
       {!suggestions.length && !createable && <li className="px-3 py-2 text-slate-500">Kein passendes Schlagwort.</li>}

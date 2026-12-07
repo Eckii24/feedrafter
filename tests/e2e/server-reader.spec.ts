@@ -67,6 +67,7 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     expect(bulkReads).toBeGreaterThanOrEqual(1);
     expect(individualReads).toBe(0);
     await page.setViewportSize({ width: 1280, height: 850 });
+    await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
     const sortBy = page.getByRole('combobox', { name: 'Sortierung' });
     await expect(sortBy).toHaveValue('date');
     await expect(sortBy.getByRole('option', { name: 'Bewertung: Browser rank' })).toHaveCount(1);
@@ -78,7 +79,6 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await expect(rows.nth(1)).toContainText('Browser rank: 0');
     await expect(rows.last()).toContainText('Unscored server article');
     await expect(rows.last()).toContainText('Browser rank: –');
-    await page.getByRole('button', { name: /^Filter\d*$/ }).click();
     await page.getByRole('combobox', { name: 'Richtung' }).selectOption('asc');
     await expect(rows.first()).toContainText('Real server article');
     await sortBy.selectOption('date');

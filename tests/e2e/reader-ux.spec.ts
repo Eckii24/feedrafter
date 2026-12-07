@@ -41,7 +41,7 @@ test.describe('row actions', () => {
     await expect(star).toHaveAttribute('title', 'Zu Favoriten hinzufügen');
     const mail = first.getByRole('button', { name: 'Für Mail', exact: true });
     await expect(mail).toHaveAttribute('aria-pressed', 'true');
-    await expect(mail).toHaveClass(/bg-brand-700/);
+    await expect(mail).toHaveClass(/bg-primary/);
     await expect(first.getByRole('link', { name: 'Original öffnen: Erster Artikel' })).toHaveAttribute('href', 'https://example.com/artikel-1');
     await expect(first.getByRole('link', { name: /Original öffnen/ })).toHaveAttribute('rel', 'noopener noreferrer');
     // A sent article keeps a non-interactive marker and no mail button; its star is filled.
@@ -140,7 +140,7 @@ test('clicking the source filters separately from the article and combines with 
   await expect(row(page, 2)).toHaveCount(0);
   await expect(source).toHaveAttribute('aria-pressed', 'true');
   await expect(row(page, 1).getByRole('button', { name: /Artikel A/ })).toHaveAttribute('aria-expanded', 'false');
-  await page.getByRole('button', { name: /^Filter\d*$/ }).click();
+  await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
   const feedback = page.getByRole('combobox', { name: 'Eigenes Feedback' });
   await feedback.selectOption('with');
   await expect(row(page, 3)).toHaveCount(0);
@@ -161,7 +161,7 @@ test.describe('row chips and active filters', () => {
     article(4, { title: 'Zusammengefasst', category: { id: uuid(302), label: 'Politik' } }),
   ];
   const chips = (page: Page) => page.getByRole('list', { name: 'Aktive Filter' });
-  const panelToggle = (page: Page) => page.getByRole('button', { name: /^Filter\d*$/ });
+  const panelToggle = (page: Page) => page.getByRole('button', { name: /^Filter( \d+)?$/ });
 
   test('every chip is its own button outside the expand button and filters without expanding', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -317,20 +317,29 @@ test.describe('row chips and active filters', () => {
     await expect(panelToggle(page)).toContainText('5');
   });
 
-  test('phone: chips keep a 44 px touch target and do not overflow', async ({ page }) => {
+  test('phone: a compact meta line replaces the filter chips and the row stays short', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 800 });
-    const state = await mockReader(page, [article(3, { title: 'Video-Clip mit einem ziemlich langen Titel', kind: 'video', hasFeedback: true, category: { id: uuid(302), label: 'Eine sehr lange Kategorie mit vielen Wörtern darin' } })]);
+    const state = await mockReader(page, [article(3, { title: 'Video-Clip mit einem ziemlich langen Titel', kind: 'video', hasFeedback: true, isFavorite: true, category: { id: uuid(302), label: 'Eine sehr lange Kategorie mit vielen Wörtern darin' } })]);
     state.summaries[uuid(3)] = { status: 'current', text: 'Text', contentRevision: 1, limitation: null, completedAt: '2026-12-05T10:00:00Z' };
     await page.goto('/');
+    const item = row(page, 3);
+    await expect(item.getByRole('button', { name: /Video-Clip/ })).toBeVisible();
     for (const name of ['Nach Kategorie filtern: Eine sehr lange Kategorie mit vielen Wörtern darin', 'Nach Videos filtern', 'Nach Zusammenfassung filtern', 'Nach Feedback filtern']) {
-      const box = (await row(page, 3).getByRole('button', { name, exact: true }).boundingBox())!;
-      expect(box.height, name).toBeGreaterThanOrEqual(44);
-      expect(box.x + box.width, name).toBeLessThanOrEqual(390);
+      await expect(item.getByRole('button', { name, exact: true })).toHaveCount(0);
     }
+    for (const name of ['Video', 'Mit Zusammenfassung', 'Favorit']) await expect(item.getByRole('img', { name, exact: true })).toBeVisible();
+    await expect(item.getByText('Eine sehr lange Kategorie mit vielen Wörtern darin', { exact: true })).toBeVisible();
+    // Only the read toggle stays in the collapsed row; the other actions open with the detail.
+    await expect(item.getByRole('button', { name: 'Als gelesen markieren', exact: true })).toBeVisible();
+    await expect(item.getByRole('button', { name: 'Favorit', exact: true })).toHaveCount(0);
+    expect((await item.boundingBox())!.height).toBeLessThan(110);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await item.getByRole('button', { name: /Video-Clip/ }).click();
+    await expect(item.getByRole('group', { name: 'Aktionen' }).getByRole('button', { name: 'Favorit', exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 900 });
-    const small = (await row(page, 3).getByRole('button', { name: 'Nach Videos filtern', exact: true }).boundingBox())!;
+    const small = (await item.getByRole('button', { name: 'Nach Videos filtern', exact: true }).boundingBox())!;
     expect(small.height).toBeLessThan(44);
+    await expect(item.getByRole('img', { name: 'Video', exact: true })).toHaveCount(0);
   });
 });
 
@@ -365,8 +374,8 @@ test.describe('saved views', () => {
     const queries = await recordLists(page);
     await page.goto('/');
     await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Beste Favoriten' })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
     await expect(page.getByRole('combobox', { name: 'Sortierung' })).toHaveValue(`score:${uuid(102)}`);
-    await page.getByRole('button', { name: /^Filter\d*$/ }).click();
     await expect(page.getByRole('combobox', { name: 'Richtung' })).toHaveValue('asc');
     await expect(page.getByRole('combobox', { name: 'Status' })).toHaveValue('favorites');
     await expect(page.locator('li[data-article-id]')).toHaveCount(2);
@@ -392,6 +401,7 @@ test.describe('saved views', () => {
     const state = await mockReader(page, articles());
     state.views = [{ id: uuid(510), name: 'Alt', filters: viewFilters({ sort: 'score', scoreId: uuid(999) }) }];
     await page.goto('/');
+    await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
     await expect(page.getByRole('combobox', { name: 'Sortierung' })).toHaveValue('date');
     await expect(page.getByText('Die gewählte Bewertung ist nicht mehr aktiv. Sortiert nach Datum.')).toBeVisible();
   });
@@ -405,6 +415,7 @@ test.describe('saved views', () => {
     await page.route('**/api/v1/reader-views', async route => { await gate; await route.fallback(); });
     const queries = await recordLists(page);
     await page.goto('/');
+    await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
     await page.getByRole('combobox', { name: 'Sortierung' }).selectOption('title');
     release();
     await expect(page.getByRole('group', { name: 'Ansichten' })).toBeVisible();
@@ -420,7 +431,7 @@ test.describe('saved views', () => {
     state.attached[uuid(2)] = [uuid(202)];
     const queries = await recordLists(page);
     await page.goto('/');
-    await page.getByRole('button', { name: /^Filter\d*$/ }).click();
+    await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
     const panel = page.locator('#filter-panel');
     await panel.getByRole('button', { name: /^Schlagwörter/ }).click();
     const tags = panel.getByRole('group', { name: 'Schlagwörter' });
@@ -659,4 +670,28 @@ test.describe('list actions bar', () => {
       expect(last.y + last.height).toBeLessThanOrEqual(box.y + 1);
     });
   }
+});
+
+test('the theme switch cycles automatic, light and dark and is kept per device', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await mockReader(page, articles());
+  await page.goto('/');
+  const html = page.locator('html');
+  const theme = page.getByRole('button', { name: /^Darstellung:/ });
+  await expect(theme).toHaveAccessibleName('Darstellung: Automatisch');
+  await expect(html).toHaveClass(/dark/);
+  await theme.click();
+  await expect(theme).toHaveAccessibleName('Darstellung: Hell');
+  await expect(html).not.toHaveClass(/dark/);
+  await theme.click();
+  await expect(theme).toHaveAccessibleName('Darstellung: Dunkel');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.reload();
+  await expect(html).toHaveClass(/dark/);
+  await expect(page.getByRole('button', { name: 'Darstellung: Dunkel' })).toBeVisible();
+  await page.getByRole('button', { name: 'Darstellung: Dunkel' }).click();
+  await expect(html).not.toHaveClass(/dark/);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(html).toHaveClass(/dark/);
 });
