@@ -26,7 +26,7 @@ async function source(title: string) {
   return (await db.pool.query('insert into sources(context_id,external_feed_id,title) values ($1,$2,$3) returning id', [context, randomUUID(), title])).rows[0].id as string;
 }
 async function article(sourceId: string | null, title: string, publishedAt: string, extra: { isRead?: boolean; isFavorite?: boolean } = {}) {
-  return (await db.pool.query('insert into articles(context_id,freshrss_id,source_id,title,published_at,imported_at,is_read,is_favorite) values ($1,$2,$3,$4,$5,now(),$6,$7) returning id', [context, randomUUID(), sourceId, title, publishedAt, extra.isRead ?? false, extra.isFavorite ?? false])).rows[0].id as string;
+  return (await db.pool.query('insert into articles(context_id,freshrss_id,source_id,title,published_at,imported_at,is_read,is_favorite,favorited_at) values ($1,$2,$3,$4,$5,now(),$6,$7,case when $7 then now() end) returning id', [context, randomUUID(), sourceId, title, publishedAt, extra.isRead ?? false, extra.isFavorite ?? false])).rows[0].id as string;
 }
 
 describe('favorites', () => {

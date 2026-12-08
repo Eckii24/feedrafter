@@ -59,6 +59,12 @@ export const articles = pgTable("articles", {
   isRead: boolean("is_read").notNull().default(false),
   /** Local only; never written to FreshRSS. */
   isFavorite: boolean("is_favorite").notNull().default(false),
+  /** Implicit feedback (state, not a log): when the article was last marked read, opened in the reader,
+   *  had its summary expanded, and became a favourite. `read_at` is null for articles read before it existed. */
+  readAt: time("read_at"),
+  openedAt: time("opened_at"),
+  summaryOpenedAt: time("summary_opened_at"),
+  favoritedAt: time("favorited_at"),
   mailState: text("mail_state").notNull().default("not_selected"),
   mailSelectedAt: time("mail_selected_at"),
   assignmentRevision: integer("assignment_revision").notNull().default(0),
@@ -71,6 +77,8 @@ export const articles = pgTable("articles", {
   check("article_kind", sql`${t.kind} in ('article', 'video')`),
   check("article_mail_state", sql`${t.mailState} in ('not_selected', 'selected', 'sent') and ((${t.mailState} = 'not_selected') = (${t.mailSelectedAt} is null))`),
   index("articles_mail_queue_idx").on(t.mailSelectedAt, t.id).where(sql`${t.mailState} = 'selected'`),
+  check("article_favorited_at", sql`${t.isFavorite} = (${t.favoritedAt} is not null)`),
+  check("article_read_at", sql`${t.readAt} is null or ${t.isRead}`),
   check("article_revisions", sql`${t.assignmentRevision} >= 0 and ${t.contentRevision} >= 0`),
   index("articles_reader_date_idx").on(t.isRead, sql`coalesce(${t.publishedAt}, ${t.importedAt}) desc`, t.id),
   index("articles_favorite_idx").on(sql`coalesce(${t.publishedAt}, ${t.importedAt}) desc`, t.id).where(sql`${t.isFavorite}`),
@@ -105,6 +113,14 @@ export const appSettings = pgTable("app_settings", {
   /** Mark durably imported entries read in FreshRSS. Off by default: the worker then never sends a FreshRSS mutation. */
   freshrssMarkRead: boolean("freshrss_mark_read").notNull().default(false),
   preferenceHalfLifeDays: doublePrecision("preference_half_life_days").notNull().default(90),
+  /** Strengths of explicit votes and implicit signals; defaults mirror DEFAULT_SIGNAL_WEIGHTS in src/shared/preferences.ts. */
+  signalWeightTarget: doublePrecision("signal_weight_target").notNull().default(5),
+  signalWeightArticle: doublePrecision("signal_weight_article").notNull().default(3),
+  signalWeightSummaryOpened: doublePrecision("signal_weight_summary_opened").notNull().default(0.5),
+  signalWeightFavorite: doublePrecision("signal_weight_favorite").notNull().default(1),
+  signalWeightKarakeep: doublePrecision("signal_weight_karakeep").notNull().default(1.5),
+  signalWeightMail: doublePrecision("signal_weight_mail").notNull().default(1.5),
+  signalWeightSkip: doublePrecision("signal_weight_skip").notNull().default(-1),
   summaryPrompt: text("summary_prompt").notNull().default(defaultSummaryPrompt),
   /** Reader defaults applied on app load. `default_score_id` is set exactly when the sort is `score`. */
   defaultReadFilter: text("default_read_filter").notNull().default("unread"),
@@ -127,6 +143,7 @@ export const appSettings = pgTable("app_settings", {
   check("settings_default_direction", sql`${t.defaultDirection} in ('asc', 'desc')`),
   check("settings_summary_prompt", sql`length(trim(${t.summaryPrompt})) > 0 and length(${t.summaryPrompt}) <= 8000`),
   check("settings_preference_half_life", sql`${t.preferenceHalfLifeDays} > 0 and ${t.preferenceHalfLifeDays} < 'Infinity'::float8`),
+  check("settings_signal_weights", sql`${t.signalWeightTarget} > 0 and ${t.signalWeightTarget} < 'Infinity'::float8 and ${t.signalWeightArticle} > 0 and ${t.signalWeightArticle} < 'Infinity'::float8 and ${t.signalWeightSummaryOpened} >= 0 and ${t.signalWeightSummaryOpened} < 'Infinity'::float8 and ${t.signalWeightFavorite} >= 0 and ${t.signalWeightFavorite} < 'Infinity'::float8 and ${t.signalWeightKarakeep} >= 0 and ${t.signalWeightKarakeep} < 'Infinity'::float8 and ${t.signalWeightMail} >= 0 and ${t.signalWeightMail} < 'Infinity'::float8 and ${t.signalWeightSkip} <= 0 and ${t.signalWeightSkip} > '-Infinity'::float8`),
   check("settings_tag_catalog_limit", sql`${t.tagCatalogLimit} between 10 and 1000`),
   check("settings_tag_new_per_article", sql`${t.tagNewPerArticle} between 0 and 10`),
   check("settings_tag_cleanup_target", sql`${t.tagCleanupTarget} >= 1 and ${t.tagCleanupTarget} < ${t.tagCatalogLimit}`),

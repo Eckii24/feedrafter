@@ -5,6 +5,7 @@ import { validOriginalUrl } from '../karakeep/schemas.js';
 import type { KarakeepPort } from '../../ports/karakeep.js';
 import type { Database } from './client.js';
 import { articles, processingTasks } from './schema/index.js';
+import { readStateValues } from './reader-store.js';
 
 export const KARAKEEP_QUEUE = 'karakeep';
 const action = 'karakeep';
@@ -24,7 +25,7 @@ export class KarakeepJobs {
       if (!article) return { kind: 'not_found' as const };
       const markRead = async () => {
         if (article.isRead) return false;
-        await tx.update(articles).set({ isRead: true }).where(eq(articles.id, articleId));
+        await tx.update(articles).set(readStateValues(true)).where(eq(articles.id, articleId));
         return true;
       };
       const [existing] = await tx.select().from(processingTasks).where(and(

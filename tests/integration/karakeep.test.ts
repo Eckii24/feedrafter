@@ -102,8 +102,11 @@ describe('durable Karakeep action', () => {
       expect(first.statusCode).toBe(202);
       expect(await get()).toMatchObject({ isRead: true, karakeepState: 'pending' });
       expect(await listed()).toBe('pending');
+      const readAt = async () => (await db.pool.query<{ read_at: Date | null }>('select read_at from articles where id=$1', [id])).rows[0]!.read_at;
+      expect(await readAt()).toBeInstanceOf(Date);
       // Marked unread again, a repeated request reuses the task and marks it read again.
       await app.inject({ method: 'PATCH', url: `/api/v1/articles/${id}`, headers: { host: 'localhost:3000' }, payload: { isRead: false } });
+      expect(await readAt()).toBeNull();
       const again = await app.inject({ method: 'POST', url: `/api/v1/articles/${id}/karakeep`, headers: { host: 'localhost:3000' }, payload: {} });
       expect(again.json()).toMatchObject({ taskId: first.json().taskId, reused: true });
       expect((await get()).isRead).toBe(true);

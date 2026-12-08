@@ -5,6 +5,7 @@ import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import { weight } from '../../src/server/domain/preferences.js';
+import { DEFAULT_SIGNAL_WEIGHTS } from '../../src/shared/preferences.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;
 beforeAll(async () => { db = await createUsageDatabase(); await migrateDatabase(db.pool); }, 30000);
@@ -16,11 +17,11 @@ it('administers preferences, including detached votes, search, sorting, cursors 
   const get = (url: string) => app.inject({ method: 'GET', url: `/api/v1${url}`, headers });
   const patch = (url: string, payload: object) => app.inject({ method: 'PATCH', url: `/api/v1${url}`, headers, payload });
   try {
-    expect((await get('/settings/preferences')).json()).toEqual({ halfLifeDays: 90 });
+    expect((await get('/settings/preferences')).json()).toEqual({ halfLifeDays: 90, weights: DEFAULT_SIGNAL_WEIGHTS });
     for (const halfLifeDays of [0, -1, '90', null]) expect((await patch('/settings/preferences', { halfLifeDays })).statusCode).toBe(400);
     const epoch = (await db.pool.query('select revision from catalog_epoch')).rows[0].revision;
-    expect((await patch('/settings/preferences', { halfLifeDays: 30 })).json()).toEqual({ halfLifeDays: 30 });
-    expect((await get('/settings/preferences')).json()).toEqual({ halfLifeDays: 30 });
+    expect((await patch('/settings/preferences', { halfLifeDays: 30 })).json()).toEqual({ halfLifeDays: 30, weights: DEFAULT_SIGNAL_WEIGHTS });
+    expect((await get('/settings/preferences')).json()).toEqual({ halfLifeDays: 30, weights: DEFAULT_SIGNAL_WEIGHTS });
     expect((await db.pool.query('select revision from catalog_epoch')).rows[0].revision).toBe(epoch + 1);
     const context = (await db.pool.query("insert into import_contexts(instance,account) values ('admin','account') returning id")).rows[0].id;
     const source = (await db.pool.query("insert into sources(context_id,external_feed_id,title) values ($1,'feed','Admin Feed') returning id", [context])).rows[0].id;

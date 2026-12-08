@@ -29,6 +29,7 @@ import { SourcePermissionStore } from '../adapters/postgres/source-permission-st
 import { MAX_SOURCE_DEFAULT_TAGS, SourceDefaultsStore } from '../adapters/postgres/source-defaults-store.js';
 import { normalizePermissionHost } from '../domain/source-permission.js';
 import type { VoteValue } from '../domain/preferences.js';
+import { SIGNAL_WEIGHT_KEYS, type SignalWeights } from '../../shared/preferences.js';
 import { MailStore } from '../adapters/postgres/mail-store.js';
 import { ImportStore } from '../adapters/postgres/import-store.js';
 import { TaskStore } from '../adapters/postgres/task-store.js';
@@ -82,7 +83,7 @@ const summarySchema = { oneOf: [
 const mailContentSchema = { type: 'object', required: ['status', 'text', 'quality', 'limitation', 'failureCode', 'sourceUrl', 'capturedAt'], properties: { status: { enum: ['missing', 'limited', 'available'] }, text: nullableString, quality: nullableString, limitation: nullableString, failureCode: nullableString, sourceUrl: nullableString, capturedAt: nullableString } } as const;
 const missingContentSchema = { type: 'object', required: ['status', 'text'], properties: { status: { const: 'missing' }, text: { type: 'null' } } } as const;
 // Bump with every new migration (drizzle/meta/_journal.json "when").
-const LATEST_MIGRATION_VERSION = '1796704192673';
+const LATEST_MIGRATION_VERSION = '1796749211786';
 const mailItemSchema = { type: 'object', required: ['id', 'url', 'title', 'sourceId', 'sourceTitle', 'author', 'publishedAt', 'importedAt', 'kind', 'selectedAt', 'content', 'transcript', 'summary'], properties: { id: uuid, url: nullableString, title: nullableString, sourceId: nullableString, sourceTitle: nullableString, author: nullableString, publishedAt: nullableString, importedAt: { type: 'string' }, kind: { enum: ['article', 'video'] }, selectedAt: { type: 'string' }, content: mailContentSchema, transcript: missingContentSchema, summary: { oneOf: [missingContentSchema, { type: 'object', required: ['status', 'text'], properties: { status: { enum: ['available', 'limited'] }, text: { type: 'string' } } }] } } } as const;
 const runSchema = { type: 'object', required: ['id', 'contextId', 'status', 'phase', 'fetchedCount', 'confirmedCount', 'pendingCount', 'startedAt', 'endedAt', 'errorCode'], properties: {
   id: uuid, contextId: uuid, status: { type: 'string' }, phase: { type: 'string' }, fetchedCount: { type: 'integer' }, confirmedCount: { type: 'integer' }, pendingCount: { type: 'integer' }, startedAt: { type: 'string' }, endedAt: nullableString, errorCode: nullableString,
@@ -165,8 +166,11 @@ export async function buildHttpApp(deps: HttpDependencies) {
   app.addHook('preValidation', async (request, reply) => {
     if (request.method === 'PATCH' && request.body && typeof request.body === 'object' && !Array.isArray(request.body)) {
       const body = request.body as Record<string, unknown>;
-      const key = request.routeOptions.url === '/api/v1/settings/preferences' ? 'halfLifeDays' : /^\/api\/v1\/(tags|sources|categories)\/:id\/preference$/.test(request.routeOptions.url ?? '') ? 'manualOffset' : null;
+      const preferenceSettingsRoute = request.routeOptions.url === '/api/v1/settings/preferences';
+      const key = preferenceSettingsRoute ? (('halfLifeDays' in body) ? 'halfLifeDays' : null) : /^\/api\/v1\/(tags|sources|categories)\/:id\/preference$/.test(request.routeOptions.url ?? '') ? 'manualOffset' : null;
       if (key && (typeof body[key] !== 'number' || !Number.isFinite(body[key]) || (key === 'halfLifeDays' && body[key] <= 0))) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
+      // Signal strengths must be real JSON numbers, not strings coerced by Fastify.
+      if (preferenceSettingsRoute && body.weights && typeof body.weights === 'object' && Object.values(body.weights).some(value => typeof value !== 'number')) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
     }
     // Fastify coerces strings and booleans to integers; a policy value must really be a JSON number.
     if (request.method === 'PATCH' && request.routeOptions.url === '/api/v1/settings/tag-policy' && request.body && typeof request.body === 'object' && !Array.isArray(request.body)) {
@@ -454,7 +458,14 @@ export async function buildHttpApp(deps: HttpDependencies) {
   const tagParams = { type: 'object', additionalProperties: false, required: ['id', 'tagId'], properties: { id: uuid, tagId: uuid } } as const;
   for (const method of ['PUT', 'DELETE'] as const) app.route<{ Params: { id: string; tagId: string } }>({ method, url: '/api/v1/articles/:id/tags/:tagId', schema: { params: tagParams, response: { 200: okResponse, ...assignmentResponses } }, handler: async (request, reply) => assignmentReply(await catalog.changeTag(request.params.id, request.params.tagId, method === 'PUT'), request.id, reply, request.params.id) });
   const preferenceAdmin = new PreferenceAdminStore(deps.pool);
-  const preferenceSettings = { type: 'object', required: ['halfLifeDays'], properties: { halfLifeDays: { type: 'number', exclusiveMinimum: 0 } } } as const;
+  const signalWeightProperties = {
+    target: { type: 'number', exclusiveMinimum: 0, description: 'A vote on one source, category or tag' }, article: { type: 'number', exclusiveMinimum: 0, description: 'A thumbs-up/down on the whole article' },
+    summaryOpened: { type: 'number', minimum: 0 }, favorite: { type: 'number', minimum: 0 }, karakeep: { type: 'number', minimum: 0 }, mail: { type: 'number', minimum: 0 },
+    skip: { type: 'number', maximum: 0, description: 'Marked read without opening it' },
+  } as const;
+  const signalWeights = { type: 'object', additionalProperties: false, required: [...SIGNAL_WEIGHT_KEYS], properties: signalWeightProperties } as const;
+  const preferenceSettings = { type: 'object', required: ['halfLifeDays', 'weights'], properties: { halfLifeDays: { type: 'number', exclusiveMinimum: 0 }, weights: signalWeights } } as const;
+  const preferenceSettingsPatch = { type: 'object', additionalProperties: false, minProperties: 1, properties: { halfLifeDays: { type: 'number', exclusiveMinimum: 0 }, weights: { type: 'object', additionalProperties: false, minProperties: 1, properties: signalWeightProperties } } } as const;
   const sourcePermissions = new SourcePermissionStore(deps.pool);
   const permissionOverride = { type: ['boolean', 'null'] } as const;
   const hostRule = { type: 'object', additionalProperties: false, required: ['host', 'allowed'], properties: { host: { type: 'string' }, allowed: { type: 'boolean' } } } as const;
@@ -482,7 +493,10 @@ export async function buildHttpApp(deps: HttpDependencies) {
     return result.item;
   });
   app.get('/api/v1/settings/preferences', { schema: { response: { 200: preferenceSettings, ...commonResponses } } }, async () => preferenceAdmin.settings());
-  app.patch<{ Body: { halfLifeDays: number } }>('/api/v1/settings/preferences', { schema: { body: { ...preferenceSettings, additionalProperties: false }, response: { 200: preferenceSettings, ...commonResponses } } }, async request => preferenceAdmin.setHalfLife(request.body.halfLifeDays));
+  app.patch<{ Body: { halfLifeDays?: number; weights?: Partial<SignalWeights> } }>('/api/v1/settings/preferences', { schema: { body: preferenceSettingsPatch, response: { 200: preferenceSettings, ...commonResponses } } }, async (request, reply) => {
+    try { return await preferenceAdmin.setSettings(request.body); }
+    catch (error) { if (error instanceof RangeError) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: error.message, requestId: request.id } }); throw error; }
+  });
   const tagPolicyStore = new TagPolicyStore(deps.pool);
   const tagPolicyProperties = {
     catalogLimit: { type: 'integer', minimum: TAG_POLICY_BOUNDS.catalogLimit.min, maximum: TAG_POLICY_BOUNDS.catalogLimit.max },
@@ -561,17 +575,30 @@ export async function buildHttpApp(deps: HttpDependencies) {
     app.get<{ Querystring: PreferenceQuery }>(`/api/v1/preferences/${kind}`, { schema: { querystring: { type: 'object', additionalProperties: false, properties: { query: { type: 'string', maxLength: 200, pattern: '^[^\\u0000]*$' }, sort: { enum: ['name', 'weight', 'positive', 'negative', 'votes', 'articles'], default: 'name' }, direction: { enum: ['asc', 'desc'], default: 'asc' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, cursor: { type: 'string', minLength: 1, maxLength: 2048 }, includeArchived: { type: 'boolean', default: true } } }, response: { 200: preferencePage, ...commonResponses } } }, async request => preferenceAdmin.list(kind, request.query));
   }
   const feedbackTarget = { type: 'object', additionalProperties: false, required: ['type', 'id'], properties: { type: { enum: ['tag', 'source', 'category'] }, id: uuid } } as const;
-  const feedbackResponse = { type: 'object', required: ['targets'], properties: { targets: { type: 'array', items: { type: 'object', required: ['type', 'id', 'label', 'detached', 'value', 'votedAt', 'weight'], properties: { type: { enum: ['tag', 'source', 'category'] }, id: uuid, label: { type: 'string' }, detached: { type: 'boolean' }, value: { enum: [-1, 0, 1, null] }, votedAt: nullableString, weight: { type: 'number' } } } } } } as const;
+  const articleVote = { anyOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, required: ['value', 'votedAt'], properties: { value: { enum: [-1, 0, 1] }, votedAt: { type: 'string' } } }] } as const;
+  const feedbackResponse = { type: 'object', required: ['targets', 'articleVote'], properties: { articleVote: { ...articleVote, description: 'Thumbs-up/down on the whole article; applies to every target without its own vote' }, targets: { type: 'array', items: { type: 'object', required: ['type', 'id', 'label', 'detached', 'value', 'votedAt', 'weight'], properties: { type: { enum: ['tag', 'source', 'category'] }, id: uuid, label: { type: 'string' }, detached: { type: 'boolean' }, value: { enum: [-1, 0, 1, null] }, votedAt: nullableString, weight: { type: 'number' } } } } } } as const;
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id/feedback', { schema: { params: idParams, response: { 200: feedbackResponse, ...commonResponses } } }, async (request, reply) => {
-    const targets = await preferences.list(request.params.id); return targets ? { targets } : reply.code(404).send(notFound(request.id));
+    const targets = await preferences.list(request.params.id); return targets ? { targets, articleVote: await reader.getArticleVote(request.params.id) } : reply.code(404).send(notFound(request.id));
   });
   app.post<{ Params: { id: string }; Body: { value: VoteValue; targets: FeedbackTarget[] } }>('/api/v1/articles/:id/feedback', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['value', 'targets'], properties: { value: { enum: [-1, 0, 1] }, targets: { type: 'array', minItems: 1, maxItems: 100, items: feedbackTarget } } }, response: { 200: feedbackResponse, ...commonResponses } } }, async (request, reply) => {
     const result = await preferences.vote(request.params.id, request.body.value, request.body.targets);
     if (result === 'not_found') return reply.code(404).send(notFound(request.id));
     if (result === 'invalid') return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid target', requestId: request.id } });
     broadcast('article.changed', request.params.id);
-    return { targets: (await preferences.list(request.params.id)) ?? [] };
+    return { targets: (await preferences.list(request.params.id)) ?? [], articleVote: await reader.getArticleVote(request.params.id) };
   });
+  // Thumbs-up/down on the whole article; DELETE removes it. The response is the refreshed feedback state.
+  const articleVoteReply = async (request: { id: string; params: { id: string } }, reply: { code: (status: number) => { send: (body: unknown) => unknown } }, value: VoteValue | null) => {
+    if (!await reader.setArticleVote(request.params.id, value)) return reply.code(404).send(notFound(request.id));
+    broadcast('article.changed', request.params.id);
+    return { targets: (await preferences.list(request.params.id)) ?? [], articleVote: await reader.getArticleVote(request.params.id) };
+  };
+  app.put<{ Params: { id: string }; Body: { value: VoteValue } }>('/api/v1/articles/:id/vote', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['value'], properties: { value: { enum: [-1, 0, 1] } } }, response: { 200: feedbackResponse, ...commonResponses } } }, async (request, reply) => articleVoteReply(request, reply, request.body.value));
+  app.delete<{ Params: { id: string } }>('/api/v1/articles/:id/vote', { schema: { params: idParams, response: { 200: feedbackResponse, ...commonResponses } } }, async (request, reply) => articleVoteReply(request, reply, null));
+  // Implicit feedback: the first expansion of the article or of its summary. Idempotent; no event, the reader list does not change.
+  for (const [path, what] of [['opened', 'article'], ['summary-opened', 'summary']] as const) {
+    app.post<{ Params: { id: string } }>(`/api/v1/articles/:id/${path}`, { schema: { params: idParams, body: { type: 'object', additionalProperties: false, maxProperties: 0 }, response: { 200: okResponse, ...commonResponses } } }, async (request, reply) => (await reader.markOpened(request.params.id, what)) ? { ok: true } : reply.code(404).send(notFound(request.id)));
+  }
   app.delete<{ Params: { id: string; kind: 'tags' | 'sources' | 'categories'; targetId: string } }>('/api/v1/articles/:id/feedback/:kind/:targetId', { schema: { params: { type: 'object', additionalProperties: false, required: ['id', 'kind', 'targetId'], properties: { id: uuid, kind: { enum: ['tags', 'sources', 'categories'] }, targetId: uuid } }, response: { 200: { type: 'object', required: ['ok'], properties: { ok: { const: true } } }, ...commonResponses } } }, async (request, reply) => {
     if (!await preferences.remove(request.params.id, { tags: 'tag', sources: 'source', categories: 'category' }[request.params.kind] as FeedbackTarget['type'], request.params.targetId)) return reply.code(404).send(notFound(request.id));
     broadcast('article.changed', request.params.id);

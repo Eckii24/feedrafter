@@ -2,6 +2,7 @@ import type pg from 'pg';
 import { DEFAULT_PREFERENCE_HALF_LIFE_DAYS, validateHalfLifeDays, validateManualOffset, weight, type VoteValue } from '../../domain/preferences.js';
 import { InvalidCursor } from './reader-query.js';
 import { fallbackCategoryId } from '../../../shared/taxonomy.js';
+import { DEFAULT_SIGNAL_WEIGHTS, SIGNAL_WEIGHT_KEYS, validateSignalWeight, type SignalWeights } from '../../../shared/preferences.js';
 
 export type PreferenceKind = 'tags' | 'sources' | 'categories';
 export const VOTE_LIST_LIMIT = 500;
@@ -11,6 +12,15 @@ const KINDS = {
   // The fallback category is a placeholder, never a preference target.
   categories: { votes: 'category_votes', column: 'category_id', label: 't.label', archivable: true, scope: ` and t.id <> '${fallbackCategoryId}'`, articles: '(select count(*) from articles x where x.category_id = t.id)' },
 } as const;
+
+const WEIGHT_COLUMNS: Record<keyof SignalWeights, string> = { target: 'signal_weight_target', article: 'signal_weight_article', summaryOpened: 'signal_weight_summary_opened', favorite: 'signal_weight_favorite', karakeep: 'signal_weight_karakeep', mail: 'signal_weight_mail', skip: 'signal_weight_skip' };
+const SETTINGS_COLUMNS = ['preference_half_life_days', ...Object.values(WEIGHT_COLUMNS)].join(', ');
+type SettingsRow = Record<string, number>;
+export interface PreferenceSettings { halfLifeDays: number; weights: SignalWeights }
+function settingsFromRow(row: SettingsRow | undefined): PreferenceSettings {
+  const weights = Object.fromEntries(SIGNAL_WEIGHT_KEYS.map(key => [key, row?.[WEIGHT_COLUMNS[key]] ?? DEFAULT_SIGNAL_WEIGHTS[key]])) as SignalWeights;
+  return { halfLifeDays: row?.preference_half_life_days ?? DEFAULT_PREFERENCE_HALF_LIFE_DAYS, weights };
+}
 
 export interface PreferenceQuery { query?: string; sort: 'name' | 'weight' | 'positive' | 'negative' | 'votes' | 'articles'; direction: 'asc' | 'desc'; limit: number; cursor?: string; includeArchived?: boolean }
 type Cursor = { v: 1; kind: string; query: string; sort: string; direction: string; includeArchived: boolean; key: number | null; id: string; asOf: string; halfLifeDays: number };
@@ -27,21 +37,32 @@ function parseCursor(value: string, kind: string, query: PreferenceQuery, includ
 export class PreferenceAdminStore {
   constructor(private readonly pool: pg.Pool) {}
 
-  async settings() {
-    const result = await this.pool.query<{ preference_half_life_days: number }>('select preference_half_life_days from app_settings where id = 1');
-    return { halfLifeDays: result.rows[0]?.preference_half_life_days ?? DEFAULT_PREFERENCE_HALF_LIFE_DAYS };
+  async settings(): Promise<PreferenceSettings> {
+    const result = await this.pool.query<SettingsRow>(`select ${SETTINGS_COLUMNS} from app_settings where id = 1`);
+    return settingsFromRow(result.rows[0]);
   }
 
-  async setHalfLife(halfLifeDays: number) {
-    validateHalfLifeDays(halfLifeDays);
+  /** Changes the half-life and/or signal strengths; the catalog epoch moves so pending score inputs are recaptured. */
+  async setSettings(patch: { halfLifeDays?: number; weights?: Partial<SignalWeights> }): Promise<PreferenceSettings> {
+    if (patch.halfLifeDays !== undefined) validateHalfLifeDays(patch.halfLifeDays);
+    const weights = Object.entries(patch.weights ?? {}) as [keyof SignalWeights, number][];
+    for (const [key, value] of weights) {
+      if (!(SIGNAL_WEIGHT_KEYS as readonly string[]).includes(key)) throw new RangeError('Unknown weight');
+      validateSignalWeight(key, value);
+    }
+    const assignments: [string, number][] = [...(patch.halfLifeDays !== undefined ? [['preference_half_life_days', patch.halfLifeDays] as [string, number]] : []), ...weights.map(([key, value]) => [WEIGHT_COLUMNS[key], value] as [string, number])];
     const client = await this.pool.connect();
     try {
       await client.query('begin');
       if (!(await client.query('select revision from catalog_epoch where id = 1 for update')).rowCount) throw new Error('Missing catalog epoch');
-      await client.query('insert into app_settings (id, preference_half_life_days) values (1, $1) on conflict (id) do update set preference_half_life_days = excluded.preference_half_life_days', [halfLifeDays]);
-      await client.query('update catalog_epoch set revision = revision + 1 where id = 1');
+      if (assignments.length) {
+        const columns = assignments.map(([column]) => column);
+        await client.query(`insert into app_settings (id, ${columns.join(', ')}) values (1, ${columns.map((_, i) => `$${i + 1}`).join(', ')}) on conflict (id) do update set ${columns.map(c => `${c} = excluded.${c}`).join(', ')}`, assignments.map(([, value]) => value));
+        await client.query('update catalog_epoch set revision = revision + 1 where id = 1');
+      }
+      const result = await client.query<SettingsRow>(`select ${SETTINGS_COLUMNS} from app_settings where id = 1`);
       await client.query('commit');
-      return { halfLifeDays };
+      return settingsFromRow(result.rows[0]);
     } catch (error) { await client.query('rollback'); throw error; } finally { client.release(); }
   }
 
