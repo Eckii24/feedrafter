@@ -467,3 +467,18 @@ describe('reader views', () => {
     await db.pool.query("delete from reader_views where name like 'V%'");
   });
 });
+
+describe('recalculation scope', () => {
+  it('passes the scope of POST /articles/:id/reclassify on, all by default, and rejects anything else', async () => {
+    const scopes: unknown[] = [];
+    const scoped = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [], reclassify: async (_id, scope) => { scopes.push(scope); return { kind: 'needs_input' as const }; } });
+    try {
+      const post = (payload: object) => scoped.inject({ method: 'POST', url: `/api/v1/articles/${randomUUID()}/reclassify`, headers: host, payload });
+      for (const body of [{}, { scope: 'category' }, { scope: 'tags' }]) expect((await post(body)).statusCode).toBe(202);
+      expect(scopes).toEqual(['all', 'category', 'tags']);
+      expect((await post({ scope: 'scores' })).statusCode).toBe(400);
+      expect((await post({ scope: 'tags', extra: true })).statusCode).toBe(400);
+      expect(scopes).toHaveLength(3);
+    } finally { await scoped.close(); }
+  });
+});

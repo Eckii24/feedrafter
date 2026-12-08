@@ -38,11 +38,11 @@ import type { ImportJobs } from '../adapters/postgres/import-jobs.js';
 import type { KarakeepJobs } from '../adapters/postgres/karakeep-jobs.js';
 import type { ScoreAdmission } from '../adapters/postgres/score-admission.js';
 import { WORKER_NAME } from '../adapters/postgres/worker-heartbeat.js';
-import type { ArticleJobs } from '../adapters/postgres/article-jobs.js';
+import type { ArticleJobs, ReclassifyScope } from '../adapters/postgres/article-jobs.js';
 import type { ExplicitEnqueueResult } from '../adapters/postgres/explicit-article-processing.js';
 import type pg from 'pg';
 
-export interface HttpDependencies { db: Database; pool: pg.Pool; origin: string; trustedProxies: string[]; /** Emergency ceilings from the server environment, shown read-only next to the saved budgets. */ serverCeilings?: BucketCeilings; /** False when the worker runs no local processing, so no model role is used; absent means true. */ localProcessingEnabled?: boolean; imports?: { jobs: ImportJobs; contextId: string }; karakeep?: KarakeepJobs; scoreAdmission?: ScoreAdmission; retryScore?: ScoreAdmission['retryFailed']; retryPipeline?: (articleId: string, failedTaskId: string) => ReturnType<ArticleJobs['retryFailedPipeline']>; reclassify?: (articleId: string) => ReturnType<ArticleJobs['reclassify']>; processArticles?: (ids: readonly string[]) => Promise<ExplicitEnqueueResult[]>; retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => Promise<ExplicitEnqueueResult[]>; summaries?: Pick<SummaryRequests, 'request'>; icons?: Pick<SourceIcons, 'get'> }
+export interface HttpDependencies { db: Database; pool: pg.Pool; origin: string; trustedProxies: string[]; /** Emergency ceilings from the server environment, shown read-only next to the saved budgets. */ serverCeilings?: BucketCeilings; /** False when the worker runs no local processing, so no model role is used; absent means true. */ localProcessingEnabled?: boolean; imports?: { jobs: ImportJobs; contextId: string }; karakeep?: KarakeepJobs; scoreAdmission?: ScoreAdmission; retryScore?: ScoreAdmission['retryFailed']; retryPipeline?: (articleId: string, failedTaskId: string) => ReturnType<ArticleJobs['retryFailedPipeline']>; reclassify?: (articleId: string, scope?: ReclassifyScope) => ReturnType<ArticleJobs['reclassify']>; processArticles?: (ids: readonly string[]) => Promise<ExplicitEnqueueResult[]>; retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => Promise<ExplicitEnqueueResult[]>; summaries?: Pick<SummaryRequests, 'request'>; icons?: Pick<SourceIcons, 'get'> }
 const uuid = { type: 'string', format: 'uuid' } as const;
 const uuidPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 /** Comma-separated list of up to 50 UUIDs; a single UUID is the one-element list. */
@@ -372,9 +372,10 @@ export async function buildHttpApp(deps: HttpDependencies) {
     return reply.code(202).send(result);
   });
   // Explicit recalculation of category and tags (and the scores after them) from the latest successful preparation.
-  app.post<{ Params: { id: string } }>('/api/v1/articles/:id/reclassify', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, maxProperties: 0 }, response: { 202: { type: 'object', required: ['kind'], properties: { kind: { enum: ['admitted', 'not_found', 'needs_input', 'already_started', 'not_eligible'] }, categoryTaskId: uuid, tagsTaskId: uuid, scoreTaskIds: { type: 'array', items: uuid } } }, ...commonResponses } } }, async (request, reply) => {
+  // `scope` (optional): `category` or `tags` asks only that model; without it both are asked again.
+  app.post<{ Params: { id: string }; Body: { scope?: 'category' | 'tags' } }>('/api/v1/articles/:id/reclassify', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, properties: { scope: { enum: ['category', 'tags'] } } }, response: { 202: { type: 'object', required: ['kind'], properties: { kind: { enum: ['admitted', 'not_found', 'needs_input', 'already_started', 'not_eligible'] }, categoryTaskId: uuid, tagsTaskId: uuid, scoreTaskIds: { type: 'array', items: uuid } } }, ...commonResponses } } }, async (request, reply) => {
     if (!deps.reclassify) return reply.code(503).send({ error: { code: 'PROCESSING_UNAVAILABLE', message: 'Article processing unavailable', requestId: request.id } });
-    const result = await deps.reclassify(request.params.id);
+    const result = await deps.reclassify(request.params.id, request.body?.scope ?? 'all');
     if (result.kind === 'not_found') return reply.code(404).send(notFound(request.id));
     return reply.code(202).send(result);
   });

@@ -225,6 +225,16 @@ it('settles pre-publication validation errors without entering the publisher', a
   expect(f.deps.ai.generate).toHaveBeenCalledOnce(); expect(publish).not.toHaveBeenCalled();
 });
 
+it('a category-only recalculation keeps the tags: no model call, an empty publication hands over', async () => {
+  const f = await fixture();
+  await f.deps.catalog.attachTag(f.article, (await f.deps.catalog.createTag('Kept topic')).id);
+  await db.pool.query(`update processing_tasks set result = coalesce(result, '{}'::jsonb) || '{"keepTags":true}'::jsonb where id=$1`, [f.task.id]);
+  expect(await f.run()).toEqual({ kind: 'published' });
+  expect(f.deps.ai.generate).not.toHaveBeenCalled();
+  expect(await f.record()).toMatchObject({ state: 'succeeded' });
+  expect(await f.deps.catalog.listArticleTags(f.article)).toMatchObject([{ label: 'Kept topic' }]);
+});
+
 it('publishes normalized labels', async () => {
   const f = await fixture(); f.deps.ai.generate.mockResolvedValue({ kind: 'completed', value: { text: '{"tags":["  Ｆｏｏ  bar  "]}', usage: null } });
   expect(await f.run()).toEqual({ kind: 'published' });

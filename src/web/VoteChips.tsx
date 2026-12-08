@@ -4,6 +4,7 @@ import { HttpError, isAbort, mutation, request, type Article } from './api';
 import type { Filters, OnFilter } from './filters';
 import { signedWeight } from './format';
 import { SourceIcon } from './SourceIcon';
+import { createTag, TagPicker, type TagRef } from './TagPicker';
 
 type Kind = 'source' | 'category' | 'tag';
 export type VoteTarget = { type: Kind; id: string; label: string; detached: boolean; value: -1 | 0 | 1 | null; votedAt: string | null; weight: number };
@@ -26,6 +27,8 @@ const pill = 'inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full p
 const tone = (chip: Chip, open: boolean) => chip.detached ? `border border-dashed bg-slate-100 text-slate-700 ${open ? 'border-brand-700' : 'border-slate-400'}`
   : `${chip.type === 'category' ? 'bg-brand-50 text-brand-900' : 'bg-surface text-slate-900'} ${open ? 'ring-2 ring-brand-700' : chip.type === 'category' ? 'ring-1 ring-brand-200' : 'ring-1 ring-slate-300'}`;
 const action = 'inline-flex min-h-11 items-center justify-center rounded-lg border px-3 text-sm font-medium sm:min-h-9';
+/** The open panel of the "+" after the tags. */
+const addKey = 'tag:+';
 const choice = (on: boolean) => `${action} ${on ? 'border-primary bg-primary text-white' : 'border-slate-300 bg-surface text-slate-800 hover:bg-slate-50'}`;
 
 function PillContent({ chip, icon }: { chip: Chip; icon: string | null }) {
@@ -43,14 +46,19 @@ type Props = {
   article: Pick<Article, 'id' | 'category'>; online: boolean; token: number;
   /** Bumped by the parent after the article's category or tags changed. */
   version: number; filters: Filters; sourceIcon: string | null; onFilter: OnFilter; onFeedbackChanged(): void;
+  /** The category was changed here. */
+  onCategoryChanged(category: { id: string; label: string }): void;
+  /** Category or tags were changed here (the parent bumps `version`). */
+  onCatalogChanged(): void;
 };
 
 /**
  * Source, category and tags of an article as chips. Each shows this article's vote (▲/▼) and the target's
- * current total weight; a click opens one small panel with the vote buttons and the list filter.
+ * current total weight; a click opens one small panel with the vote buttons and the list filter, for the category also
+ * a choice of another category, for a tag its removal. A "+" after the tags adds an existing or a new tag.
  * One request per click; offline the chips are read-only.
  */
-export function VoteChips({ article, online, token, version, filters, sourceIcon, onFilter, onFeedbackChanged }: Props) {
+export function VoteChips({ article, online, token, version, filters, sourceIcon, onFilter, onFeedbackChanged, onCategoryChanged, onCatalogChanged }: Props) {
   const articleId = article.id;
   const [targets, setTargets] = useState<VoteTarget[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -66,13 +74,25 @@ export function VoteChips({ article, online, token, version, filters, sourceIcon
   /** Only the newest read or write may update the chips. */
   const sequence = useRef(0);
   const base = `/api/v1/articles/${encodeURIComponent(articleId)}`;
+  /** Categories and tags to choose from; loaded when a category or tag panel opens first. */
+  const [lists, setLists] = useState<{ categories: TagRef[]; tags: TagRef[] } | null>(null);
+  const [listsVersion, setListsVersion] = useState(0);
+  const needsLists = !!openKey && (openKey.startsWith('category:') || openKey === addKey);
+  useEffect(() => {
+    if (!needsLists || !online) return;
+    const controller = new AbortController();
+    Promise.all([request<{ items: TagRef[] }>('/api/v1/categories', { signal: controller.signal }), request<{ items: TagRef[] }>('/api/v1/tags', { signal: controller.signal })])
+      .then(([categories, tags]) => setLists({ categories: categories.items, tags: tags.items }))
+      .catch(() => { /* the choice stays unavailable; voting still works */ });
+    return () => controller.abort();
+  }, [needsLists, online, listsVersion]);
 
   const all: Chip[] = (targets ?? []).map(target => ({ ...target, key: keyOf(target), weight: target.weight as number | null }));
   // The fallback category has no vote target; it stays visible so the list can still be filtered by it.
   const fallback = article.category && article.category.id === fallbackCategoryId && targets && !targets.some(target => target.id === fallbackCategoryId) ? article.category : null;
   if (fallback) all.push({ key: `category:${fallback.id}`, type: 'category', id: fallback.id, label: fallback.label, detached: false, value: null, weight: null });
   // The open chip may disappear (its vote was the only reason it was listed).
-  const openMissing = !!openKey && !!targets && !all.some(chip => chip.key === openKey);
+  const openMissing = !!openKey && openKey !== addKey && !!targets && !all.some(chip => chip.key === openKey);
 
   useEffect(() => {
     if (!online) return;
@@ -89,7 +109,7 @@ export function VoteChips({ article, online, token, version, filters, sourceIcon
   useEffect(() => {
     if (!openKey || !focusPanel.current) return;
     focusPanel.current = false;
-    panel.current?.querySelector<HTMLElement>('button')?.focus();
+    panel.current?.querySelector<HTMLElement>('input, select, button')?.focus();
   }, [openKey]);
   useEffect(() => {
     const key = openKey;
@@ -145,6 +165,45 @@ export function VoteChips({ article, online, token, version, filters, sourceIcon
     } finally { setBusy(false); }
   }
 
+  /** A change of the category or the tags: one write, then the chips are read again. False when it failed. */
+  async function edit(write: () => Promise<void>, done: string, failed: string): Promise<boolean> {
+    if (busy || !online) return false;
+    setBusy(true); setError(''); setStatus('');
+    try {
+      await write();
+      setStatus(done);
+      onCatalogChanged();
+      return true;
+    } catch (e) {
+      setError(e instanceof HttpError && e.status >= 400 && e.status < 500 ? `${failed}: ${e.message}` : `${failed}. Bitte prüfen.`);
+      return false;
+    } finally {
+      await refresh();
+      setBusy(false);
+    }
+  }
+  const attachTag = (tag: TagRef) => edit(() => request(`${base}/tags/${encodeURIComponent(tag.id)}`, mutation('PUT', {})).then(() => undefined), `Schlagwort „${tag.label}“ hinzugefügt.`, 'Schlagwort nicht gespeichert');
+  const createAndAttach = (label: string) => edit(async () => {
+    const tag = await createTag(label);
+    setListsVersion(n => n + 1);
+    await request(`${base}/tags/${encodeURIComponent(tag.id)}`, mutation('PUT', {}));
+  }, `Neues Schlagwort „${label}“ angelegt und hinzugefügt.`, 'Schlagwort nicht angelegt');
+  function detachTag(chip: Chip) {
+    void edit(() => request(`${base}/tags/${encodeURIComponent(chip.id)}`, mutation('DELETE', {})).then(() => undefined), `Schlagwort „${chip.label}“ entfernt.`, 'Entfernen nicht bestätigt')
+      .then(ok => { if (ok) { setOpenKey(null); zone.current?.focus(); } });
+  }
+  function changeCategory(chip: Chip, categoryId: string) {
+    const label = lists?.categories.find(item => item.id === categoryId)?.label ?? '';
+    if (categoryId === chip.id || !label) return;
+    void edit(async () => {
+      await request(`${base}/category`, mutation('PATCH', { categoryId }));
+      onCategoryChanged({ id: categoryId, label });
+    }, `Kategorie „${label}“ gespeichert.`, 'Kategorie nicht gespeichert').then(ok => {
+      // The chip of the new category replaces the old one; the panel closes with it.
+      if (ok) { setOpenKey(null); zone.current?.focus(); }
+    });
+  }
+
   function toggle(chip: Chip) {
     focusPanel.current = openKey !== chip.key;
     setOpenKey(openKey === chip.key ? null : chip.key);
@@ -162,7 +221,23 @@ export function VoteChips({ article, online, token, version, filters, sourceIcon
         </>}
         {chip.value !== null && <button type="button" onClick={() => void change(chip, null)} className={choice(false)}>Stimme entfernen</button>}
         {!chip.detached && <button type="button" aria-pressed={on} title={on ? 'Filter entfernen' : undefined} onClick={() => { onFilter(filter(chip.id)); setOpenKey(null); chips.current.get(chip.key)?.focus(); }} className={choice(on)}>Liste nach {noun} filtern</button>}
+        {chip.type === 'tag' && !chip.detached && <button type="button" disabled={busy} onClick={() => detachTag(chip)} className={choice(false)}>Schlagwort entfernen</button>}
       </div>
+      {chip.type === 'category' && <label className="mt-3 flex max-w-sm flex-col gap-1 text-sm font-medium text-slate-700">Kategorie ändern
+        <select value={chip.id} disabled={busy || !lists} onChange={event => changeCategory(chip, event.target.value)}
+          className="min-h-11 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-normal text-slate-900 sm:min-h-9">
+          {!lists && <option value={chip.id}>{chip.label} (Kategorien werden geladen…)</option>}
+          {lists && !lists.categories.some(item => item.id === chip.id && !item.archivedAt) && <option value={chip.id} disabled>{chip.label}</option>}
+          {lists?.categories.filter(item => !item.archivedAt).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select>
+      </label>}
+    </div>;
+  }
+
+  function addPanel(): ReactNode {
+    const attached = new Set(all.filter(chip => chip.type === 'tag' && !chip.detached).map(chip => chip.id));
+    return <div ref={panel} id={`${baseId}-add`} role="group" aria-label="Schlagwort hinzufügen" className="mt-1 mb-2 rounded-lg border border-slate-200 bg-surface p-3 shadow-sm">
+      <TagPicker label="Schlagwort hinzufügen" options={lists?.tags ?? []} attached={attached} disabled={busy || !lists} onPick={attachTag} onCreate={createAndAttach} />
     </div>;
   }
 
@@ -170,10 +245,16 @@ export function VoteChips({ article, online, token, version, filters, sourceIcon
     const items = all.filter(chip => chip.type === kind);
     if (items.length === 0 && kind !== 'tag') return null;
     const open = items.find(chip => chip.key === openKey);
+    const add = kind === 'tag' && online && <button type="button" aria-label="Schlagwort hinzufügen" title="Schlagwort hinzufügen" aria-expanded={openKey === addKey} aria-controls={`${baseId}-add`}
+      ref={node => { if (node) chips.current.set(addKey, node); else chips.current.delete(addKey); }}
+      onClick={() => { focusPanel.current = openKey !== addKey; setOpenKey(openKey === addKey ? null : addKey); }}
+      className="inline-flex min-h-11 items-center rounded-lg px-0.5 sm:min-h-8">
+      <span aria-hidden="true" className={`grid size-7 place-items-center rounded-full text-base leading-none text-brand-800 ${openKey === addKey ? 'ring-2 ring-brand-700' : 'ring-1 ring-slate-300'} hover:bg-brand-50`}>+</span>
+    </button>;
     return <div key={kind} role="group" aria-label={kinds[kind].caption}>
       <div className="flex items-start gap-2">
         <span aria-hidden="true" className="flex min-h-11 w-[5.5rem] shrink-0 items-center text-xs font-medium text-slate-600 sm:min-h-8">{kinds[kind].caption}</span>
-        {items.length === 0 ? <span className="flex min-h-11 items-center text-sm text-slate-600 sm:min-h-8">Keine Schlagwörter</span>
+        {items.length === 0 ? <span className="flex min-h-11 items-center gap-2 text-sm text-slate-600 sm:min-h-8">Keine Schlagwörter{add}</span>
           : <ul className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1">{items.map(chip => <li key={chip.key} className="max-w-full min-w-0">
             {online
               ? <button type="button" ref={node => { if (node) chips.current.set(chip.key, node); else chips.current.delete(chip.key); }}
@@ -182,9 +263,10 @@ export function VoteChips({ article, online, token, version, filters, sourceIcon
                 <span className={`${pill} ${tone(chip, openKey === chip.key)}`}><PillContent chip={chip} icon={sourceIcon} /></span>
               </button>
               : <span className="inline-flex min-h-11 max-w-full min-w-0 items-center px-0.5 sm:min-h-8"><span aria-hidden="true" className={`${pill} ${tone(chip, false)}`}><PillContent chip={chip} icon={sourceIcon} /></span><span className="sr-only">{spoken(chip)}</span></span>}
-          </li>)}</ul>}
+          </li>)}{add && <li>{add}</li>}</ul>}
       </div>
       {open && panelFor(open)}
+      {kind === 'tag' && openKey === addKey && addPanel()}
     </div>;
   }
 

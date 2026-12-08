@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { article, mockReader, uuid, type ReaderMock } from '../helpers/reader-mock';
-import { menuAction, toggleRaw } from '../helpers/reader-ui';
+import { toggleRaw } from '../helpers/reader-ui';
 
 const articles = () => [
   article(1, { title: 'Erster Artikel', mailState: 'not_selected' }),
@@ -66,11 +66,10 @@ test.describe('reader screening core paths', () => {
     await rowButton(page, /Erster Artikel/).click();
     await expect(rowButton(page, /Erster Artikel/)).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toBeVisible();
-    // Editing is collapsed; the category chip shows the current assignment meanwhile.
-    await expect(page.getByRole('combobox', { name: 'Kategorie' })).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'Stimmen und Gewichte' }).getByRole('button', { name: /^Kategorie: Technik/ })).toBeVisible();
-    await menuAction(page, 'Kategorie & Schlagwörter bearbeiten');
-    await expect(page.getByRole('combobox', { name: 'Kategorie' })).toHaveValue(uuid(301));
+    // The category chip shows the current assignment; its panel offers the change.
+    await expect(page.getByRole('combobox', { name: 'Kategorie ändern' })).toHaveCount(0);
+    await page.getByRole('region', { name: 'Stimmen und Gewichte' }).getByRole('button', { name: /^Kategorie: Technik/ }).click();
+    await expect(page.getByRole('combobox', { name: 'Kategorie ändern' })).toHaveValue(uuid(301));
     // Raw text is not requested until the reader opens it.
     expect(state.calls.some(call => call.endsWith('/content'))).toBe(false);
     await toggleRaw(page);
@@ -81,27 +80,29 @@ test.describe('reader screening core paths', () => {
     await expect(page.locator('[aria-expanded="true"]')).toHaveCount(1);
   });
 
-  test('tags: remove with ×, add an existing tag, create a new one', async ({ page }) => {
+  test('tags: remove in the chip panel, add an existing tag and create a new one with "+"', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const state = await mockReader(page, articles());
     state.attached[uuid(1)] = [uuid(201)];
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
-    await menuAction(page, 'Kategorie & Schlagwörter bearbeiten');
-    const tags = page.getByRole('region', { name: 'Kategorie und Schlagwörter' });
-    await expect(tags.getByRole('listitem').filter({ hasText: 'Kubernetes' })).toBeVisible();
-    await tags.getByRole('button', { name: 'Schlagwort Kubernetes entfernen' }).click();
-    await expect(tags.getByRole('listitem').filter({ hasText: 'Kubernetes' })).toHaveCount(0);
+    const chips = page.getByRole('region', { name: 'Stimmen und Gewichte' });
+    const tagChip = (label: string) => chips.getByRole('button', { name: new RegExp(`^Schlagwort: ${label},`) });
+    await tagChip('Kubernetes').click();
+    await chips.getByRole('button', { name: 'Schlagwort entfernen' }).click();
+    await expect(tagChip('Kubernetes')).toHaveCount(0);
     expect(state.calls).toContain(`DELETE /api/v1/articles/${uuid(1)}/tags/${uuid(201)}`);
 
-    await tags.getByRole('textbox', { name: 'Schlagwort hinzufügen' }).fill('Sicher');
-    await tags.getByRole('button', { name: 'Sicherheit', exact: true }).click();
-    await expect(tags.getByRole('listitem').filter({ hasText: 'Sicherheit' })).toBeVisible();
+    await chips.getByRole('button', { name: 'Schlagwort hinzufügen' }).click();
+    const add = chips.getByRole('group', { name: 'Schlagwort hinzufügen' });
+    await add.getByRole('textbox', { name: 'Schlagwort hinzufügen' }).fill('Sicher');
+    await add.getByRole('button', { name: 'Sicherheit', exact: true }).click();
+    await expect(tagChip('Sicherheit')).toBeVisible();
     expect(state.calls).toContain(`PUT /api/v1/articles/${uuid(1)}/tags/${uuid(202)}`);
 
-    await tags.getByRole('textbox', { name: 'Schlagwort hinzufügen' }).fill('Neues Thema');
-    await tags.getByRole('button', { name: 'Hinzufügen' }).click();
-    await expect(tags.getByRole('listitem').filter({ hasText: 'Neues Thema' })).toBeVisible();
+    await add.getByRole('textbox', { name: 'Schlagwort hinzufügen' }).fill('Neues Thema');
+    await add.getByRole('button', { name: 'Hinzufügen' }).click();
+    await expect(tagChip('Neues Thema')).toBeVisible();
     expect(state.calls).toContain('POST /api/v1/tags');
   });
 
@@ -110,9 +111,10 @@ test.describe('reader screening core paths', () => {
     const state = await mockReader(page, articles());
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
-    await menuAction(page, 'Kategorie & Schlagwörter bearbeiten');
-    await page.getByRole('combobox', { name: 'Kategorie' }).selectOption(uuid(302));
-    await expect(page.getByRole('status').filter({ hasText: 'Kategorie gespeichert.' })).toBeVisible();
+    const chips = page.getByRole('region', { name: 'Stimmen und Gewichte' });
+    await chips.getByRole('button', { name: /^Kategorie: Technik,/ }).click();
+    await chips.getByRole('combobox', { name: 'Kategorie ändern' }).selectOption(uuid(302));
+    await expect(page.getByRole('status').filter({ hasText: 'Kategorie „Politik“ gespeichert.' })).toBeVisible();
     await expect(row(page, 1).getByRole('button', { name: 'Nach Kategorie filtern: Politik', exact: true })).toBeVisible();
     expect(state.calls).toContain(`PATCH /api/v1/articles/${uuid(1)}/category`);
   });
@@ -288,18 +290,18 @@ test.describe('reader screening core paths', () => {
     const state = await mockReader(page, articles());
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
-    await menuAction(page, 'Kategorie & Schlagwörter bearbeiten');
-    const tags = page.getByRole('region', { name: 'Kategorie und Schlagwörter' });
+    const tags = page.getByRole('region', { name: 'Stimmen und Gewichte' });
+    await tags.getByRole('button', { name: 'Schlagwort hinzufügen' }).click();
     const picker = tags.getByRole('textbox', { name: 'Schlagwort hinzufügen' });
     await picker.fill('Sicher');
     await picker.press('Enter');
-    await expect(tags.getByRole('listitem').filter({ hasText: 'Sicherheit' })).toBeVisible();
+    await expect(tags.getByRole('button', { name: /^Schlagwort: Sicherheit,/ })).toBeVisible();
     await picker.fill('Neues Enter');
     await picker.press('Enter');
-    await expect(tags.getByRole('listitem').filter({ hasText: 'Neues Enter' })).toBeVisible();
+    await expect(tags.getByRole('button', { name: /^Schlagwort: Neues Enter,/ })).toBeVisible();
     await picker.fill('Kuber');
     await tags.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
-    await expect(tags.getByRole('listitem').filter({ hasText: 'Kubernetes' })).toBeVisible();
+    await expect(tags.getByRole('button', { name: /^Schlagwort: Kubernetes,/ })).toBeVisible();
     expect(new URL(page.url()).search).toBe('');
     expect(state.calls).toContain('POST /api/v1/tags');
     expect(state.calls).toContain(`PUT /api/v1/articles/${uuid(1)}/tags/${uuid(201)}`);

@@ -765,25 +765,32 @@ test.describe('grouping', () => {
 });
 
 test.describe('article actions', () => {
-  test('"Kategorie & Schlagwörter neu berechnen" asks the server once and says what follows', async ({ page }) => {
+  test('"Kategorie neu berechnen" and "Schlagwörter neu berechnen" are separate; each asks the server once', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const state = await mockReader(page, articles());
+    const bodies: unknown[] = [];
+    page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith(`/articles/${uuid(1)}/reclassify`)) bodies.push(request.postDataJSON()); });
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
     await page.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
     const menu = page.getByRole('menu', { name: 'Weitere Aktionen' });
-    // Without a saved summary the request is the button in the detail, not a menu item.
-    await expect(menu.getByRole('menuitem')).toHaveText([/Kategorie & Schlagwörter neu berechnen/, /Bewertungen neu berechnen/, /Kategorie & Schlagwörter bearbeiten/]);
+    // Without a saved summary the request is the button in the detail, not a menu item. Editing lives in the chips.
+    await expect(menu.getByRole('menuitem')).toHaveText([/Kategorie neu berechnen/, /Schlagwörter neu berechnen/, /Bewertungen neu berechnen/]);
     // Arrow keys move inside the menu.
     await expect(menu.getByRole('menuitem').first()).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    await expect(menu.getByRole('menuitem', { name: 'Bewertungen neu berechnen' })).toBeFocused();
+    await expect(menu.getByRole('menuitem', { name: 'Schlagwörter neu berechnen' })).toBeFocused();
     await page.keyboard.press('ArrowUp');
-    await expect(menu.getByRole('menuitem', { name: 'Kategorie & Schlagwörter neu berechnen' })).toBeFocused();
+    await expect(menu.getByRole('menuitem', { name: 'Kategorie neu berechnen' })).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('status').filter({ hasText: 'Kategorie und Schlagwörter werden neu berechnet, danach die Bewertungen.' })).toBeVisible();
-    expect(state.calls.filter(call => call === `POST /api/v1/articles/${uuid(1)}/reclassify`)).toHaveLength(1);
+    await expect(page.getByRole('status').filter({ hasText: 'Die Kategorie wird neu berechnet, danach die Bewertungen.' })).toBeVisible();
+    await page.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
+    await menu.getByRole('menuitem', { name: 'Schlagwörter neu berechnen' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Die Schlagwörter werden neu berechnet, danach die Bewertungen.' })).toBeVisible();
+    expect(state.calls.filter(call => call === `POST /api/v1/articles/${uuid(1)}/reclassify`)).toHaveLength(2);
+    expect(bodies).toEqual([{ scope: 'category' }, { scope: 'tags' }]);
   });
+
 
   test('scrolling past an open article brings its actions to the bottom edge', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 700 });

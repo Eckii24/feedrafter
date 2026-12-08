@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
 import { article, fallbackCategory, mockReader, uuid } from '../helpers/reader-mock';
-import { menuAction } from '../helpers/reader-ui';
 
 const kubernetes = uuid(201);
 const source = uuid(401);
@@ -248,29 +247,40 @@ test('offline the chips are read-only with a short note; they return online', as
   expect(writes(state.calls)).toEqual(before);
 });
 
-test('category and tag editing is collapsed, and its changes refresh the chips', async ({ page }) => {
+test('the chip panels change the category, remove a tag and add one through the "+", next to the vote buttons', async ({ page }) => {
   const state = await mockReader(page, articles());
+  state.articles[0]!.category = { id: technik, label: 'Technik' };
   state.attached[uuid(1)] = [kubernetes];
   await openFirst(page);
-  const editor = page.getByRole('region', { name: 'Kategorie und Schlagwörter' });
-  await expect(editor).toHaveCount(0);
-  expect(state.calls).not.toContain(`GET /api/v1/articles/${uuid(1)}/catalog`);
-  await menuAction(page, 'Kategorie & Schlagwörter bearbeiten');
-  await expect(editor).toBeVisible();
-  // No vote controls in the editor: the chips above are the only place for them.
-  await expect(editor.getByRole('button', { name: /Mehr davon|Weniger davon/ })).toHaveCount(0);
-
-  await editor.getByRole('textbox', { name: 'Schlagwort hinzufügen' }).fill('Sicher');
-  await editor.getByRole('button', { name: 'Sicherheit', exact: true }).click();
-  await expect(chip(page, 'Schlagwort', 'Sicherheit')).toBeVisible();
-  await editor.getByRole('combobox', { name: 'Kategorie' }).selectOption({ label: 'Politik' });
+  // Category: the vote buttons and a choice of another category.
+  await chip(page, 'Kategorie', 'Technik').click();
+  const category = panel(page, 'Kategorie', 'Technik');
+  await expect(category.getByRole('button', { name: /Mehr davon/ })).toBeVisible();
+  await category.getByRole('combobox', { name: 'Kategorie ändern' }).selectOption({ label: 'Politik' });
   await expect(chip(page, 'Kategorie', 'Politik')).toBeVisible();
   await expect(chip(page, 'Kategorie', 'Technik')).toHaveCount(0);
-  await editor.getByRole('button', { name: 'Schlagwort Kubernetes entfernen' }).click();
+  await expect(chips(page).getByRole('status')).toHaveText('Kategorie „Politik“ gespeichert.');
+  expect(state.calls).toContain(`PATCH /api/v1/articles/${uuid(1)}/category`);
+  // Tag: the vote buttons and its removal.
+  await chip(page, 'Schlagwort', 'Kubernetes').click();
+  const tag = panel(page, 'Schlagwort', 'Kubernetes');
+  await expect(tag.getByRole('button', { name: /Weniger davon/ })).toBeVisible();
+  await tag.getByRole('button', { name: 'Schlagwort entfernen' }).click();
   await expect(chip(page, 'Schlagwort', 'Kubernetes')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Fertig', exact: true }).click();
-  await expect(editor).toHaveCount(0);
+  await expect(chips(page)).toContainText('Keine Schlagwörter');
+  // "+" at the end of the tags: an existing tag, then a new one.
+  await chips(page).getByRole('button', { name: 'Schlagwort hinzufügen' }).click();
+  const add = chips(page).getByRole('group', { name: 'Schlagwort hinzufügen' });
+  await expect(add.getByRole('textbox', { name: 'Schlagwort hinzufügen' })).toBeFocused();
+  await add.getByRole('textbox', { name: 'Schlagwort hinzufügen' }).fill('Sicher');
+  await add.getByRole('button', { name: 'Sicherheit', exact: true }).click();
   await expect(chip(page, 'Schlagwort', 'Sicherheit')).toBeVisible();
+  await add.getByRole('textbox', { name: 'Schlagwort hinzufügen' }).fill('Raumfahrt');
+  await add.getByRole('button', { name: '„Raumfahrt“ neu anlegen' }).click();
+  await expect(chip(page, 'Schlagwort', 'Raumfahrt')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(add).toHaveCount(0);
+  await expect(chips(page).getByRole('button', { name: 'Schlagwort hinzufügen' })).toBeFocused();
 });
 
 test('390px: chips and their panel fit the viewport and have 44px targets', async ({ page }) => {

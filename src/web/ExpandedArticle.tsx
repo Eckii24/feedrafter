@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useWide } from './media';
 import { HttpError, mutation, request, type Article } from './api';
-import { ArticleCatalog } from './ArticleCatalog';
 import { ArticleContent } from './ArticleContent';
 import { ArticleProcessing } from './ArticleProcessing';
 import type { Filters, OnFilter } from './filters';
@@ -41,7 +40,6 @@ function admitted(e: unknown, unavailable: string): string {
  */
 export function ExpandedArticle({ article, online, token, actions, scores, scoreBadges, karakeep, filters, sourceIcon, onFilter, onCategoryChanged, onFeedbackChanged }: Props) {
   const summary = useSummary(article.id, online, token, article.hasSummary);
-  const [editOpen, setEditOpen] = useState(false);
   const [rawOpen, setRawOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -53,13 +51,13 @@ export function ExpandedArticle({ article, online, token, actions, scores, score
   const karakeepText = karakeep.available || state !== 'none' || entry ? karakeepStatus(state, entry) : '';
   const path = `/api/v1/articles/${encodeURIComponent(article.id)}`;
 
-  async function recalculate(kind: 'reclassify' | 'reevaluations') {
+  async function recalculate(kind: 'category' | 'tags' | 'reevaluations') {
     if (!online || busy) return;
     setBusy(true); setNotice('');
     try {
-      if (kind === 'reclassify') {
-        const result = await request<{ kind: string; scoreTaskIds?: string[] }>(`${path}/reclassify`, mutation('POST', {}));
-        setNotice(result.kind === 'admitted' ? 'Kategorie und Schlagwörter werden neu berechnet, danach die Bewertungen. Das Ergebnis erscheint, sobald es fertig ist.'
+      if (kind !== 'reevaluations') {
+        const result = await request<{ kind: string; scoreTaskIds?: string[] }>(`${path}/reclassify`, mutation('POST', { scope: kind }));
+        setNotice(result.kind === 'admitted' ? `${kind === 'category' ? 'Die Kategorie wird' : 'Die Schlagwörter werden'} neu berechnet, danach die Bewertungen. Das Ergebnis erscheint, sobald es fertig ist.`
           : result.kind === 'needs_input' ? 'Nicht möglich: Der Artikeltext wurde noch nicht aufbereitet. Starte die Verarbeitung im Verlauf.' : `Nicht möglich (${result.kind}).`);
       } else {
         const result = await request<{ tasks: unknown[] }>(`${path}/reevaluations`, mutation('POST', {}));
@@ -73,9 +71,9 @@ export function ExpandedArticle({ article, online, token, actions, scores, score
   const cost = 'Sendet den Artikel erneut an die KI-Dienste';
   const items: MenuItem[] = [
     ...(summary.hasSavedSummary ? [{ label: summaryActionLabel(summary), onSelect: () => void summary.requestSummary(), disabled: !online || summary.busy || summary.unavailable, hint: cost }] : []),
-    { label: 'Kategorie & Schlagwörter neu berechnen', onSelect: () => void recalculate('reclassify'), disabled: !online || busy, hint: 'Danach auch die Bewertungen; bestehende Schlagwörter bleiben' },
+    { label: 'Kategorie neu berechnen', onSelect: () => void recalculate('category'), disabled: !online || busy, hint: 'Danach auch die Bewertungen; die Schlagwörter bleiben' },
+    { label: 'Schlagwörter neu berechnen', onSelect: () => void recalculate('tags'), disabled: !online || busy, hint: 'Danach auch die Bewertungen; bestehende Schlagwörter bleiben' },
     { label: 'Bewertungen neu berechnen', onSelect: () => void recalculate('reevaluations'), disabled: !online || busy, hint: cost },
-    { label: editOpen ? 'Bearbeiten schließen' : 'Kategorie & Schlagwörter bearbeiten', onSelect: () => setEditOpen(open => !open) },
   ];
 
   return <div className="space-y-4">
@@ -83,16 +81,13 @@ export function ExpandedArticle({ article, online, token, actions, scores, score
       <div className="min-w-0 flex-1 space-y-3">
         {actions}
         <p role="status" aria-live="polite" className="text-sm text-slate-600 empty:hidden">{karakeepText}</p>
-        <VoteChips article={article} online={online} token={token} version={catalogVersion} filters={filters} sourceIcon={sourceIcon} onFilter={onFilter} onFeedbackChanged={onFeedbackChanged} />
+        <VoteChips article={article} online={online} token={token} version={catalogVersion} filters={filters} sourceIcon={sourceIcon} onFilter={onFilter} onFeedbackChanged={onFeedbackChanged}
+          onCategoryChanged={onCategoryChanged} onCatalogChanged={() => setCatalogVersion(n => n + 1)} />
         {!wide && scoreBadges && <div role="group" aria-label="Bewertungen" className="flex flex-wrap items-center gap-1.5">{scoreBadges}</div>}
       </div>
       <MenuButton label="Weitere Aktionen" items={items} />
     </div>
     {notice && <p role="status" className="text-sm text-slate-700">{notice}</p>}
-    {editOpen && <div id={`catalog-${article.id}`} className="rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200">
-      <ArticleCatalog articleId={article.id} online={online} token={token} onCategoryChanged={onCategoryChanged} onChanged={() => setCatalogVersion(n => n + 1)} />
-      <button type="button" onClick={() => setEditOpen(false)} className="mt-2 min-h-11 rounded-lg px-2 text-sm font-medium text-brand-800 hover:bg-brand-50 sm:min-h-9">Fertig</button>
-    </div>}
     {article.kind === 'video' && <VideoPlayer url={article.url} title={article.title} />}
     <Summary state={summary} online={online} />
     <details onToggle={event => setRawOpen(event.currentTarget.open)} className="group">

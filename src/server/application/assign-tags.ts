@@ -44,9 +44,17 @@ export async function assignTags(taskId: string, executionToken: string, { input
   if (loaded.kind === 'not_owned') return { kind: 'ownership_lost' };
   if (loaded.kind === 'stale_basis') return settle('superseded', 'stale_basis');
   if (loaded.kind !== 'loaded') return settle('needs_input', loaded.kind);
-  const { title, category, content, generator, existingTags, newTagLimit } = loaded.input;
+  const { title, category, content, generator, existingTags, newTagLimit, keepTags } = loaded.input;
   const basis = structuredClone(loaded.input.basis);
   if (!content.trim() || basis.contentRevision <= 0) return settle('needs_input', 'missing_selected_content');
+  // Category-only recalculation: the existing tags stay; an empty publication hands over to the scores.
+  if (keepTags) {
+    if (signal.aborted) return settle('failed', 'cancelled_before_publication');
+    let kept: TagPublication | null;
+    try { kept = await catalog.publishTagCandidate({ ...basis, labels: [] }, now()); }
+    catch { throw new Error('Tag publication failed'); }
+    return kept ? { kind: 'published' } : settle('superseded', 'stale_basis');
+  }
   let request: GenerationRequest | null;
   try {
     const candidates = shortlist(existingTags);

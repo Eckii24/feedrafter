@@ -1177,3 +1177,23 @@ it('reclassifies from the latest successful preparation with a forced category s
   const unprepared = (await database.pool.query("insert into articles(context_id,freshrss_id,imported_at,title) select context_id,$2,now(),'raw' from articles where id=$1 returning id", [article, randomUUID()])).rows[0].id as string;
   expect(await admission.reclassify(unprepared, at)).toEqual({ kind: 'needs_input' });
 });
+
+it('a category-only recalculation forces the category and keeps the tags; a tags-only one keeps the category', async () => {
+  await database.pool.query('update score_definitions set active=true where id = any($1)', [targets]);
+  const first = await admission.admitPreparedArticle(article, prepare, at);
+  if (first.kind !== 'admitted') throw new Error('admission failed');
+  const result = async (id: string) => (await database.pool.query('select result from processing_tasks where id=$1', [id])).rows[0].result as Record<string, unknown>;
+  const category = await admission.reclassify(article, at, 'category');
+  if (category.kind !== 'admitted') throw new Error('reclassify failed');
+  expect(await result(category.categoryTaskId)).toMatchObject({ forceClassification: true });
+  expect(await result(category.tagsTaskId)).toMatchObject({ keepTags: true });
+  expect(category.scoreTaskIds).toHaveLength(targets.length);
+  const tags = await admission.reclassify(article, at, 'tags');
+  if (tags.kind !== 'admitted') throw new Error('reclassify failed');
+  expect(await result(tags.categoryTaskId)).not.toHaveProperty('forceClassification');
+  expect(await result(tags.tagsTaskId)).not.toHaveProperty('keepTags');
+  const all = await admission.reclassify(article, at);
+  if (all.kind !== 'admitted') throw new Error('reclassify failed');
+  expect(await result(all.categoryTaskId)).toMatchObject({ forceClassification: true });
+  expect(await result(all.tagsTaskId)).not.toHaveProperty('keepTags');
+});

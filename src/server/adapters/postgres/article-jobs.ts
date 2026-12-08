@@ -16,6 +16,9 @@ class RejectCategoryHandoff extends Error {}
 class RejectTagHandoff extends Error {}
 
 /** Dormant admission and atomic category/tag handoffs. Queue provisioning and workers are caller responsibilities. */
+/** What an explicit recalculation asks the models for; see `ArticleJobs.reclassify`. */
+export type ReclassifyScope = 'all' | 'category' | 'tags';
+
 export class ArticleJobs extends CatalogStore {
   constructor(db: Database, private readonly boss: PgBoss) { super(db); }
 
@@ -251,15 +254,18 @@ export class ArticleJobs extends CatalogStore {
   }
 
   /**
-   * Explicit "Kategorie & Schlagwörter neu berechnen": a new category → tags → scores chain from the latest
-   * successful preparation. The category step asks again instead of keeping the assigned category; tags are added.
+   * Explicit recalculation from the latest successful preparation, as a new category → tags → scores chain.
+   * `all`: asks the classifier again for the category and the generator for additional tags. `category`: asks only for
+   * the category; the tags step keeps the tags without a model call. `tags`: keeps the assigned category (no model
+   * call; an article without one is categorized as a new one would be) and asks only for tags. The scores follow in
+   * every case.
    */
-  async reclassify(articleId: string, at: Date) {
+  async reclassify(articleId: string, at: Date, scope: ReclassifyScope = 'all') {
     if (!uuid.test(articleId)) return { kind: 'not_found' as const };
     const [latest] = await this.db.select({ id: processingTasks.id, state: processingTasks.state }).from(processingTasks)
       .where(and(eq(processingTasks.articleId, articleId), eq(processingTasks.action, 'prepare'))).orderBy(sql`${processingTasks.generation} desc`).limit(1);
     if (!latest || latest.state !== 'succeeded') return { kind: 'needs_input' as const };
-    return this.admitPreparedArticleInternal(articleId, latest.id, at, false, undefined, true);
+    return this.admitPreparedArticleInternal(articleId, latest.id, at, false, undefined, scope !== 'tags', scope === 'category');
   }
 
   async retryFailedPipeline(articleId: string, failedTaskId: string, at: Date) {
@@ -267,7 +273,7 @@ export class ArticleJobs extends CatalogStore {
     return this.admitPreparedArticleInternal(articleId, '', at, false, failedTaskId.toLowerCase());
   }
 
-  private async admitPreparedArticleInternal(articleId: string, prepareTaskId: string, at: Date, firstTimeOnly: boolean, failedTaskId?: string, forceClassification = false) {
+  private async admitPreparedArticleInternal(articleId: string, prepareTaskId: string, at: Date, firstTimeOnly: boolean, failedTaskId?: string, forceClassification = false, keepTags = false) {
     if (!(at instanceof Date) || !Number.isFinite(at.getTime())) throw new Error('Invalid admission timestamp');
     if (!uuid.test(articleId)) return { kind: 'not_found' as const };
     if (!failedTaskId && !uuid.test(prepareTaskId)) return { kind: 'needs_input' as const };
@@ -392,7 +398,7 @@ export class ArticleJobs extends CatalogStore {
       await tx.insert(processingTasks).values({ id: categoryTaskId, articleId: article.id, action: 'category', generation: categoryGeneration,
         state: 'queued', prerequisiteId: prepare.id, result: { articleChain: root, ...(failedTaskId ? { explicitPipelineRetry: { version: 1, previousTaskId: failedTaskId } } : {}), ...(forceClassification ? { forceClassification: true } : {}) }, createdAt: at, updatedAt: at });
       await tx.insert(processingTasks).values({ id: tagsTaskId, articleId: article.id, action: 'tags', generation: tagsGeneration,
-        state: 'waiting_dependency', prerequisiteId: categoryTaskId, result: { articleChain: tags }, createdAt: at, updatedAt: at });
+        state: 'waiting_dependency', prerequisiteId: categoryTaskId, result: { articleChain: tags, ...(keepTags ? { keepTags: true } : {}) }, createdAt: at, updatedAt: at });
       const scoreTaskIds = targets.map(() => randomUUID());
       if (targets.length) await tx.insert(processingTasks).values(targets.map((target, index) => ({ id: scoreTaskIds[index]!,
         articleId: article.id, action: 'scores', scoreTargetId: target.id, generation: scoreGenerations[index]!,

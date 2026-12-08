@@ -423,10 +423,12 @@ test.describe('reader behaviour', () => {
     await page.route(`**/api/v1/articles/${first}/category`, route => json(route, { error: { code: 'INTERNAL', message: 'boom', requestId: 'r' } }, 500));
     await page.goto('/');
     await open(page, /Erster Artikel/);
-    await menuAction(page, 'Kategorie & Schlagwörter bearbeiten');
-    await page.getByRole('combobox', { name: 'Kategorie' }).selectOption(uuid(302));
-    await expect(page.getByRole('alert')).toContainText('Kategorie nicht gespeichert');
-    await expect(page.getByRole('combobox', { name: 'Kategorie' })).toHaveValue(uuid(301));
+    const chips = page.getByRole('region', { name: 'Stimmen und Gewichte' });
+    await chips.getByRole('button', { name: /^Kategorie: Technik,/ }).click();
+    await chips.getByRole('combobox', { name: 'Kategorie ändern' }).selectOption(uuid(302));
+    await expect(chips.getByRole('alert')).toContainText('Kategorie nicht gespeichert');
+    await expect(chips.getByRole('button', { name: /^Kategorie: Technik,/ })).toBeVisible();
+    await expect(chips.getByRole('combobox', { name: 'Kategorie ändern' })).toHaveValue(uuid(301));
   });
 
   test('an unavailable source catalogue shows no identifiers', async ({ page }) => {
