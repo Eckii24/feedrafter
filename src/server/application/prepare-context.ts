@@ -3,10 +3,13 @@ import type { ScoreContext } from '../../shared/scores.js';
 
 export type ContextFields = Readonly<ScoreContext>;
 export type TimeBoundary = Readonly<{ offset: number; seconds: number }>;
+/** Normalised personal preference (−1..+1, 0 = the user's average article) and how many articles back it. */
+export type PreferenceSignal = Readonly<{ preference: number; signals: number }>;
+export type TagPreference = Readonly<{ tag: string } & PreferenceSignal>;
 export type ContextInput = Readonly<{
   taskKind: string;
   fields: ContextFields;
-  article: Readonly<{ id: string; contentRevision: number; title: string | null; content: string; category: string | null; tagWeights: readonly Readonly<{ tag: string; weight: number }>[]; sourceWeight: number | null; categoryWeight: number | null; timeBoundaries?: readonly TimeBoundary[] }>;
+  article: Readonly<{ id: string; contentRevision: number; title: string | null; content: string; category: string | null; tagWeights: readonly TagPreference[]; sourceWeight: PreferenceSignal | null; categoryWeight: PreferenceSignal | null; timeBoundaries?: readonly TimeBoundary[] }>;
   generation: number;
   prompt: string;
   questions: readonly string[];
@@ -21,7 +24,7 @@ export type ContextInput = Readonly<{
   scoreTargetId?: string;
 }>;
 
-type Selected = { title?: string | null; content?: string; category?: string | null; tagWeights?: { tag: string; weight: number }[]; sourceWeight?: number | null; categoryWeight?: number | null };
+type Selected = { title?: string | null; content?: string; category?: string | null; tagWeights?: { tag: string; preference: number; signals: number }[]; sourceWeight?: { preference: number; signals: number } | null; categoryWeight?: { preference: number; signals: number } | null };
 type Request = { prompt: string; questions: string[]; tools: string; context: Selected };
 type SizedRequest = { request: Request; serialized: string; inputTokens: number; totalTokens: number };
 export type ContextChunk = SizedRequest & { id: string; start: number; end: number; overlap: number; startSeconds: number | null; endSeconds: number | null };
@@ -31,6 +34,7 @@ export type ContextPlan = {
 } & ({ kind: 'direct'; direct: SizedRequest } | { kind: 'chunks'; chunks: ContextChunk[] });
 
 const integer = (value: number, min: number) => Number.isSafeInteger(value) && value >= min;
+const validPreference = (p: PreferenceSignal) => !!p && typeof p === 'object' && Number.isFinite(p.preference) && p.preference >= -1 && p.preference <= 1 && integer(p.signals, 0);
 const isBoundary = (s: string, i: number) => i <= 0 || i >= s.length || !(s.charCodeAt(i - 1) >= 0xd800 && s.charCodeAt(i - 1) <= 0xdbff && s.charCodeAt(i) >= 0xdc00 && s.charCodeAt(i) <= 0xdfff);
 
 /** Canonical property order for selected context, including the optional content last. */
@@ -38,9 +42,10 @@ export function selectContext(article: ContextInput['article'], fields: ContextF
   const selected: Selected = {};
   if (fields.includeTitle) selected.title = article.title;
   if (fields.includeCategory) selected.category = article.category;
-  if (fields.includeCategoryWeight) selected.categoryWeight = article.categoryWeight;
-  if (fields.includeTagWeights) selected.tagWeights = article.tagWeights.map(t => ({ tag: t.tag, weight: t.weight }));
-  if (fields.includeSourceWeight) selected.sourceWeight = article.sourceWeight;
+  const copy = (p: PreferenceSignal | null) => p && { preference: p.preference, signals: p.signals };
+  if (fields.includeCategoryWeight) selected.categoryWeight = copy(article.categoryWeight);
+  if (fields.includeTagWeights) selected.tagWeights = article.tagWeights.map(t => ({ tag: t.tag, preference: t.preference, signals: t.signals }));
+  if (fields.includeSourceWeight) selected.sourceWeight = copy(article.sourceWeight);
   if (fields.includeContent) selected.content = article.content;
   return selected;
 }
@@ -52,7 +57,7 @@ export function prepareContext(input: ContextInput): ContextPlan {
   if (['includeTitle', 'includeContent', 'includeCategory', 'includeTagWeights', 'includeSourceWeight', 'includeCategoryWeight'].some(key => typeof fields[key as keyof ContextFields] !== 'boolean')) throw new RangeError('invalid context fields');
   if (typeof input.prompt !== 'string' || !Array.isArray(input.questions) || input.questions.some(q => typeof q !== 'string') || typeof input.tools !== 'string' || (input.tokenizer !== undefined && typeof input.tokenizer !== 'function') || (input.sizing !== undefined && input.sizing !== 'provider' && input.sizing !== 'utf8-bytes') || (input.sizing === 'provider' && !input.tokenizer)) throw new RangeError('invalid request');
   if (!integer(limits.contextTokens, 1) || !integer(limits.outputTokens, 0) || !integer(limits.framingTokens, 0) || (limits.maxInputTokens !== undefined && !integer(limits.maxInputTokens, 1)) || limits.outputTokens + limits.framingTokens > limits.contextTokens) throw new RangeError('invalid token limits');
-  if (typeof article.content !== 'string' || (article.title !== null && typeof article.title !== 'string') || (article.category !== null && typeof article.category !== 'string') || (article.sourceWeight !== null && !Number.isFinite(article.sourceWeight)) || (article.categoryWeight !== null && !Number.isFinite(article.categoryWeight)) || !Array.isArray(article.tagWeights) || article.tagWeights.some(t => !t || typeof t.tag !== 'string' || !Number.isFinite(t.weight))) throw new RangeError('invalid article');
+  if (typeof article.content !== 'string' || (article.title !== null && typeof article.title !== 'string') || (article.category !== null && typeof article.category !== 'string') || (article.sourceWeight !== null && !validPreference(article.sourceWeight)) || (article.categoryWeight !== null && !validPreference(article.categoryWeight)) || !Array.isArray(article.tagWeights) || article.tagWeights.some(t => !t || typeof t.tag !== 'string' || !validPreference(t))) throw new RangeError('invalid article');
   const times = article.timeBoundaries ?? [];
   if (!Array.isArray(times) || times.some((t, i) => !t || !integer(t.offset, 0) || t.offset > article.content.length || !isBoundary(article.content, t.offset) || !Number.isFinite(t.seconds) || t.seconds < 0 || (i > 0 && (t.offset <= times[i - 1]!.offset || t.seconds < times[i - 1]!.seconds)))) throw new RangeError('invalid time boundaries');
   const selected = selectContext(article, { ...fields, includeContent: false });

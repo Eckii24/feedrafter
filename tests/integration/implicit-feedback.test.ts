@@ -4,6 +4,9 @@ import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import { DEFAULT_SIGNAL_WEIGHTS } from '../../src/shared/preferences.js';
+import { PreferenceAdminStore } from '../../src/server/adapters/postgres/preference-admin-store.js';
+import { PREFERENCE_ARTICLES, preferenceMeta, preferenceTargets } from '../../src/server/adapters/postgres/preference-sql.js';
+import { computePreferences, type ArticleState } from '../../src/server/domain/preferences.js';
 
 const host = { host: 'localhost:3000', origin: 'http://localhost:3000' };
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;
@@ -114,5 +117,69 @@ describe('signal weight settings', () => {
     expect(patched.json()).toEqual({ halfLifeDays: 90, weights: { ...DEFAULT_SIGNAL_WEIGHTS, skip: -2, summaryOpened: 0 } });
     expect((await db.pool.query('select revision from catalog_epoch')).rows[0].revision).toBe(epoch + 1);
     expect((await inject('PATCH', '/api/v1/settings/preferences', { halfLifeDays: 30 })).json()).toEqual({ halfLifeDays: 30, weights: { ...DEFAULT_SIGNAL_WEIGHTS, skip: -2, summaryOpened: 0 } });
+  });
+});
+
+describe('preference computation', () => {
+  it('matches the reference model for every stage, signal and target kind', async () => {
+    const day = 86_400_000;
+    const at = (days: number) => new Date(Date.now() - days * day);
+    const tags = (await db.pool.query<{ id: string }>("insert into tags(label,key,manual_offset) values ('Ref A','',0),('Ref B','',0),('Ref C','',1.5),('Ref D','',0),('Ref E','',-0.5),('Ref F','',0) returning id")).rows.map(row => row.id);
+    const insert = async (values: Record<string, unknown>) => {
+      const columns = ['context_id', 'freshrss_id', 'imported_at', ...Object.keys(values)];
+      const params = [context, randomUUID(), at(200), ...Object.values(values)];
+      return (await db.pool.query(`insert into articles(${columns.join(',')}) values (${columns.map((_, i) => `$${i + 1}`).join(',')}) returning id`, params)).rows[0].id as string;
+    };
+    const fixtures: { tags: number[]; values: Record<string, unknown>; articleVote?: [number, Date]; tagVotes?: [number, number, Date][]; karakeep?: Date }[] = [
+      { tags: [0, 1], values: { summary_opened_at: at(3) } },
+      { tags: [0], values: { is_favorite: true, favorited_at: at(5), summary_opened_at: at(1) } },
+      { tags: [0, 2], values: { mail_state: 'sent', mail_selected_at: at(8) }, karakeep: at(9) },
+      { tags: [1], values: { is_read: true, read_at: at(2) } },
+      { tags: [1, 3], values: { is_read: true, read_at: at(4) }, articleVote: [1, at(4)] },
+      { tags: [3], values: { is_read: true, read_at: at(6), opened_at: at(6) } },
+      { tags: [3, 4], values: { is_read: true } },
+      { tags: [4], values: { is_read: true, read_at: at(12) }, tagVotes: [[4, 1, at(11)]] },
+      { tags: [2], values: {}, articleVote: [-1, at(20)], tagVotes: [[2, 0, at(19)]] },
+      { tags: [], values: {}, tagVotes: [[5, -1, at(40)]] },
+      { tags: [5], values: { is_read: true, read_at: at(70) } },
+      { tags: [0], values: {} },
+    ];
+    for (const fixture of fixtures) {
+      const id = await insert(fixture.values);
+      for (const tag of fixture.tags) await db.pool.query('insert into article_tags values ($1,$2)', [id, tags[tag]]);
+      if (fixture.articleVote) await db.pool.query('insert into article_votes values ($1,$2,$3)', [id, ...fixture.articleVote]);
+      for (const [tag, value, votedAt] of fixture.tagVotes ?? []) await db.pool.query('insert into tag_votes values ($1,$2,$3,$4)', [id, tags[tag], value, votedAt]);
+      if (fixture.karakeep) await db.pool.query("insert into processing_tasks(article_id,action,state,created_at,updated_at,ended_at) values ($1,'karakeep','succeeded',$2,$2,$2)", [id, fixture.karakeep]);
+    }
+    const sql = await db.pool.query<{ id: string; preference: number; signals: number; deviation: number | null; as_of: Date }>(`with ${preferenceMeta('clock_timestamp()')}, ${PREFERENCE_ARTICLES}, ${preferenceTargets('tag')} select p.*, (select as_of from pref_meta) as as_of from pref_tag p`);
+    const asOf = sql.rows[0]!.as_of;
+    // The same inputs, read back for the reference model.
+    const pairs = (await db.pool.query(`
+      select x.tag_id, bool_or(x.attached) as attached, a.*, tv.value as tv, tv.voted_at as tv_at, av.value as av, av.voted_at as av_at,
+        (select max(k.ended_at) from processing_tasks k where k.article_id = a.id and k.action = 'karakeep' and k.state = 'succeeded') as karakeep_at
+      from (select article_id, tag_id, true as attached from article_tags union all select article_id, tag_id, false from tag_votes) x
+      join articles a on a.id = x.article_id
+      left join tag_votes tv on tv.article_id = a.id and tv.tag_id = x.tag_id
+      left join article_votes av on av.article_id = a.id
+      group by x.tag_id, a.id, tv.value, tv.voted_at, av.value, av.voted_at`)).rows;
+    const entries = pairs.map(row => ({ target: row.tag_id as string, state: {
+      attached: row.attached, targetVote: row.tv === null ? null : { value: row.tv, votedAt: row.tv_at }, articleVote: row.av === null ? null : { value: row.av, votedAt: row.av_at },
+      summaryOpenedAt: row.summary_opened_at, favoritedAt: row.favorited_at, karakeepAt: row.karakeep_at, mailAt: row.mail_selected_at,
+      isRead: row.is_read, readAt: row.read_at, openedAt: row.opened_at, importedAt: row.imported_at,
+    } satisfies ArticleState }));
+    const offsets = new Map((await db.pool.query<{ id: string; manual_offset: number }>('select id, manual_offset from tags where manual_offset <> 0')).rows.map(row => [row.id, row.manual_offset]));
+    const settings = await new PreferenceAdminStore(db.pool).settings();
+    const expected = computePreferences(entries, offsets, asOf, settings.halfLifeDays, settings.weights);
+    for (const row of sql.rows) {
+      const reference = expected.get(row.id) ?? { preference: 0, signals: 0, deviation: null };
+      expect(row.signals, row.id).toBe(reference.signals);
+      if (reference.deviation === null) expect(row.deviation).toBeNull();
+      else expect(row.deviation).toBeCloseTo(reference.deviation, 9);
+      expect(row.preference).toBeCloseTo(reference.preference, 9);
+    }
+    // Sanity on the fixture itself: both signs occur; tag F counts its detached vote and a skip.
+    const fixed = new Map(sql.rows.map(row => [row.id, row]));
+    expect(sql.rows.some(row => row.preference > 0) && sql.rows.some(row => row.preference < 0)).toBe(true);
+    expect(fixed.get(tags[5]!)!.signals).toBe(2);
   });
 });

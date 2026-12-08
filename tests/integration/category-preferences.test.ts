@@ -3,10 +3,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
-import { weight } from '../../src/server/domain/preferences.js';
+import { decay } from '../../src/server/domain/preferences.js';
 import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
 
-type Target = { type: string; id: string; label: string; detached: boolean; value: number | null; votedAt: string | null; weight: number };
+type Target = { type: string; id: string; label: string; detached: boolean; value: number | null; votedAt: string | null; preference: number; signals: number };
 const json = { host: 'localhost:3000', 'content-type': 'application/json' };
 const day = 86_400_000;
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;
@@ -38,7 +38,7 @@ describe('category votes on an article', () => {
     const economy = await category('Wirtschaft');
     const a = await article(politics);
     const plain = await article();
-    expect(await targets(a)).toEqual([{ type: 'category', id: politics, label: 'Politik', detached: false, value: null, votedAt: null, weight: 0 }]);
+    expect(await targets(a)).toEqual([{ type: 'category', id: politics, label: 'Politik', detached: false, value: null, votedAt: null, preference: 0, signals: 0 }]);
     expect(await targets(plain)).toEqual([]);
     // Source and category share one atomic vote; the response lists both with the new value.
     const both = await post(`/articles/${a}/feedback`, { value: 1, targets: [{ type: 'source', id: source }, { type: 'category', id: politics }] });
@@ -47,7 +47,8 @@ describe('category votes on an article', () => {
     expect(listed.map(t => t.type)).toEqual(['category', 'source']);
     expect(listed[0]).toMatchObject({ id: politics, detached: false, value: 1 });
     expect(listed[0]!.votedAt).toEqual(expect.any(String));
-    expect(listed[0]!.weight).toBeCloseTo(1, 3);
+    // The only category with evidence is the average: preference 0, one signal.
+    expect(listed[0]).toMatchObject({ preference: 0, signals: 1 });
     // Rejected: fallback (also when it is the current category), not current and never voted, unknown, duplicates; nothing is written.
     for (const [article, ids] of [[a, [fallbackCategoryId]], [plain, [fallbackCategoryId]], [a, [economy]], [a, [randomUUID()]], [a, [politics, economy]], [a, [politics, politics]], [plain, [politics]]] as const) expect((await vote(article, 1, ...ids)).statusCode, `${article} ${ids}`).toBe(400);
     expect((await post(`/articles/${a}/feedback`, { value: 1, targets: [{ type: 'category', id: 'nope' }] })).statusCode).toBe(400);
@@ -80,7 +81,7 @@ describe('category votes on an article', () => {
     expect((await vote(a, 1, politics)).statusCode).toBe(400);
   });
 
-  it('reports each target\'s current total weight next to this article\'s vote, for tags and sources too', async () => {
+  it('reports each target\'s preference and evidence next to this article\'s vote, for tags and sources too', async () => {
     expect((await patch('/settings/preferences', { halfLifeDays: 30 })).statusCode).toBe(200);
     const topic = await category('Gewicht');
     const tag = (await db.pool.query("insert into tags(label,key,manual_offset) values ('Weight Tag','',0.25) returning id")).rows[0].id as string;
@@ -98,23 +99,20 @@ describe('category votes on an article', () => {
     expect((await post(`/articles/${mine}/feedback`, { value: -1, targets: [{ type: 'tag', id: tag }] })).statusCode).toBe(200);
     const all = (await get(`/articles/${mine}/feedback`)).json().targets as Target[];
     const byType = Object.fromEntries(all.map(t => [t.type, t]));
-    // 0.5 offset + 1 now - 0.5 (30d) + 0.25 (60d)
-    expect(byType.category).toMatchObject({ id: topic, value: 1, detached: false });
-    expect(byType.category!.weight).toBeCloseTo(0.5 + 1 - 0.5 + 0.25, 3);
-    // tag: offset 0.25, this vote -1 now
-    expect(byType.tag).toMatchObject({ id: tag, value: -1 });
-    expect(byType.tag!.weight).toBeCloseTo(0.25 - 1, 3);
-    // source: offset -2, one other article's +1 aged one half-life; this article has no source vote (value null)
-    expect(byType.source).toMatchObject({ id: own, value: null, votedAt: null });
-    expect(byType.source!.weight).toBeCloseTo(-2 + 0.5, 3);
-    // The same figure the settings list reports.
+    // Votes count ×5 and decay (half-life 30 days); offsets count as own +1 votes.
+    // category: +1 now, −1 (30d), +1 (60d), offset 0.5 → below the category average (Wirtschaft's +1 from above): the only negative one.
+    expect(byType.category).toMatchObject({ id: topic, value: 1, detached: false, preference: -1, signals: 3 });
+    // tag: this vote −1 now is the type's whole evidence, but the positive offset lifts it above that average.
+    expect(byType.tag).toMatchObject({ id: tag, value: -1, preference: 1, signals: 1 });
+    // source: offset −2 against one other article's +1; this article has no source vote (value null) and no signal for it.
+    expect(byType.source).toMatchObject({ id: own, value: null, votedAt: null, preference: -1, signals: 1 });
+    // The same figures the settings list reports.
     const page = (await get('/preferences/categories?query=gewicht')).json();
-    expect(page.items[0].weight).toBeCloseTo(byType.category!.weight, 3);
-    // Detached targets carry the total too.
+    expect(page.items[0]).toMatchObject({ preference: byType.category!.preference, signals: 3 });
+    // Detached targets carry them too.
     expect((await patch(`/articles/${mine}/category`, { categoryId: fallbackCategoryId })).statusCode).toBe(200);
     const detached = (await targets(mine))[0]!;
-    expect(detached).toMatchObject({ id: topic, detached: true, value: 1 });
-    expect(detached.weight).toBeCloseTo(byType.category!.weight, 3);
+    expect(detached).toMatchObject({ id: topic, detached: true, value: 1, preference: byType.category!.preference, signals: 3 });
   });
 });
 
@@ -141,15 +139,15 @@ describe('category preferences administration', () => {
     expect(all.halfLifeDays).toBe(30);
     expect(all.items.map((i: { label: string }) => i.label)).toEqual(['Adm Alpha', 'Adm Beta', 'Adm Gamma']);
     expect(all.items[0]).toMatchObject({ id: alpha, archivedAt: null, manualOffset: 2.5, positive: 1, negative: 0 });
-    expect(all.items[0].weight).toBeCloseTo(3, 3);
+    expect(all.items[0]).toMatchObject({ preference: 1, signals: 1 });
     expect(all.items[2]).toMatchObject({ id: gamma, positive: 1, negative: 0 });
     expect(all.items[2].archivedAt).toEqual(expect.any(String));
     expect((await get('/preferences/categories?limit=100')).json().items.some((i: { id: string }) => i.id === fallbackCategoryId)).toBe(false);
     expect((await get('/preferences/categories?query=unkat')).json().items).toEqual([]);
     expect((await get('/preferences/categories?query=adm&includeArchived=false')).json().items.map((i: { id: string }) => i.id)).toEqual([alpha, beta]);
-    expect((await get('/preferences/categories?query=adm&sort=weight&direction=desc')).json().items.map((i: { id: string }) => i.id)).toEqual([alpha, gamma, beta]);
-    const first = (await get('/preferences/categories?query=adm&sort=weight&direction=desc&limit=1')).json();
-    const second = (await get(`/preferences/categories?query=adm&sort=weight&direction=desc&limit=1&cursor=${first.nextCursor}`)).json();
+    expect((await get('/preferences/categories?query=adm&sort=preference&direction=desc')).json().items.map((i: { id: string }) => i.id)).toEqual([alpha, gamma, beta]);
+    const first = (await get('/preferences/categories?query=adm&sort=preference&direction=desc&limit=1')).json();
+    const second = (await get(`/preferences/categories?query=adm&sort=preference&direction=desc&limit=1&cursor=${first.nextCursor}`)).json();
     expect([first.items[0].id, second.items[0].id]).toEqual([alpha, gamma]);
     const names = (await get('/preferences/categories?query=adm&limit=2')).json();
     expect((await get(`/preferences/categories?query=adm&limit=2&cursor=${names.nextCursor}`)).json().items.map((i: { id: string }) => i.id)).toEqual([gamma]);
@@ -170,10 +168,11 @@ describe('category preferences administration', () => {
     expect(body).toMatchObject({ halfLifeDays: 30, truncated: false });
     expect(body.items.map((i: { articleId: string }) => i.articleId)).toEqual([third, first, second]);
     expect(body.items[0]).toMatchObject({ articleId: third, title: null, value: 0, contribution: 0 });
-    expect(body.items[1].contribution).toBeCloseTo(0.5, 3);
-    expect(body.items[2].contribution).toBeCloseTo(-0.25, 3);
+    // Own votes count ×5 (default target strength) and decay.
+    expect(body.items[1].contribution).toBeCloseTo(2.5, 3);
+    expect(body.items[2].contribution).toBeCloseTo(-1.25, 3);
     expect(body.items[1]).toMatchObject({ value: 1, votedAt: expect.any(String), title: expect.any(String) });
-    expect(body.items[1].contribution).toBe(weight(0, [{ value: 1, votedAt: new Date(body.items[1].votedAt) }], new Date(body.asOf), 30));
+    expect(body.items[1].contribution).toBe(5 * decay(new Date(body.asOf), new Date(body.items[1].votedAt), 30));
     // Removal goes through the per-article endpoint and shows up here.
     expect((await del(`/articles/${first}/feedback/categories/${topic}`)).statusCode).toBe(200);
     expect((await get(`/preferences/categories/${topic}/votes`)).json().items.map((i: { articleId: string }) => i.articleId)).toEqual([third, second]);
@@ -182,7 +181,7 @@ describe('category preferences administration', () => {
     await db.pool.query('insert into tag_votes values ($1,$2,1,$3)', [second, tag, new Date(Date.now() - 30 * day)]);
     const tagVotes = (await get(`/preferences/tags/${tag}/votes`)).json();
     expect(tagVotes.items).toMatchObject([{ articleId: second, value: 1 }]);
-    expect(tagVotes.items[0].contribution).toBeCloseTo(0.5, 3);
+    expect(tagVotes.items[0].contribution).toBeCloseTo(2.5, 3);
     const feed = (await db.pool.query("insert into sources(context_id,external_feed_id,title) values ($1,'votes-feed','Votes Feed') returning id", [context])).rows[0].id as string;
     await db.pool.query('insert into source_votes values ($1,$2,-1,now())', [second, feed]);
     expect((await get(`/preferences/sources/${feed}/votes`)).json().items).toMatchObject([{ articleId: second, value: -1, title: expect.any(String) }]);

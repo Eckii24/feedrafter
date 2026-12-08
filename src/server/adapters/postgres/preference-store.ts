@@ -1,11 +1,12 @@
 import type pg from 'pg';
-import { DEFAULT_PREFERENCE_HALF_LIFE_DAYS, weight, type VoteValue } from '../../domain/preferences.js';
+import type { VoteValue } from '../../domain/preferences.js';
+import { PREFERENCE_ARTICLES, preferenceMeta, preferenceTargets } from './preference-sql.js';
 import { fallbackCategoryId } from '../../../shared/taxonomy.js';
 
 export type FeedbackTargetType = 'tag' | 'source' | 'category';
 export interface FeedbackTarget { type: FeedbackTargetType; id: string }
-/** `value`/`votedAt` are this article's vote; `weight` is the target's current total (offset + decayed votes of all articles). */
-export interface ListedTarget extends FeedbackTarget { label: string; detached: boolean; value: VoteValue | null; votedAt: string | null; weight: number }
+/** `value`/`votedAt` are this article's vote on the target; `preference` (−1..+1) and `signals` describe the target across all articles. */
+export interface ListedTarget extends FeedbackTarget { label: string; detached: boolean; value: VoteValue | null; votedAt: string | null; preference: number; signals: number }
 
 const VOTES = {
   tag: { table: 'tag_votes', column: 'tag_id' },
@@ -20,35 +21,30 @@ export class PreferenceStore {
   async list(articleId: string): Promise<ListedTarget[] | null> {
     const exists = await this.pool.query('select 1 from articles where id = $1', [articleId]);
     if (!exists.rowCount) return null;
-    // One statement = one snapshot, and as_of is read inside it: a visible vote can never lie in the future of as_of.
-    const result = await this.pool.query<{ type: FeedbackTargetType; id: string; label: string; detached: boolean; value: VoteValue | null; voted_at: Date | null; manual_offset: number; votes: { value: VoteValue; votedAt: string }[]; as_of: Date; half_life: number }>(`
-      with meta as (select clock_timestamp() as as_of, coalesce((select preference_half_life_days from app_settings where id = 1), ${DEFAULT_PREFERENCE_HALF_LIFE_DAYS}::float8) as half_life)
+    // One statement = one snapshot, and as_of is read inside it.
+    const result = await this.pool.query<{ type: FeedbackTargetType; id: string; label: string; detached: boolean; value: VoteValue | null; voted_at: Date | null; preference: number; signals: number }>(`
+      with ${preferenceMeta('clock_timestamp()')}, ${PREFERENCE_ARTICLES}, ${preferenceTargets('tag')}, ${preferenceTargets('source')}, ${preferenceTargets('category')}
       select * from (
-        select 'tag' as type, t.id, t.label, (at.article_id is null) as detached, v.value, v.voted_at, t.manual_offset,
-          coalesce((select json_agg(json_build_object('value', x.value, 'votedAt', x.voted_at)) from tag_votes x where x.tag_id = t.id), '[]'::json) as votes
-        from tags t
+        select 'tag' as type, t.id, t.label, (at.article_id is null) as detached, v.value, v.voted_at, p.preference, p.signals
+        from tags t join pref_tag p on p.id = t.id
         left join article_tags at on at.tag_id = t.id and at.article_id = $1
         left join tag_votes v on v.tag_id = t.id and v.article_id = $1
         where at.article_id is not null or v.article_id is not null
         union all
-        select 'source', s.id, coalesce(s.title, s.external_feed_id), false, v.value, v.voted_at, s.manual_offset,
-          coalesce((select json_agg(json_build_object('value', x.value, 'votedAt', x.voted_at)) from source_votes x where x.source_id = s.id), '[]'::json)
-        from articles a join sources s on s.id = a.source_id
+        select 'source', s.id, coalesce(s.title, s.external_feed_id), false, v.value, v.voted_at, p.preference, p.signals
+        from articles a join sources s on s.id = a.source_id join pref_source p on p.id = s.id
         left join source_votes v on v.article_id = a.id and v.source_id = s.id
         where a.id = $1
         union all
-        select 'category', c.id, c.label, (c.id <> a.category_id), v.value, v.voted_at, c.manual_offset,
-          coalesce((select json_agg(json_build_object('value', x.value, 'votedAt', x.voted_at)) from category_votes x where x.category_id = c.id), '[]'::json)
+        select 'category', c.id, c.label, (c.id <> a.category_id), v.value, v.voted_at, p.preference, p.signals
         from articles a
         join categories c on c.id <> $2 and (c.id = a.category_id or exists (select 1 from category_votes x where x.article_id = a.id and x.category_id = c.id))
+        join pref_category p on p.id = c.id
         left join category_votes v on v.article_id = a.id and v.category_id = c.id
         where a.id = $1
-      ) targets cross join meta
+      ) targets
       order by type, label, id`, [articleId, fallbackCategoryId]);
-    return result.rows.map(row => ({
-      type: row.type, id: row.id, label: row.label, detached: row.detached, value: row.value, votedAt: row.voted_at?.toISOString() ?? null,
-      weight: weight(row.manual_offset, row.votes.map(v => ({ value: v.value, votedAt: new Date(v.votedAt) })), row.as_of, row.half_life),
-    }));
+    return result.rows.map(row => ({ type: row.type, id: row.id, label: row.label, detached: row.detached, value: row.value, votedAt: row.voted_at?.toISOString() ?? null, preference: row.preference, signals: row.signals }));
   }
 
   async vote(articleId: string, value: VoteValue, targets: FeedbackTarget[]): Promise<'ok' | 'not_found' | 'invalid'> {

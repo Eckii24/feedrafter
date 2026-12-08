@@ -4,7 +4,6 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
-import { weight } from '../../src/server/domain/preferences.js';
 import { DEFAULT_SIGNAL_WEIGHTS } from '../../src/shared/preferences.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;
@@ -52,17 +51,17 @@ it('administers preferences, including detached votes, search, sorting, cursors 
     expect((await patch(`/tags/${alpha}/preference`, { manualOffset: '1' })).statusCode).toBe(400);
     expect((await patch(`/tags/${randomUUID()}/preference`, { manualOffset: 1 })).statusCode).toBe(404);
     expect((await patch(`/sources/${randomUUID()}/preference`, { manualOffset: 1 })).statusCode).toBe(404);
-    const page = (await get('/preferences/tags?query=admin&sort=weight&direction=desc&limit=1')).json();
+    const page = (await get('/preferences/tags?query=admin&sort=preference&direction=desc&limit=1')).json();
     expect(page.items[0]).toMatchObject({ id: alpha, manualOffset: 4.25, positive: 1, negative: 0 });
-    expect(page.items[0].weight).toBe(weight(4.25, [{ value: 1, votedAt }], new Date(page.asOf), 30));
-    expect(page.items[0].weight).toBeCloseTo(4.75, 5);
-    const second = (await get(`/preferences/tags?query=admin&sort=weight&direction=desc&limit=1&cursor=${page.nextCursor}`)).json();
+    // alpha (offset + own vote) is the only positive deviation, beta the only negative one, gamma has no evidence.
+    expect(page.items[0]).toMatchObject({ preference: 1, signals: 1 });
+    const second = (await get(`/preferences/tags?query=admin&sort=preference&direction=desc&limit=1&cursor=${page.nextCursor}`)).json();
     expect(second.asOf).toBe(page.asOf);
-    expect(second.items[0].id).toBe(gamma);
-    const third = (await get(`/preferences/tags?query=admin&sort=weight&direction=desc&limit=1&cursor=${second.nextCursor}`)).json();
-    expect(third.items[0].id).toBe(beta);
+    expect(second.items[0]).toMatchObject({ id: gamma, preference: 0, signals: 0 });
+    const third = (await get(`/preferences/tags?query=admin&sort=preference&direction=desc&limit=1&cursor=${second.nextCursor}`)).json();
+    expect(third.items[0]).toMatchObject({ id: beta, preference: -1, signals: 1 });
     expect(third.nextCursor).toBeNull();
-    expect((await get(`/preferences/tags?query=other&sort=weight&direction=desc&cursor=${page.nextCursor}`)).statusCode).toBe(400);
+    expect((await get(`/preferences/tags?query=other&sort=preference&direction=desc&cursor=${page.nextCursor}`)).statusCode).toBe(400);
     expect((await get('/preferences/tags?cursor=bad')).statusCode).toBe(400);
     expect((await get('/preferences/tags?limit=101')).statusCode).toBe(400);
     expect((await get('/preferences/tags?query=%00')).statusCode).toBe(400);
@@ -73,14 +72,17 @@ it('administers preferences, including detached votes, search, sorting, cursors 
     expect(counts.items[0]).toMatchObject({ id: beta, negative: 1 });
     const feed = (await get('/preferences/sources?query=ADMIN')).json();
     expect(feed.items[0]).toMatchObject({ id: source, manualOffset: -3, positive: 1, negative: 0 });
-    expect(feed.items[0].weight).toBe(weight(-3, [{ value: 1, votedAt }], new Date(feed.asOf), 30));
-    expect(feed.items[0].weight).toBeCloseTo(-2.5, 5);
+    // The negative offset outweighs the source's own +1 vote: below the (vote-only) average.
+    expect(feed.items[0]).toMatchObject({ preference: -1, signals: 1 });
     expect((await patch('/settings/preferences', { halfLifeDays: 0.001 })).statusCode).toBe(200);
-    expect((await get('/preferences/tags?query=admin')).json().items.find((item: { id: string }) => item.id === alpha).weight).toBe(4.25);
+    // Votes have decayed away: only alpha's offset remains as evidence; beta drops out of the ranking.
+    const decayed = (await get('/preferences/tags?query=admin')).json().items as { id: string; preference: number }[];
+    expect(decayed.find(item => item.id === alpha)!.preference).toBe(1);
+    expect(decayed.find(item => item.id === beta)!.preference).toBe(0);
     expect((await patch('/settings/preferences', { halfLifeDays: Number.MIN_VALUE })).statusCode).toBe(200);
     expect((await get('/preferences/tags?query=admin')).statusCode).toBe(200);
     await patch('/settings/preferences', { halfLifeDays: 45 });
-    expect((await get(`/preferences/tags?query=admin&sort=weight&direction=desc&limit=1&cursor=${page.nextCursor}`)).statusCode).toBe(400);
+    expect((await get(`/preferences/tags?query=admin&sort=preference&direction=desc&limit=1&cursor=${page.nextCursor}`)).statusCode).toBe(400);
     expect((await patch(`/tags/${beta}/preference`, { manualOffset: 2 })).statusCode).toBe(200);
     expect((await app.inject({ method: 'POST', url: '/api/v1/tags/merge', headers, payload: { targetId: alpha, sourceIds: [beta] } })).statusCode).toBe(200);
     expect((await get('/preferences/tags?query=admin%20alpha')).json().items[0]).toMatchObject({ id: alpha, manualOffset: 6.25 });
@@ -102,7 +104,7 @@ it('filters archived tags on the server so pages stay full and cursors stay boun
     const second = (await get(`/preferences/tags?query=hide&limit=2&includeArchived=false&cursor=${first.nextCursor}`)).json();
     expect(labels(second)).toEqual(['Hide E']);
     expect(second.nextCursor).toBeNull();
-    for (const sort of ['weight', 'positive', 'negative']) {
+    for (const sort of ['preference', 'signals', 'positive', 'negative']) {
       const sorted = (await get(`/preferences/tags?query=hide&limit=100&sort=${sort}&includeArchived=false`)).json();
       expect(sorted.items.every((item: { archivedAt: string | null }) => item.archivedAt === null)).toBe(true);
       expect(sorted.items).toHaveLength(3);

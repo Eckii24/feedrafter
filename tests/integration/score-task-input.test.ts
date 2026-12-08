@@ -67,11 +67,10 @@ it('captures override, selected fields, real weights at one instant, and fenced 
   expect(input).not.toBeNull();
   const epoch = (await db.pool.query('select revision from catalog_epoch where id=1')).rows[0].revision;
   expect(input).toMatchObject({ owner: { taskId: task, executionToken: token, assignmentRevision: 0, catalogEpoch: epoch }, scoreId: score, generation: 3, prompt: 'override', article: { id: article, title: 'Title', category: 'KI & Agenten', content: 'Body', contentRevision: 1 }, signal });
-  expect(input!.article.tagWeights).toHaveLength(1);
-  expect(input!.article.tagWeights[0]!.tag).toBe('Relevant');
-  expect(input!.article.tagWeights[0]!.weight).toBeCloseTo(3.5, 5);
-  expect(input!.article.sourceWeight).toBeCloseTo(2.5, 5);
-  expect(input!.article.tagWeights[0]!.weight - 3).toBeCloseTo(input!.article.sourceWeight! - 2, 14);
+  // Only the normalised preference and its evidence. Each is the only target of its type with evidence (`other`'s
+  // vote plus a positive offset), so it is the user's average: preference 0, backed by one signal.
+  expect(input!.article.tagWeights).toEqual([{ tag: 'Relevant', preference: 0, signals: 1 }]);
+  expect(input!.article.sourceWeight).toEqual({ preference: 0, signals: 1 });
   expect(selectContext(input!.article, input!.fields)).toEqual({ title: 'Title', category: 'KI & Agenten', tagWeights: input!.article.tagWeights, sourceWeight: input!.article.sourceWeight, content: 'Body' });
 });
 
@@ -87,12 +86,12 @@ it('adds the category weight only when selected, counts detached votes and gives
   await db.pool.query('update score_definitions set include_category_weight=true where id=$1', [score]);
   const on = (await load())!;
   expect(on.fields.includeCategoryWeight).toBe(true);
-  expect(on.article.categoryWeight).toBeCloseTo(2, 5);
+  expect(on.article.categoryWeight).toEqual({ preference: 0, signals: 1 });
   expect(selectContext(on.article, on.fields)).toEqual({ title: 'Title', category: 'KI & Agenten', categoryWeight: on.article.categoryWeight, tagWeights: on.article.tagWeights, sourceWeight: on.article.sourceWeight, content: 'Body' });
   expect(prepareContext({ taskKind: 'scores', fields: on.fields, article: on.article, generation: on.generation, prompt: on.prompt, questions: [on.prompt], tools: '', limits: classifier.limits })).toMatchObject({ kind: 'direct', direct: { request: { context: { categoryWeight: on.article.categoryWeight } } } });
-  // A neutral vote adds nothing.
+  // A neutral vote lowers the category average below this category's positive offset and vote.
   await db.pool.query('insert into category_votes values ($1,$2,0,now())', [article, category]);
-  expect((await load())!.article.categoryWeight).toBeCloseTo(2, 5);
+  expect((await load())!.article.categoryWeight).toEqual({ preference: 1, signals: 2 });
   await db.pool.query('delete from category_votes where article_id=$1', [article]);
   // The fallback category has no weight: null even with the flag on, and the context carries the explicit null.
   const catalog = new CatalogStore(db.db);
@@ -101,7 +100,7 @@ it('adds the category weight only when selected, counts detached votes and gives
   expect(unassigned.article.categoryWeight).toBeNull();
   expect(selectContext(unassigned.article, unassigned.fields)).toMatchObject({ categoryWeight: null });
   expect(await catalog.setCategory(article, category)).toBe('ok');
-  expect((await load())!.article.categoryWeight).toBeCloseTo(2, 5);
+  expect((await load())!.article.categoryWeight).toEqual({ preference: 0, signals: 1 });
 });
 
 it('uses global prompt, projects disabled fields, and handles missing content and title-only', async () => {
@@ -160,6 +159,10 @@ it('uses a fresh snapshot for all votes after waiting for the article lock', asy
   await db.pool.query('update score_definitions set include_tag_weights=true, include_source_weight=true, include_category_weight=true where id=$1', [score]);
   // The fence test above moved the article to another category; its weight is the one under test here.
   await db.pool.query('update articles set category_id=$2 where id=$1', [article, category]);
+  // A third article in the same source, category and tag, voted on while the score input waits for the article lock.
+  const third = (await db.pool.query("insert into articles(context_id,freshrss_id,source_id,category_id,imported_at) values ($1,'three',$2,$3,now()) returning id", [context, source, category])).rows[0].id as string;
+  await db.pool.query('insert into article_tags values ($1,$2)', [third, tag]);
+  const before = (await load())!;
   const client = await db.pool.connect();
   let pending: ReturnType<typeof load> | undefined;
   try {
@@ -172,17 +175,17 @@ it('uses a fresh snapshot for all votes after waiting for the article lock', asy
       if (!waiting) await delay(10);
     }
     expect(waiting).toBe(true);
-    expect(await new PreferenceStore(db.pool).vote(other, -1, [{ type: 'tag', id: tag }, { type: 'source', id: source }, { type: 'category', id: category }])).toBe('ok');
+    expect(await new PreferenceStore(db.pool).vote(third, -1, [{ type: 'tag', id: tag }, { type: 'source', id: source }, { type: 'category', id: category }])).toBe('ok');
     await client.query('commit');
     const captured = (await pending)!;
-    expect(captured.article.tagWeights[0]!.weight).toBeCloseTo(2, 5);
-    expect(captured.article.sourceWeight).toBeCloseTo(1, 5);
-    expect(captured.article.categoryWeight).toBeCloseTo(0.5, 5);
+    expect(captured.article.tagWeights[0]!.signals).toBe(before.article.tagWeights[0]!.signals + 1);
+    expect(captured.article.sourceWeight!.signals).toBe(before.article.sourceWeight!.signals + 1);
+    expect(captured.article.categoryWeight!.signals).toBe(before.article.categoryWeight!.signals + 1);
   } finally { await client.query('rollback'); client.release(); if (pending) await pending; }
   const after = (await load())!;
-  expect(after.article.tagWeights[0]!.weight).toBeCloseTo(2, 5);
-  expect(after.article.sourceWeight).toBeCloseTo(1, 5);
-  expect(after.article.categoryWeight).toBeCloseTo(0.5, 5);
+  expect(after.article.tagWeights).toEqual((await pending)!.article.tagWeights);
+  expect(after.article.sourceWeight).toEqual((await pending)!.article.sourceWeight);
+  expect(after.article.categoryWeight).toEqual((await pending)!.article.categoryWeight);
 });
 
 it('captures the new article basis after waiting for an assignment change', async () => {

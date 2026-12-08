@@ -96,7 +96,7 @@ it('delivers the prepared chain through real queues, preserves original score id
       expect(request.model).toEqual({ provider: 'fake', model: 'classifier' });
       expect(request.state).toMatchObject({ title: 'Synthetic title', category: expectedCategory, content: expect.stringContaining('synthetic report') });
       expect(Object.keys(request.state).sort()).toEqual((target === targets[0] ? ['category', 'content', 'tagWeights', 'title'] : ['category', 'content', 'title']).sort());
-      if (target === targets[0]) expect(request.state.tagWeights).toEqual([expect.objectContaining({ tag: 'queue proof', weight: expect.any(Number) })]);
+      if (target === targets[0]) expect(request.state.tagWeights).toEqual([{ tag: 'queue proof', preference: expect.any(Number), signals: expect.any(Number) }]);
       // Seeded scores carry five descriptive levels (migration 0012).
       expect(request.questions.score).toMatchObject({ type: 'score', criteria: expect.arrayContaining([expect.stringMatching(/\w{3}/)]) });
       expect((request.questions.score as { criteria: string[] }).criteria).toHaveLength(5);

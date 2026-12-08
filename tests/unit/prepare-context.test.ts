@@ -3,7 +3,7 @@ import { prepareContext, type ContextInput } from '../../src/server/application/
 
 const base = (): ContextInput => ({
   taskKind: 'scores', fields: { includeTitle: true, includeContent: true, includeCategory: false, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false },
-  article: { id: 'article', contentRevision: 1, title: 'Title', content: 'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.', category: 'SECRET CATEGORY', tagWeights: [{ tag: 'SECRET TAG', weight: 7 }], sourceWeight: 42, categoryWeight: null },
+  article: { id: 'article', contentRevision: 1, title: 'Title', content: 'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.', category: 'SECRET CATEGORY', tagWeights: [{ tag: 'SECRET TAG', preference: 0.5, signals: 7 }], sourceWeight: { preference: -0.25, signals: 3 }, categoryWeight: null },
   generation: 2, prompt: 'Score this', questions: ['Why?'], tools: '{"tool":"schema"}', limits: { contextTokens: 10000, outputTokens: 20, framingTokens: 10 },
 });
 const modified = (x: ContextInput, changes: Partial<ContextInput>): ContextInput => ({ ...x, ...changes });
@@ -37,20 +37,20 @@ describe('prepareContext', () => {
     }
     const all = prepareContext(modified(base(), { fields: { includeTitle: false, includeContent: false, includeCategory: true, includeTagWeights: true, includeSourceWeight: true, includeCategoryWeight: false } }));
     expect(all.kind).toBe('direct');
-    if (all.kind === 'direct') expect(all.direct.request.context).toEqual({ category: 'SECRET CATEGORY', tagWeights: [{ tag: 'SECRET TAG', weight: 7 }], sourceWeight: 42 });
+    if (all.kind === 'direct') expect(all.direct.request.context).toEqual({ category: 'SECRET CATEGORY', tagWeights: [{ tag: 'SECRET TAG', preference: 0.5, signals: 7 }], sourceWeight: { preference: -0.25, signals: 3 } });
   });
   it('renders the category weight after the category only when selected, including an explicit null', () => {
     const x = base();
     const fields = { includeTitle: false, includeContent: false, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: true };
-    const weighted = prepareContext(modified(x, { fields, article: { ...x.article, categoryWeight: -1.25 } }));
+    const weighted = prepareContext(modified(x, { fields, article: { ...x.article, categoryWeight: { preference: -1, signals: 2 } } }));
     if (weighted.kind !== 'direct') throw new Error('expected a direct plan');
     expect(Object.keys(weighted.direct.request.context)).toEqual(['category', 'categoryWeight']);
-    expect(weighted.direct.request.context).toEqual({ category: 'SECRET CATEGORY', categoryWeight: -1.25 });
+    expect(weighted.direct.request.context).toEqual({ category: 'SECRET CATEGORY', categoryWeight: { preference: -1, signals: 2 } });
     const fallback = prepareContext(modified(x, { fields, article: { ...x.article, categoryWeight: null } }));
     if (fallback.kind === 'direct') expect(fallback.direct.request.context).toEqual({ category: 'SECRET CATEGORY', categoryWeight: null });
-    const off = prepareContext(modified(x, { fields: { ...fields, includeCategoryWeight: false }, article: { ...x.article, categoryWeight: 9 } }));
+    const off = prepareContext(modified(x, { fields: { ...fields, includeCategoryWeight: false }, article: { ...x.article, categoryWeight: { preference: 0.9, signals: 1 } } }));
     if (off.kind === 'direct') expect(off.direct.serialized).not.toContain('categoryWeight');
-    expect(() => prepareContext(modified(x, { article: { ...x.article, categoryWeight: Number.NaN } }))).toThrow('invalid article');
+    for (const categoryWeight of [{ preference: Number.NaN, signals: 1 }, { preference: 1.5, signals: 1 }, { preference: 0, signals: -1 }, { preference: 0, signals: 0.5 }, 3]) expect(() => prepareContext(modified(x, { article: { ...x.article, categoryWeight: categoryWeight as { preference: number; signals: number } } }))).toThrow('invalid article');
     expect(() => prepareContext(modified(x, { fields: { ...fields, includeCategoryWeight: undefined as unknown as boolean } }))).toThrow('invalid context fields');
   });
   it('does not chunk or leak an unselected huge article', () => {
