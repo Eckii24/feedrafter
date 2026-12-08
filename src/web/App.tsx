@@ -3,25 +3,27 @@ import { reportOpened } from './signals';
 import { mutation, request, type Article } from './api';
 import { ArticleScores } from './ArticleScores';
 import { Logo } from './Logo';
-import { ActionBar } from './ActionBar';
 import { activitySummary } from './activity';
 import { ArticleRow } from './ArticleRow';
 import { ExpandedArticle } from './ExpandedArticle';
 import { BulkBar } from './BulkBar';
 import { useGroupedList } from './grouped';
 import { GroupedList, useCollapsedGroups } from './GroupedList';
-import { CheckIcon, RefreshIcon } from './icons';
+import { ListChecksIcon, RefreshIcon } from './icons';
 import { pullThreshold, usePullToRefresh } from './pull';
 import { ReaderHeader } from './ReaderHeader';
 import { SettingsPage } from './SettingsPage';
 import { filtersFromSearch, filtersToSearch } from './filters';
 import { useTheme } from './theme';
 import { Toolbar } from './Toolbar';
-import { defaultFilters, message, sameFilters, toggleFilters, useActivity, useArticleList, useCatalogOptions, useListScores, useReaderViews, useScoreOptions, useScoreThresholds, useSources, type Filters, type OnFilter, type ReaderView } from './data';
+import { defaultFilters, message, pageSize, sameFilters, toggleFilters, useActivity, useArticleList, useCatalogOptions, useListScores, useReaderViews, useScoreOptions, useScoreThresholds, useSources, type Filters, type OnFilter, type PagePosition, type ReaderView } from './data';
 import { useLiveUpdates, useOnline, type Changes } from './live';
 import { useKarakeep } from './useKarakeep';
 
 type View = 'reader' | 'settings';
+/** The page shown: jumped to by number (`page` at `offset`), then followed by `cursors` pages ("Weiter"). */
+type Paging = { page: number; offset: number; cursors: string[] };
+const firstPage: Paging = { page: 1, offset: 0, cursors: [] };
 
 export default function App() {
   const online = useOnline();
@@ -48,7 +50,9 @@ export default function App() {
     const search = start && sameFilters(start.filters, filters) ? '' : filtersToSearch(filters);
     if (search !== window.location.search.replace(/^\?/, '')) window.history.replaceState(window.history.state, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`);
   }, [filters, defaultsApplied, views.views]);
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [paging, setPaging] = useState<Paging>(firstPage);
+  const position: PagePosition = paging.cursors.length ? { cursor: paging.cursors.at(-1)! } : { offset: paging.offset };
+  const pageNumber = paging.page + paging.cursors.length;
   // In-place reloads: bump these instead of clearing state, so page and scroll stay put.
   const [reload, setReload] = useState(0);
   const [pulse, setPulse] = useState(0);
@@ -63,9 +67,9 @@ export default function App() {
   const reader = view === 'reader';
   // 400: an expired cursor restarts at page one; a score that is no longer active is re-read (the fallback below resets the sort).
   const grouping = filters.group !== '';
-  const list = useArticleList(filters, cursors.at(-1) ?? null, online && reader && defaultsApplied && !grouping, reload, (sort, hadCursor) => {
+  const list = useArticleList(filters, position, online && reader && defaultsApplied && !grouping, reload, (sort, hadCursor) => {
     if (sort === 'score') setOptionsVersion(n => n + 1);
-    if (hadCursor) { setCursors([]); setNotice('Die Seitenangabe ist abgelaufen. Erste Seite wird angezeigt.'); }
+    if (hadCursor) { setPaging(firstPage); setNotice('Die Seitenangabe ist abgelaufen. Erste Seite wird angezeigt.'); }
   });
   // Grouped: one card per group, each loading its own articles; a 400 re-reads the scores (the fallback below ungroups).
   const grouped = useGroupedList(filters, online && reader && defaultsApplied, reload, () => setOptionsVersion(n => n + 1));
@@ -76,7 +80,6 @@ export default function App() {
   /** The articles on screen: the current page, or every loaded article of the groups. */
   const shown = useMemo(() => grouping ? grouped.items : page?.items ?? [], [grouping, grouped.items, page]);
   const listLoading = grouping ? grouped.loading : list.loading;
-  const markable = shown.filter(item => !item.isRead).length;
   const ids = useMemo(() => page?.items.map(item => item.id) ?? [], [page]);
   const listScores = useListScores(ids, online && reader, list.version);
   // Reader-only data: settings pages make no reader requests (as before).
@@ -88,6 +91,8 @@ export default function App() {
   // The server marks an article read when it accepts a Karakeep request; mirror that in the row.
   const karakeep = useKarakeep(online, id => patchArticle(id, { isRead: true }));
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Selection mode: rows show checkboxes and a click selects instead of opening; the bulk bar is shown.
+  const [selecting, setSelecting] = useState(false);
   // A new page (filters, paging, reload) starts without a selection.
   useEffect(() => { setSelected(new Set()); }, [list.version, grouped.version]);
   const expandedRef = useRef<string | null>(null);
@@ -139,7 +144,7 @@ export default function App() {
   useEffect(() => {
     if (!scoreOptions.loaded || filters.sort !== 'score' || scoreOptions.active.some(score => score.id === filters.scoreId)) return;
     setFilters(current => ({ ...current, sort: 'date', scoreId: '' }));
-    setCursors([]);
+    setPaging(firstPage);
     setNotice('Die gewählte Bewertung ist nicht mehr aktiv. Sortiert nach Datum.');
   }, [scoreOptions.loaded, scoreOptions.active, filters.sort, filters.scoreId]);
   // Likewise a grouping by a score that is no longer active.
@@ -161,29 +166,29 @@ export default function App() {
     const target = { ...defaultFilters, read: 'all' as const, ...next };
     setFilters(target);
     setViewId(views.views.find(view => sameFilters(view.filters, target))?.id ?? null);
-    setCursors([]); setNotice('');
+    setPaging(firstPage); setNotice('');
     backToReader();
     window.scrollTo(0, 0);
   }
   function selectView(view: ReaderView) {
     setFilters(view.filters);
     setViewId(view.id);
-    setCursors([]);
+    setPaging(firstPage);
     setNotice('');
   }
   function changeFilters(next: Partial<Filters>) {
     setFilters(current => ({ ...current, ...next }));
-    setCursors([]);
+    setPaging(firstPage);
     setNotice('');
   }
   /** Toggles filters from a chip: applies `next`, or clears it when already applied. Always restarts at the first page. */
   const onFilter: OnFilter = next => {
     setFilters(current => ({ ...current, ...toggleFilters(current, next) }));
-    setCursors([]);
+    setPaging(firstPage);
     setNotice('');
   };
   function refreshList() {
-    setCursors([]);
+    setPaging(firstPage);
     setNotice('');
     setListStale(false);
     setReload(n => n + 1);
@@ -207,6 +212,20 @@ export default function App() {
   }
   function setBusyFor(id: string, value: boolean) {
     setBusy(current => ({ ...current, [id]: value }));
+  }
+  function startSelecting() {
+    setSelecting(true);
+    setExpandedId(null);
+  }
+  function stopSelecting() {
+    setSelecting(false);
+    setSelected(new Set());
+  }
+  /** Paging; the list starts at its top again. */
+  function goTo(next: Paging) {
+    setPaging(next);
+    setNotice('');
+    document.getElementById('list-heading')?.scrollIntoView({ block: 'start' });
   }
   function toggleExpanded(id: string, group: string | null = null) {
     const open = expandedId === id && expandedGroup === group;
@@ -259,23 +278,6 @@ export default function App() {
       setReload(n => n + 1);
     } finally { setBusyFor(article.id, false); }
   }
-  async function markPageRead() {
-    const targets = shown.filter(item => !item.isRead).map(item => item.id);
-    if (!online || targets.length === 0) return;
-    const affected = targets.length === 1 ? '1 ungelesenen Artikel' : `${targets.length} ungelesene Artikel`;
-    if (!window.confirm(grouping
-      ? `${affected} aus den geöffneten Gruppen als gelesen markieren?\n\nNicht geladene Artikel und FreshRSS bleiben unverändert.`
-      : `${affected} auf dieser Seite als gelesen markieren?\n\nAndere Seiten und FreshRSS bleiben unverändert.`)) return;
-    setError(''); setNotice('');
-    try {
-      const result = await request<{ updated: number }>('/api/v1/articles/read-state', mutation('POST', { ids: targets, isRead: true }));
-      for (const id of targets) patchArticle(id, { isRead: true });
-      setNotice(`${result.updated} Artikel als gelesen markiert.`);
-    } catch (e) {
-      setError(`Nicht bestätigt; die Liste wird neu geladen: ${message(e)}`);
-      setReload(n => n + 1);
-    }
-  }
   async function startImport() {
     if (!online || importing) return;
     setImporting(true); setError('');
@@ -294,7 +296,7 @@ export default function App() {
 
   const visibleGroups = (grouped.groups ?? []).filter(group => group.count > 0);
   const allCollapsed = visibleGroups.length > 0 && visibleGroups.every(group => collapsedGroups.collapsed.has(group.key));
-  const selectAllText = grouping ? 'Alle geladenen auswählen' : 'Alle auf dieser Seite auswählen';
+  const totalPages = page?.total === undefined ? null : Math.max(1, Math.ceil(page.total / pageSize));
   const emptyList = <div className="mt-3 flex flex-col items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-surface p-6 text-center text-slate-600">
     <Logo className="size-10 opacity-60" />
     <p>Keine passenden Artikel. Ändere Suche oder Filter oder importiere neue Artikel.</p>
@@ -308,7 +310,8 @@ export default function App() {
       sourceName={sourceName(item.sourceId)} sourceIcon={sourceIcon(item.sourceId)} filters={filters} onFilter={onFilter}
       scores={scores} scoresFailed={group === null ? listScores.failed : grouped.scoresFailed} definitions={scoreOptions.active} thresholds={thresholds}
       onToggle={id => toggleExpanded(id, group)} onRead={article => void toggleRead(article)} onFavorite={article => void toggleFavorite(article)} onMail={article => void toggleMail(article)}
-      selected={selected.has(item.id)} onSelect={selectArticle}
+      selecting={selecting} selected={selected.has(item.id)} onSelect={selectArticle}
+      onChanged={article => { if (expanded) setToken(n => n + 1); void refreshRows([article.id]); }}
       karakeep={karakeep.available || karakeep.stateOf(item) !== 'none' ? { state: karakeep.stateOf(item), canSave: karakeep.canSave(item), busy: !!karakeep.submitting[item.id], onSave: article => void karakeep.save(article.id) } : undefined}>
       {actions => expanded && <ExpandedArticle article={item} actions={actions} online={online} token={token} scores={scoreOptions.active}
         scoreBadges={<ArticleScores scores={scores} definitions={scoreOptions.active} thresholds={thresholds} unavailable={!scores && (!online || (group === null ? listScores.failed : grouped.scoresFailed))} />}
@@ -332,20 +335,17 @@ export default function App() {
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}
       <Toolbar filters={filters} views={views.views} viewId={viewId} online={online} onSelectView={selectView} onViewsChanged={id => { views.reload(); setViewId(id); }} sources={sources} tags={catalog.tags} categories={catalog.categories} scores={scoreOptions.active} status={notice} onChange={changeFilters} />
       <section aria-labelledby="list-heading" aria-busy={listLoading}>
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-1">
-            {shown.length > 0 && <label title={selectAllText} className="flex size-11 cursor-pointer items-center justify-center">
-              <input type="checkbox" aria-label={selectAllText} className="size-5 cursor-pointer accent-brand-700"
-                checked={selected.size > 0 && selected.size === shown.length}
-                ref={node => { if (node) node.indeterminate = selected.size > 0 && selected.size < shown.length; }}
-                onChange={event => setSelected(event.target.checked ? new Set(shown.map(item => item.id)) : new Set())} />
-            </label>}
-            <h2 id="list-heading" className="text-base font-semibold">Artikel{selected.size > 0 && <span className="ml-2 text-sm font-normal text-slate-600">{selected.size} ausgewählt</span>}</h2>
-          </div>
+        <div className="flex min-h-11 items-center justify-between gap-3">
+          <h2 id="list-heading" className="scroll-mt-20 text-base font-semibold">Artikel{selecting && <span className="ml-2 text-sm font-normal text-slate-600">{selected.size} ausgewählt</span>}</h2>
           <div className="flex items-center gap-2">
             {(listLoading || (online && !defaultsApplied)) && <span role="status" className="text-sm text-slate-500">Lädt…</span>}
             {grouping && visibleGroups.length > 1 && <button type="button" onClick={() => collapsedGroups.setAll(visibleGroups.map(group => group.key), !allCollapsed)}
               className="min-h-11 rounded-lg px-2 text-sm font-medium text-brand-800 hover:bg-brand-50 sm:min-h-8">{allCollapsed ? 'Alle ausklappen' : 'Alle einklappen'}</button>}
+            {shown.length > 0 && <button type="button" onClick={() => selecting ? stopSelecting() : startSelecting()}
+              title={selecting ? 'Auswahlmodus beenden' : 'Mehrere Artikel auswählen'}
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium sm:min-h-9 ${selecting ? 'bg-primary text-white hover:bg-primary-hover' : 'text-brand-800 hover:bg-brand-50'}`}>
+              <ListChecksIcon />{selecting ? 'Fertig' : 'Auswählen'}
+            </button>}
           </div>
         </div>
         {grouping ? <>
@@ -357,28 +357,22 @@ export default function App() {
         </> : <>
           {list.error && <p role="alert" className="mt-2 text-sm text-red-800">{list.error}</p>}
           {page && page.items.length === 0 && emptyList}
-          <ul className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-sm">{page?.items.map(item => row(item, null))}</ul>
+          <ul className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-sm empty:hidden">{page?.items.map(item => row(item, null))}</ul>
+          {page && (pageNumber > 1 || page.nextCursor) && <nav aria-label="Seiten" className="mt-3 flex items-center justify-center gap-1.5 text-sm text-slate-700">
+            <button type="button" aria-label="Erste Seite" title="Erste Seite" disabled={!online || list.loading || pageNumber === 1} onClick={() => goTo(firstPage)} className={pager}>«</button>
+            <button type="button" aria-label="Vorherige Seite" title="Vorherige Seite" disabled={!online || list.loading || pageNumber === 1}
+              onClick={() => goTo(paging.cursors.length ? { ...paging, cursors: paging.cursors.slice(0, -1) } : { page: paging.page - 1, offset: Math.max(0, paging.offset - pageSize), cursors: [] })} className={pager}>‹<span className="sr-only sm:not-sr-only sm:ml-1">Zurück</span></button>
+            <span aria-current="page" className="min-w-24 px-2 text-center tabular-nums">Seite {pageNumber}{totalPages !== null && ` von ${Math.max(totalPages, pageNumber)}`}</span>
+            <button type="button" aria-label="Nächste Seite" title="Nächste Seite" disabled={!online || list.loading || !page.nextCursor}
+              onClick={() => { if (page.nextCursor) goTo({ ...paging, cursors: [...paging.cursors, page.nextCursor] }); }} className={pager}><span className="sr-only sm:not-sr-only sm:mr-1">Weiter</span>›</button>
+            <button type="button" aria-label="Letzte Seite" title="Letzte Seite" disabled={!online || list.loading || !page.nextCursor || totalPages === null || pageNumber >= totalPages}
+              onClick={() => { if (totalPages !== null) goTo({ page: totalPages, offset: (totalPages - 1) * pageSize, cursors: [] }); }} className={pager}>»</button>
+          </nav>}
         </>}
       </section>
     </main>
-    {selected.size > 0 && shown.length > 0 ? <BulkBar articles={shown.filter(item => selected.has(item.id))} online={online} karakeep={karakeep}
-      onPatch={patchArticle} onDone={text => { setNotice(text); setSelected(new Set()); }} onError={text => { setError(text); setReload(n => n + 1); }} onClear={() => setSelected(new Set())} />
-    : <ActionBar label="Listenaktionen">
-      {grouping ? <p className="mr-auto text-sm text-slate-600">{visibleGroups.length === 1 ? '1 Gruppe' : `${visibleGroups.length} Gruppen`}</p>
-      : <nav aria-label="Seiten" className="mr-auto flex items-center gap-2 text-sm text-slate-700">
-        <button type="button" disabled={!online || list.loading || cursors.length === 0} onClick={() => setCursors(current => current.slice(0, -1))} className={pager}>
-          <span aria-hidden="true" className="sm:hidden">←</span><span className="sr-only sm:not-sr-only">← Zurück</span>
-        </button>
-        <span>Seite {cursors.length + 1}</span>
-        <button type="button" disabled={!online || list.loading || !page?.nextCursor} onClick={() => { if (page?.nextCursor) setCursors(current => [...current, page.nextCursor!]); }} className={pager}>
-          <span aria-hidden="true" className="sm:hidden">→</span><span className="sr-only sm:not-sr-only">Weiter →</span>
-        </button>
-      </nav>}
-      <button type="button" disabled={!online || markable === 0} onClick={() => void markPageRead()}
-        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50">
-        <CheckIcon /><span aria-hidden="true" className="sm:hidden">{markable > 0 ? `(${markable})` : ''}</span>
-        <span className="sr-only sm:not-sr-only">{grouping ? 'Angezeigte als gelesen markieren' : 'Seite als gelesen markieren'}{markable > 0 ? ` (${markable})` : ''}</span>
-      </button>
-    </ActionBar>}
+    {selecting && <BulkBar articles={shown.filter(item => selected.has(item.id))} shown={shown.length} online={online} karakeep={karakeep}
+      onSelectAll={() => setSelected(new Set(shown.map(item => item.id)))} onSelectNone={() => setSelected(new Set())} onExit={stopSelecting}
+      onPatch={patchArticle} onDone={text => { setNotice(text); setSelected(new Set()); }} onError={text => { setError(text); setReload(n => n + 1); }} />}
   </div>;
 }

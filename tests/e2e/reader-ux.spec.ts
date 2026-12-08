@@ -42,16 +42,22 @@ test.describe('row actions', () => {
     const mail = first.getByRole('button', { name: 'Für Mail', exact: true });
     await expect(mail).toHaveAttribute('aria-pressed', 'true');
     await expect(mail).toHaveClass(/bg-primary/);
-    await expect(first.getByRole('link', { name: 'Original öffnen: Erster Artikel' })).toHaveAttribute('href', 'https://example.com/artikel-1');
-    await expect(first.getByRole('link', { name: /Original öffnen/ })).toHaveAttribute('rel', 'noopener noreferrer');
+    // The original is no longer a row button: it sits in "Weitere Aktionen" (and in the open article).
+    await expect(first.getByRole('link')).toHaveCount(0);
+    await first.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
+    const original = page.getByRole('menu', { name: 'Weitere Aktionen' }).getByRole('menuitem', { name: 'Externen Link öffnen' });
+    await expect(original).toHaveAttribute('href', 'https://example.com/artikel-1');
+    await expect(original).toHaveAttribute('rel', 'noopener noreferrer');
+    await page.keyboard.press('Escape');
     // A sent article keeps a non-interactive marker and no mail button; its star is filled.
     const second = row(page, 2);
     await expect(second.getByTitle('Versendet', { exact: true })).toBeVisible();
     await expect(second.getByRole('button', { name: 'Für Mail' })).toHaveCount(0);
     await expect(second.getByRole('button', { name: 'Favorit', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    // Tab order inside a row: title, read, favorite, mail, original.
+    // Tab order inside a row: read first, then the meta line and the title, then favorite, mail, more actions.
+    await expect(first.getByRole('button').first()).toHaveAccessibleName('Als gelesen markieren');
     await rowButton(page, /Erster Artikel/).focus();
-    for (const name of ['Als gelesen markieren', 'Favorit', 'Für Mail', 'Original öffnen: Erster Artikel']) {
+    for (const name of ['Favorit', 'Für Mail', 'Weitere Aktionen']) {
       await page.keyboard.press('Tab');
       await expect(first.locator(':focus')).toHaveAccessibleName(name);
     }
@@ -224,12 +230,13 @@ test.describe('row chips and active filters', () => {
       return json(route, { items: [article(2, { title: 'Politik-Artikel', category: { id: uuid(302), label: 'Politik' } })], nextCursor: params.has('category') ? null : 'c2' });
     });
     await page.goto('/');
-    const bar = page.getByRole('region', { name: 'Listenaktionen' });
-    await bar.getByRole('button', { name: 'Weiter →' }).click();
-    await expect(bar.getByRole('navigation', { name: 'Seiten' })).toContainText('Seite 2');
+    const pages = page.getByRole('navigation', { name: 'Seiten' });
+    await pages.getByRole('button', { name: 'Nächste Seite' }).click();
+    await expect(pages).toContainText('Seite 2');
     expect(queries.at(-1)!.get('cursor')).toBe('c2');
     await row(page, 2).getByRole('button', { name: 'Nach Kategorie filtern: Politik', exact: true }).click();
-    await expect(bar.getByRole('navigation', { name: 'Seiten' })).toContainText('Seite 1');
+    // Page one of a list that ends there: no pager.
+    await expect(pages).toHaveCount(0);
     expect(queries.at(-1)!.get('category')).toBe(uuid(302));
     expect(queries.at(-1)!.has('cursor')).toBe(false);
     // A live event does not touch the list or the filter.
@@ -605,62 +612,73 @@ test.describe('summary markdown', () => {
   });
 });
 
-test.describe('list actions bar', () => {
-  const paged = (page: Page, items: ReturnType<typeof articles>) => page.route('**/api/v1/articles?**', route => {
-    const next = new URL(route.request().url()).searchParams.get('cursor') ? null : 'c2';
-    return json(route, { items, nextCursor: next });
-  });
+test.describe('pagination', () => {
+  /** 75 matches, 30 per page: three pages. Cursors c2/c3 follow "Weiter"; offsets jump. */
+  const paged = (page: Page, items: ReturnType<typeof articles>) => {
+    const queries: URLSearchParams[] = [];
+    void page.route('**/api/v1/articles?**', route => {
+      const query = new URL(route.request().url()).searchParams;
+      queries.push(query);
+      const cursor = query.get('cursor'); const offset = Number(query.get('offset') ?? 0);
+      const pageIndex = cursor === 'c2' ? 2 : cursor === 'c3' ? 3 : offset / 30 + 1;
+      return json(route, { items, nextCursor: pageIndex < 3 ? `c${pageIndex + 1}` : null, total: 75 });
+    });
+    return queries;
+  };
 
-  test('pagination and mark-page-read live in the bottom bar and the list header has neither', async ({ page }) => {
+  test('the pager follows the list: first, back, page x of y, next, last; no bottom bar and no mark-page-read', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    const state = await mockReader(page, articles());
-    await paged(page, articles());
+    await mockReader(page, articles());
+    const queries = paged(page, articles());
     await page.goto('/');
-    const bar = page.getByRole('region', { name: 'Listenaktionen' });
-    await expect(bar).toHaveCSS('position', 'fixed');
-    await expect(bar.getByRole('navigation', { name: 'Seiten' })).toContainText('Seite 1');
-    await expect(bar.getByRole('button', { name: '← Zurück' })).toBeDisabled();
-    await expect(page.getByRole('region', { name: 'Listenaktionen' }).getByRole('button', { name: 'Seite als gelesen markieren (2)' })).toBeEnabled();
-    await expect(page.locator('section[aria-labelledby="list-heading"]').getByRole('button', { name: /Seite als gelesen|Weiter|Zurück/ })).toHaveCount(0);
-    await bar.getByRole('button', { name: 'Weiter →' }).click();
-    await expect(bar.getByRole('navigation', { name: 'Seiten' })).toContainText('Seite 2');
-    await expect(bar.getByRole('button', { name: 'Weiter →' })).toBeDisabled();
-    await bar.getByRole('button', { name: '← Zurück' }).click();
-    await expect(bar.getByRole('navigation', { name: 'Seiten' })).toContainText('Seite 1');
-    const markAsRead = bar.getByRole('button', { name: 'Seite als gelesen markieren (2)' });
-    let confirmation = '';
-    page.once('dialog', async dialog => { confirmation = dialog.message(); await dialog.dismiss(); });
-    await markAsRead.click();
-    expect(confirmation).toBe('2 ungelesene Artikel auf dieser Seite als gelesen markieren?\n\nAndere Seiten und FreshRSS bleiben unverändert.');
-    expect(state.calls).not.toContain('POST /api/v1/articles/read-state');
-    await expect(markAsRead).toBeEnabled();
-    page.once('dialog', dialog => void dialog.accept());
-    await markAsRead.click();
-    await expect(page.getByRole('status').filter({ hasText: '2 Artikel als gelesen markiert.' })).toBeVisible();
-    await expect(bar.getByRole('button', { name: 'Seite als gelesen markieren' })).toBeDisabled();
-    expect(state.calls.filter(call => call === 'POST /api/v1/articles/read-state')).toHaveLength(1);
+    const pages = page.getByRole('navigation', { name: 'Seiten' });
+    await expect(pages).toContainText('Seite 1 von 3');
+    await expect(pages).not.toHaveCSS('position', 'fixed');
+    await expect(page.getByRole('region', { name: 'Listenaktionen' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Seite als gelesen/ })).toHaveCount(0);
+    // Below the last row.
+    const list = (await page.locator('li[data-article-id]').last().boundingBox())!;
+    expect((await pages.boundingBox())!.y).toBeGreaterThan(list.y + list.height - 1);
+    await expect(pages.getByRole('button', { name: 'Erste Seite' })).toBeDisabled();
+    await expect(pages.getByRole('button', { name: 'Vorherige Seite' })).toBeDisabled();
+
+    await pages.getByRole('button', { name: 'Nächste Seite' }).click();
+    await expect(pages).toContainText('Seite 2 von 3');
+    expect(queries.at(-1)!.get('cursor')).toBe('c2');
+
+    await pages.getByRole('button', { name: 'Letzte Seite' }).click();
+    await expect(pages).toContainText('Seite 3 von 3');
+    expect(queries.at(-1)!.get('offset')).toBe('60');
+    expect(queries.at(-1)!.has('cursor')).toBe(false);
+    await expect(pages.getByRole('button', { name: 'Nächste Seite' })).toBeDisabled();
+    await expect(pages.getByRole('button', { name: 'Letzte Seite' })).toBeDisabled();
+
+    await pages.getByRole('button', { name: 'Vorherige Seite' }).click();
+    await expect(pages).toContainText('Seite 2 von 3');
+    expect(queries.at(-1)!.get('offset')).toBe('30');
+
+    await pages.getByRole('button', { name: 'Erste Seite' }).click();
+    await expect(pages).toContainText('Seite 1 von 3');
+    expect(queries.at(-1)!.has('offset')).toBe(false);
+    expect(queries.at(-1)!.has('cursor')).toBe(false);
   });
 
   for (const width of [320, 390]) {
-    test(`${width}px: the bar stays one row, does not cover the last row and fits the screen`, async ({ page }) => {
+    test(`${width}px: the pager stays one row, fits the screen and keeps 44px targets`, async ({ page }) => {
       await page.setViewportSize({ width, height: 700 });
       await mockReader(page, articles());
-      await paged(page, articles());
+      paged(page, articles());
       await page.goto('/');
-      const bar = page.getByRole('region', { name: 'Listenaktionen' });
-      await expect(bar.getByRole('button', { name: 'Weiter →' })).toBeEnabled();
-      const box = (await bar.boundingBox())!;
-      expect(box.height).toBeLessThanOrEqual(80);
+      const pages = page.getByRole('navigation', { name: 'Seiten' });
+      await expect(pages).toContainText('Seite 1 von 3');
+      expect((await pages.boundingBox())!.height).toBeLessThanOrEqual(48);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      for (const name of ['← Zurück', 'Weiter →', 'Seite als gelesen markieren (2)']) {
-        const target = (await bar.getByRole('button', { name }).boundingBox())!;
+      for (const name of ['Erste Seite', 'Vorherige Seite', 'Nächste Seite', 'Letzte Seite']) {
+        const target = (await pages.getByRole('button', { name }).boundingBox())!;
         expect(target.height).toBeGreaterThanOrEqual(44);
         expect(target.width).toBeGreaterThanOrEqual(44);
         expect(target.x + target.width).toBeLessThanOrEqual(width);
       }
-      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-      const last = (await page.locator('li[data-article-id]').last().boundingBox())!;
-      expect(last.y + last.height).toBeLessThanOrEqual(box.y + 1);
     });
   }
 });
@@ -772,20 +790,31 @@ test.describe('article actions', () => {
     const bodies: unknown[] = [];
     page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith(`/articles/${uuid(1)}/reclassify`)) bodies.push(request.postDataJSON()); });
     await page.goto('/');
-    await rowButton(page, /Erster Artikel/).click();
-    await page.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
+    // The menu sits in the row and works without opening the article.
+    const more = row(page, 1).getByRole('button', { name: 'Weitere Aktionen', exact: true });
+    await more.click();
     const menu = page.getByRole('menu', { name: 'Weitere Aktionen' });
-    // Without a saved summary the request is the button in the detail, not a menu item. Editing lives in the chips.
-    await expect(menu.getByRole('menuitem')).toHaveText([/Kategorie neu berechnen/, /Schlagwörter neu berechnen/, /Bewertungen neu berechnen/]);
-    // Arrow keys move inside the menu.
+    // Summary, original, the article vote in one line, a separator, then the recalculations. Editing lives in the chips.
+    await expect(menu.getByRole('menuitem')).toHaveText([/Zusammenfassung anfordern/, /Externen Link öffnen/, /Bewertungen neu berechnen/, /Kategorie neu berechnen/, /Schlagwörter neu berechnen/]);
+    await expect(menu.getByRole('separator')).toHaveCount(1);
+    const up = menu.getByRole('menuitemcheckbox', { name: 'Artikel: gefällt mir', exact: true });
+    await expect(up).toBeEnabled();
+    // Arrow keys move inside the menu; left and right along the vote line.
     await expect(menu.getByRole('menuitem').first()).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    await expect(menu.getByRole('menuitem', { name: 'Schlagwörter neu berechnen' })).toBeFocused();
-    await page.keyboard.press('ArrowUp');
+    await expect(menu.getByRole('menuitem', { name: 'Externen Link öffnen' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(up).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(menu.getByRole('menuitemcheckbox', { name: 'Artikel: gefällt mir nicht' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(menu.getByRole('menuitem', { name: 'Bewertungen neu berechnen' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
     await expect(menu.getByRole('menuitem', { name: 'Kategorie neu berechnen' })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('status').filter({ hasText: 'Die Kategorie wird neu berechnet, danach die Bewertungen.' })).toBeVisible();
-    await page.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
+    await expect(rowButton(page, /Erster Artikel/)).toHaveAttribute('aria-expanded', 'false');
+    await more.click();
     await menu.getByRole('menuitem', { name: 'Schlagwörter neu berechnen' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Die Schlagwörter werden neu berechnet, danach die Bewertungen.' })).toBeVisible();
     expect(state.calls.filter(call => call === `POST /api/v1/articles/${uuid(1)}/reclassify`)).toHaveLength(2);
@@ -802,14 +831,24 @@ test.describe('article actions', () => {
     const bar = page.getByRole('toolbar', { name: 'Aktionen für den geöffneten Artikel' });
     await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toContainText('Absatz 30');
     await expect(bar).toHaveCount(0);
+    await page.getByRole('region', { name: 'Zusammenfassung' }).locator('summary').click();
     await page.mouse.wheel(0, 900);
     await expect(bar).toBeVisible();
     const box = (await bar.boundingBox())!;
     expect(Math.round(box.y + box.height)).toBe(700);
-    await bar.getByRole('button', { name: 'Favorit', exact: true }).click();
-    await expect(bar.getByRole('button', { name: 'Favorit', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    // Narrow screens: favourite, mail and Karakeep lead the bar's menu, which opens upwards.
+    await bar.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
+    const menu = page.getByRole('menu', { name: 'Weitere Aktionen' });
+    const opener = (await bar.getByRole('button', { name: 'Weitere Aktionen', exact: true }).boundingBox())!;
+    const placed = (await menu.boundingBox())!;
+    expect(placed.y + placed.height).toBeLessThanOrEqual(opener.y);
+    await menu.getByRole('menuitemcheckbox', { name: 'Favorit' }).click();
+    await expect.poll(() => state.articles[0]!.isFavorite).toBe(true);
+    await bar.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
+    await expect(menu.getByRole('menuitemcheckbox', { name: 'Aus Favoriten entfernen' })).toHaveAttribute('aria-checked', 'true');
+    await page.keyboard.press('Escape');
     await bar.getByRole('button', { name: 'Artikel einklappen' }).click();
-    await expect(row(page, 1).locator('button[aria-expanded]')).toHaveAttribute('aria-expanded', 'false');
+    await expect(row(page, 1).locator('[aria-controls^="article-panel-"]')).toHaveAttribute('aria-expanded', 'false');
     await expect(bar).toHaveCount(0);
   });
 });

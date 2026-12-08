@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { article, mockReader, scoreDefinitions, uuid } from '../helpers/reader-mock';
-import { menuAction, openHistory, toggleRaw } from '../helpers/reader-ui';
+import { menuAction, menuButton, openHistory, toggleRaw } from '../helpers/reader-ui';
 
 const first = uuid(1);
 const row = (page: Page, n: number) => page.locator(`li[data-article-id="${uuid(n)}"]`);
@@ -34,7 +34,7 @@ test.describe('reader behaviour', () => {
     await expect.poll(() => state.calls.filter(call => call.endsWith('/summary-opened'))).toEqual([`POST /api/v1/articles/${first}/summary-opened`]);
     await expect(summary).toContainText('Erstellt');
     await expect(summary.getByRole('button', { name: /Zusammenfassung (neu )?anfordern/ })).toHaveCount(0);
-    const menu = page.getByRole('button', { name: 'Weitere Aktionen', exact: true });
+    const menu = menuButton(page);
     const retry = page.getByRole('menuitem', { name: 'Zusammenfassung neu anfordern' });
     await expect(retry).toHaveCount(0);
     await menu.click();
@@ -55,7 +55,7 @@ test.describe('reader behaviour', () => {
     await context.setOffline(false);
   });
 
-  test('summary retry confirmation appears with the summary it repeats', async ({ page }) => {
+  test('a summary retry from the menu asks for confirmation when the last request may have arrived', async ({ page }) => {
     const state = await mockReader(page, articles());
     const saved = { status: 'current' as const, text: 'Gespeicherte Zusammenfassung', contentRevision: 1, limitation: null, completedAt: '2026-01-02T03:04:05.000Z' };
     state.summaries[first] = saved;
@@ -70,17 +70,15 @@ test.describe('reader behaviour', () => {
     });
     await page.goto('/');
     await open(page, /Erster Artikel/);
+    const dialog = page.waitForEvent('dialog');
     await menuAction(page, 'Zusammenfassung neu anfordern');
-    const summary = page.getByRole('region', { name: 'Zusammenfassung' });
-    const confirm = summary.getByRole('alertdialog', { name: 'Wiederholung bestätigen' });
-    await expect(confirm).toBeVisible();
+    const asked = await dialog;
+    expect(asked.message()).toContain('Wiederholung');
     expect(requests).toEqual([{}]);
-    await confirm.getByRole('button', { name: 'Trotzdem erneut anfordern' }).click();
-    await expect(confirm).toBeHidden();
-    await expect(summary).toContainText('Zusammenfassung wird erstellt');
-    await page.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: 'Zusammenfassung läuft…' })).toBeDisabled();
-    expect(requests).toEqual([{}, { confirmRetry: true }]);
+    await asked.accept();
+    await expect.poll(() => requests).toEqual([{}, { confirmRetry: true }]);
+    await expect(row(page, 1).getByRole('status').filter({ hasText: 'Zusammenfassung angefordert.' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toContainText('Zusammenfassung wird erstellt');
   });
 
   test('refreshing with a deleted score falls back to date sort with a notice', async ({ page }) => {
@@ -150,7 +148,7 @@ test.describe('reader behaviour', () => {
       return json(route, { items: articles(), nextCursor: 'expired' });
     });
     await page.goto('/');
-    await page.getByRole('button', { name: 'Weiter →' }).click();
+    await page.getByRole('button', { name: 'Nächste Seite' }).click();
     await expect(page.getByText('Die Seitenangabe ist abgelaufen. Erste Seite wird angezeigt.')).toBeVisible();
     await expect(page.getByText('Seite 1', { exact: true })).toBeVisible();
     expect(cursorRequests).toBe(1);
@@ -186,7 +184,6 @@ test.describe('reader behaviour', () => {
     await expect(row(page, 1).getByRole('button', { name: 'Als gelesen markieren', exact: true })).toBeDisabled();
     await expect(row(page, 1).getByRole('button', { name: 'Für Mail', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Importieren' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Seite als gelesen markieren (2)' })).toBeDisabled();
     state.articles[0]!.isRead = true;
     state.calls.length = 0;
     await context.setOffline(false);
@@ -403,7 +400,7 @@ test.describe('reader behaviour', () => {
     await menuAction(page, 'Bewertungen neu berechnen');
     await expect(page.getByRole('status').filter({ hasText: 'Nicht bestätigt. Die Anfrage kam eventuell an' })).toBeVisible();
     await context.setOffline(true);
-    await page.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
+    await menuButton(page).click();
     await expect(page.getByRole('menuitem', { name: 'Bewertungen neu berechnen' })).toBeDisabled();
     await context.setOffline(false);
   });

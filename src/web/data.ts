@@ -37,16 +37,24 @@ export function message(error: unknown): string { return error instanceof Error 
  * A successful page stays put across disconnects or view changes. New filters, paging and explicit reloads fetch again.
  * `onRejected` reports a 400 (expired cursor, or a score that is no longer active) so the caller can recover.
  */
-export function useArticleList(filters: Filters, cursor: string | null, online: boolean, reload: number, onRejected: (sort: Filters['sort'], hadCursor: boolean) => void) {
+/**
+ * Where a page starts: after a cursor (the keyset of the previous page; marking articles read does not shift it) or at an
+ * offset (a jump to the first or last page).
+ */
+export type PagePosition = { cursor: string } | { offset: number };
+
+export function useArticleList(filters: Filters, position: PagePosition, online: boolean, reload: number, onRejected: (sort: Filters['sort'], hadCursor: boolean) => void) {
+  const cursor = 'cursor' in position ? position.cursor : null;
+  const offset = 'offset' in position ? position.offset : 0;
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [version, setVersion] = useState(0);
-  const loaded = useRef<{ filters: Filters; cursor: string | null; reload: number } | null>(null);
+  const loaded = useRef<{ filters: Filters; cursor: string | null; offset: number; reload: number } | null>(null);
   const rejected = useRef(onRejected);
   rejected.current = onRejected;
   useEffect(() => {
-    if (!online || (loaded.current?.filters === filters && loaded.current.cursor === cursor && loaded.current.reload === reload)) {
+    if (!online || (loaded.current?.filters === filters && loaded.current.cursor === cursor && loaded.current.offset === offset && loaded.current.reload === reload)) {
       setLoading(false);
       return;
     }
@@ -55,21 +63,22 @@ export function useArticleList(filters: Filters, cursor: string | null, online: 
     query.set('sort', filters.sort); query.set('direction', filters.direction); query.set('limit', String(pageSize));
     if (filters.sort === 'score') query.set('scoreId', filters.scoreId);
     if (cursor) query.set('cursor', cursor);
+    else if (offset) query.set('offset', String(offset));
     setLoading(true);
     request<Page>(`/api/v1/articles?${query}`, { signal: controller.signal })
       .then(result => {
         if (controller.signal.aborted) return;
-        loaded.current = { filters, cursor, reload };
+        loaded.current = { filters, cursor, offset, reload };
         setPage(result); setError(''); setVersion(n => n + 1);
       })
       .catch(e => {
         if (isAbort(e)) return;
-        if (e instanceof HttpError && e.status === 400) rejected.current(filters.sort, cursor !== null);
+        if (e instanceof HttpError && e.status === 400) rejected.current(filters.sort, cursor !== null || offset > 0);
         setError(message(e));
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [filters, cursor, online, reload]);
+  }, [filters, cursor, offset, online, reload]);
   return { page, version, setPage, error, loading };
 }
 

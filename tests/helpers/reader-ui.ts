@@ -4,9 +4,12 @@ import { expect, type Page } from '@playwright/test';
 
 /** Waits until the detail of the expanded article rendered (its summary section is always present). */
 export const detailShown = (page: Page) => expect(page.getByRole('region', { name: 'Zusammenfassung' })).toBeVisible();
-/** Opens "Weitere Aktionen" and chooses the item named `name`. */
+/** The "Weitere Aktionen" button of the expanded article's row. */
+export const menuButton = (page: Page) => page.locator('li[data-article-id]').filter({ has: page.locator('[aria-controls^="article-panel-"][aria-expanded="true"]') })
+  .getByRole('button', { name: 'Weitere Aktionen', exact: true }).first();
+/** Opens "Weitere Aktionen" of the expanded article and chooses the item named `name`. */
 export async function menuAction(page: Page, name: string | RegExp) {
-  await page.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
+  await menuButton(page).click();
   await page.getByRole('menuitem', { name }).click();
 }
 /** The "Verlauf" section of the expanded article, opened. */

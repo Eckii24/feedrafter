@@ -11,6 +11,13 @@ const articles = () => [
 const row = (page: Page, n: number) => page.locator(`li[data-article-id="${uuid(n)}"]`);
 const rowButton = (page: Page, title: RegExp) => page.getByRole('button', { name: title });
 const count = (state: ReaderMock, call: string) => state.calls.filter(item => item === call).length;
+/** Selection mode, every shown article, "Gelesen". */
+async function markAllRead(page: Page) {
+  await page.getByRole('button', { name: 'Auswählen', exact: true }).click();
+  const bar = page.getByRole('region', { name: 'Aktionen für die Auswahl' });
+  await bar.getByRole('button', { name: 'Alle auswählen' }).click();
+  await bar.getByRole('button', { name: 'Gelesen', exact: true }).click();
+}
 
 test.describe('reader screening core paths', () => {
   test('list rows show title, source, category and every score', async ({ page }) => {
@@ -48,13 +55,13 @@ test.describe('reader screening core paths', () => {
     expect(state.calls).toContain(`PUT /api/v1/articles/${uuid(1)}/mail-selection`);
   });
 
-  test('mark the visible page as read with one bulk request', async ({ page }) => {
+  test('mark the visible page as read with one bulk request from the selection mode', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const state = await mockReader(page, articles());
     await page.goto('/');
-    page.once('dialog', dialog => void dialog.accept());
-    await page.getByRole('button', { name: 'Seite als gelesen markieren (3)' }).click();
+    await markAllRead(page);
     await expect(page.getByRole('status').filter({ hasText: '3 Artikel als gelesen markiert.' })).toBeVisible();
+    await page.getByRole('button', { name: 'Fertig' }).click();
     expect(state.calls.filter(call => call === 'POST /api/v1/articles/read-state')).toHaveLength(1);
     await expect(row(page, 1).getByRole('button', { name: 'Als gelesen markieren', exact: true })).toHaveAttribute('aria-pressed', 'true');
   });
@@ -327,9 +334,9 @@ test.describe('reader screening core paths', () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const state = await mockReader(page, articles());
     await page.goto('/');
-    page.once('dialog', dialog => void dialog.accept());
-    await page.getByRole('button', { name: 'Seite als gelesen markieren (3)' }).click();
+    await markAllRead(page);
     await expect(page.getByRole('status').filter({ hasText: '3 Artikel als gelesen markiert.' })).toBeVisible();
+    await page.getByRole('button', { name: 'Fertig' }).click();
     state.calls.length = 0;
     await page.evaluate(ids => { for (const id of ids) window.__feed.emit({ type: 'article.changed', entityId: id }); }, [uuid(1), uuid(2), uuid(3)]);
     await page.waitForTimeout(1500);

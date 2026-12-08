@@ -227,6 +227,36 @@ describe('tag, category and summary filters', () => {
   });
 });
 
+describe('page count and offset', () => {
+  it('counts every match regardless of the page and jumps to a page by offset; a cursor continues from there', async () => {
+    const feed = await source('Paged feed');
+    const titles = ['p1', 'p2', 'p3', 'p4', 'p5'];
+    for (const [index, title] of titles.entries()) await article(feed, title, `2026-04-0${index + 1}T00:00:00Z`);
+    await article(feed, 'read one', '2026-04-09T00:00:00Z', { isRead: true });
+    type Listed = { items: Array<{ title: string }>; nextCursor: string | null; total: number };
+    const list = async (query: string) => (await inject('GET', `/api/v1/articles?source=${feed}&limit=2&${query}`)).json() as Listed;
+    const first = await list('');
+    expect(first.total).toBe(5);
+    expect(first.items.map(x => x.title)).toEqual(['p5', 'p4']);
+    // The total ignores the cursor; it counts the whole filtered list.
+    const second = await list(`cursor=${first.nextCursor}`);
+    expect(second).toMatchObject({ total: 5 });
+    expect(second.items.map(x => x.title)).toEqual(['p3', 'p2']);
+    expect((await list('read=all')).total).toBe(6);
+    // The last page by offset, without a next page.
+    const last = await list('offset=4');
+    expect(last).toMatchObject({ total: 5, nextCursor: null });
+    expect(last.items.map(x => x.title)).toEqual(['p1']);
+    // A page reached by offset hands out a cursor for the next one.
+    const middle = await list('offset=2');
+    expect(middle.items.map(x => x.title)).toEqual(['p3', 'p2']);
+    expect((await list(`cursor=${middle.nextCursor}`)).items.map(x => x.title)).toEqual(['p1']);
+    // Offset and cursor do not combine; a negative offset is invalid.
+    expect((await inject('GET', `/api/v1/articles?source=${feed}&limit=2&offset=2&cursor=${first.nextCursor}`)).statusCode).toBe(400);
+    expect((await inject('GET', `/api/v1/articles?source=${feed}&offset=-1`)).statusCode).toBe(400);
+  });
+});
+
 describe('grouping', () => {
   async function fixture() {
     const alpha = await source(`Alpha ${randomUUID().slice(0, 8)}`);

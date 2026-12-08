@@ -10,6 +10,8 @@ export interface ReaderQuery {
   read: 'unread' | 'read' | 'all'; sort: 'date' | 'title' | 'score'; direction: 'asc' | 'desc'; limit: number;
   source?: string; kind?: 'article' | 'video'; title?: string; cursor?: string; scoreId?: string; favorite?: boolean; feedback?: boolean;
   tag?: string; category?: string; summary?: boolean;
+  /** Skips this many matching articles; an alternative to `cursor` for jumping to a page (e.g. the last one). */
+  offset?: number;
   /** Restricts the list to one group of a grouped reader; see `groupKeyPattern`. */
   group?: string;
 }
@@ -61,6 +63,10 @@ async function listReaderArticlesInTransaction(db: Pick<Database, 'execute'>, qu
     if (!definition.rows.length) throw new InvalidCursor('Invalid score ID');
   } else if (query.scoreId) throw new InvalidCursor('Score ID requires score sort');
   const predicates = filterPredicates(query, query.group?.startsWith('score:') ? await thresholdsOf(db) : defaultScoreThresholds);
+  if (query.cursor && query.offset) throw new InvalidCursor('Cursor and offset cannot be combined');
+  // All matches, before the cursor narrows the predicates: the reader shows "page x of y".
+  const counted = await db.execute(sql`select count(*)::int as total from ${articles} ${predicates.length ? sql`where ${sql.join(predicates, sql` and `)}` : sql``}`);
+  const total = Number(counted.rows[0]?.total ?? 0);
   if (query.cursor) {
     const c = decode(query.cursor, query);
     const tie = sql`(${dateKey} < ${c.date}::timestamptz or (${dateKey} = ${c.date}::timestamptz and ${articles.id} < ${c.id}::uuid))`;
@@ -98,7 +104,7 @@ async function listReaderArticlesInTransaction(db: Pick<Database, 'execute'>, qu
   const where = predicates.length ? sql`where ${sql.join(predicates, sql` and `)}` : sql``;
   const scoreJoin = query.sort === 'score' ? sql`left join ${articleScores} on ${articleScores.articleId} = ${articles.id} and ${articleScores.scoreId} = ${query.scoreId}::uuid` : sql``;
   const scoreValue = query.sort === 'score' ? sql`${articleScores.value}` : sql`null::float8`;
-  const result = await db.execute(sql`select ${articles.id} as id, ${articles.contextId} as "contextId", ${articles.freshrssId} as "freshrssId", ${articles.sourceId} as "sourceId", ${articles.title} as title, ${articles.url} as url, ${articles.author} as author, ${articles.publishedAt} as "publishedAt", ${articles.importedAt} as "importedAt", ${articles.kind} as kind, ${articles.isRead} as "isRead", ${articles.isFavorite} as "isFavorite", ${articles.mailState} as "mailState", ${articleHasSummary} as "hasSummary", ${articleHasFeedback} as "hasFeedback", ${articleKarakeepState} as "karakeepState", to_char(${dateKey} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "cursorDate", ${titleKey} as "cursorTitle", ${scoreValue} as "scoreValue", ${categories.id} as "categoryId", ${categories.label} as "categoryLabel" from ${articles} ${scoreJoin} left join ${categories} on ${categories.id} = ${articles.categoryId} ${where} order by ${order} limit ${query.limit + 1}`);
+  const result = await db.execute(sql`select ${articles.id} as id, ${articles.contextId} as "contextId", ${articles.freshrssId} as "freshrssId", ${articles.sourceId} as "sourceId", ${articles.title} as title, ${articles.url} as url, ${articles.author} as author, ${articles.publishedAt} as "publishedAt", ${articles.importedAt} as "importedAt", ${articles.kind} as kind, ${articles.isRead} as "isRead", ${articles.isFavorite} as "isFavorite", ${articles.mailState} as "mailState", ${articleHasSummary} as "hasSummary", ${articleHasFeedback} as "hasFeedback", ${articleKarakeepState} as "karakeepState", to_char(${dateKey} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "cursorDate", ${titleKey} as "cursorTitle", ${scoreValue} as "scoreValue", ${categories.id} as "categoryId", ${categories.label} as "categoryLabel" from ${articles} ${scoreJoin} left join ${categories} on ${categories.id} = ${articles.categoryId} ${where} order by ${order} limit ${query.limit + 1}${query.offset ? sql` offset ${query.offset}` : sql``}`);
   const rows = result.rows as Array<Record<string, unknown> & { id: string; cursorDate: string; cursorTitle: string | null; scoreValue: number | null; categoryId: string | null; categoryLabel: string | null }>;
   const more = rows.length > query.limit;
   const page = rows.slice(0, query.limit);
@@ -108,7 +114,7 @@ async function listReaderArticlesInTransaction(db: Pick<Database, 'execute'>, qu
     : query.sort === 'score' ? { v: 3, fingerprint: fingerprint(query), date: last.cursorDate, id: last.id, score: last.scoreValue }
     : { v: 1, fingerprint: fingerprint(query), date: last.cursorDate, id: last.id, title: null })).toString('base64url') : null;
   const items = page.map(row => ({ id: row.id, contextId: row.contextId, freshrssId: row.freshrssId, sourceId: row.sourceId, title: row.title, url: row.url, author: row.author, publishedAt: row.publishedAt, importedAt: row.importedAt, kind: row.kind, isRead: row.isRead, isFavorite: row.isFavorite, mailState: row.mailState, hasSummary: row.hasSummary, hasFeedback: row.hasFeedback, karakeepState: row.karakeepState, scoreValue: row.scoreValue, category: row.categoryId === null ? null : { id: row.categoryId, label: row.categoryLabel }, preparation: 'unavailable' }));
-  return { items, nextCursor };
+  return { items, nextCursor, total };
 }
 
 /** Filter conditions shared by the list and the group counts (everything except sort, cursor and limit). */

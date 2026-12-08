@@ -6,13 +6,16 @@ import { BookmarkIcon, MailIcon, MailOpenIcon, SendIcon, SparklesIcon, StarIcon,
 import type { KarakeepApi } from './useKarakeep';
 
 type Props = {
-  articles: Article[]; online: boolean; karakeep: KarakeepApi;
+  /** The selected articles; `shown` counts all on screen. */
+  articles: Article[]; shown: number; online: boolean; karakeep: KarakeepApi;
+  onSelectAll(): void; onSelectNone(): void;
+  /** Leaves the selection mode. */
+  onExit(): void;
   onPatch(id: string, patch: Partial<Article>): void;
   /** Confirmation for the list status line; the selection is cleared. */
   onDone(text: string): void;
   /** Unconfirmed outcome: the caller reloads the list. */
   onError(text: string): void;
-  onClear(): void;
 };
 
 /** Runs `task` for every item, at most four at a time; resolves the per-item outcomes in input order. */
@@ -32,12 +35,12 @@ async function each<T, R>(items: T[], task: (item: T) => Promise<R>): Promise<Pr
 const count = (n: number) => n === 1 ? '1 Artikel' : `${n} Artikel`;
 
 /**
- * Actions for the selected articles of the current page, in place of the pager while something is selected.
+ * The selection mode's bar at the bottom edge: select all or none of the shown articles, act on the selection, leave the mode.
  * Each action skips articles it does not apply to (already sent mail, summary present, no Karakeep URL).
  */
-export function BulkBar({ articles, online, karakeep, onPatch, onDone, onError, onClear }: Props) {
+export function BulkBar({ articles, shown, online, karakeep, onSelectAll, onSelectNone, onExit, onPatch, onDone, onError }: Props) {
   const [busy, setBusy] = useState(false);
-  const allFavorite = articles.every(item => item.isFavorite);
+  const allFavorite = articles.length > 0 && articles.every(item => item.isFavorite);
   const mailable = articles.filter(item => item.mailState !== 'sent');
   const allMail = mailable.length > 0 && mailable.every(item => item.mailState === 'selected');
   const toKarakeep = articles.filter(item => karakeep.canSave(item));
@@ -98,16 +101,22 @@ export function BulkBar({ articles, online, karakeep, onPatch, onDone, onError, 
     }, 'Zusammenfassungen nicht bestätigt');
   };
 
-  const disabled = !online || busy;
+  const disabled = !online || busy || articles.length === 0;
+  const all = articles.length === shown;
+  const choose = 'inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50';
   return <ActionBar label="Aktionen für die Auswahl">
-    <p className="mr-auto text-sm font-medium text-slate-800">{articles.length} ausgewählt</p>
+    <div className="mr-auto flex items-center gap-1">
+      <p className="pr-1 text-sm font-medium whitespace-nowrap text-slate-800">{articles.length} ausgewählt</p>
+      <button type="button" disabled={busy || all} onClick={onSelectAll} aria-label="Alle auswählen" className={choose}>Alle</button>
+      <button type="button" disabled={busy || articles.length === 0} onClick={onSelectNone} aria-label="Keine auswählen" className={choose}>Keine</button>
+    </div>
     <Action label="Gelesen" icon={<MailOpenIcon />} disabled={disabled} onClick={() => void setRead(true)} />
     <Action label="Ungelesen" icon={<MailIcon />} disabled={disabled} onClick={() => void setRead(false)} />
     <Action label={allFavorite ? 'Favorit entfernen' : 'Favorit'} icon={<StarIcon filled={allFavorite} />} disabled={disabled} onClick={() => void setFavorite()} />
     <Action label={allMail ? 'Mail entfernen' : 'Für Mail'} icon={<SendIcon />} disabled={disabled || mailable.length === 0} onClick={() => void setMail()} />
     {karakeep.available && <Action label={`Karakeep${toKarakeep.length ? ` (${toKarakeep.length})` : ''}`} icon={<BookmarkIcon />} disabled={disabled || toKarakeep.length === 0} onClick={() => void saveKarakeep()} />}
     <Action label={`Zusammenfassen${toSummarize.length ? ` (${toSummarize.length})` : ''}`} icon={<SparklesIcon />} disabled={disabled || toSummarize.length === 0} onClick={summarize} />
-    <Action label="Auswahl aufheben" icon={<XIcon />} disabled={busy} onClick={onClear} />
+    <Action label="Auswahl beenden" icon={<XIcon />} disabled={busy} onClick={onExit} />
   </ActionBar>;
 }
 

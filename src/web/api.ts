@@ -15,7 +15,8 @@ export type SummaryRequestState = { taskId: string; state: string; errorCode: st
 export type SavedSummary = ({ status: 'missing' } | { status: 'current' | 'limited' | 'outdated'; text: string; contentRevision: number; limitation: string | null; completedAt: string; model?: string | null }) & { request?: SummaryRequestState };
 export interface ScoreAdmission { taskId: string; scoreTargetId: string; generation: number; state: string }
 export interface ScoreTask { id: string; articleId: string; action: 'scores'; scoreTargetId: string | null; generation: number; state: string; errorCode: string | null; endedAt: string | null }
-export interface Page { items: Article[]; nextCursor: string | null }
+/** One list page; `total` counts every matching article (absent from older mocks and the grouped lists). */
+export interface Page { items: Article[]; nextCursor: string | null; total?: number }
 export interface Run { id: string; status: string; phase: string; fetchedCount: number; confirmedCount: number; pendingCount: number; errorCode: string | null }
 export interface ActivityItem {
   taskId: string; articleId: string; articleTitle: string | null;
