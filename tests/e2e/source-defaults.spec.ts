@@ -69,67 +69,72 @@ const openSources = async (page: Page) => {
   const menu = page.getByRole('button', { name: 'Menü', exact: true });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
-  await page.getByRole('tab', { name: 'Quellen & Import', exact: true }).click();
+  await page.getByRole('tab', { name: 'Quellen', exact: true }).click();
   return page.getByRole('region', { name: 'Quellen' });
 };
-/** One compact row per source; the editor opens inline below it. */
+/** One compact row per source; it opens the values read-only, "Bearbeiten" opens the dialog. */
 const sourceRow = (section: Locator) => section.getByRole('button', { name: /^News/ });
+const values = (section: Locator) => section.getByRole('group', { name: 'News', exact: true });
 const openEditor = async (section: Locator) => {
-  await sourceRow(section).click();
-  await expect(section.getByRole('button', { name: 'Speichern', exact: true })).toBeVisible();
+  if (await values(section).count() === 0) await sourceRow(section).click();
+  await values(section).getByRole('button', { name: 'Bearbeiten', exact: true }).click();
+  const dialog = section.page().getByRole('dialog', { name: 'Quelle bearbeiten: News' });
+  await expect(dialog.getByRole('button', { name: 'Speichern', exact: true })).toBeVisible();
+  return dialog;
 };
 
-test('the row shows the read-only summary; the inline editor saves default category and tags', async ({ page }) => {
+test('the row opens the values read-only; the dialog saves default category and tags', async ({ page }) => {
   const state = await mockDefaults(page, { tags: [{ id: ids.alpha, label: 'Alpha', archivedAt: null }] });
   const section = await openSources(page);
-  await expect(sourceRow(section)).toContainText('KI entscheidet');
-  await expect(sourceRow(section)).toContainText('Effektives Gewicht 0,75 (Stimmen +3 / −1)');
-  await expect(sourceRow(section)).toContainText('Alpha');
+  await expect(sourceRow(section)).toContainText('Gewicht 0,75');
   await expect(sourceRow(section)).toHaveAttribute('aria-expanded', 'false');
-  await openEditor(section);
-  const category = section.getByLabel('Kategorie', { exact: true });
-  const save = section.getByRole('button', { name: 'Speichern', exact: true });
+  await sourceRow(section).click();
+  await expect(values(section)).toContainText('KategorieKI entscheidet');
+  await expect(values(section)).toContainText('Standard-SchlagwörterAlpha');
+  await expect(values(section)).toContainText('Gewicht0,75 · Stimmen +3 / −1');
+  let editor = await openEditor(section);
+  const category = editor.getByLabel('Kategorie', { exact: true });
+  const save = editor.getByRole('button', { name: 'Speichern', exact: true });
   await expect(category).toHaveValue('');
   await expect(save).toBeDisabled();
   await category.selectOption(ids.tech);
-  await expect(page.getByRole('region', { name: 'Ungespeicherte Änderungen' })).toContainText('News: ungespeicherte Änderungen');
   await save.click();
   await expect(section.getByRole('status').filter({ hasText: 'News: gespeichert (Standardwerte).' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Ungespeicherte Änderungen' })).toHaveCount(0);
+  await expect(editor).toHaveCount(0);
   expect(state.putBodies).toEqual([{ categoryId: ids.tech, tagIds: [ids.alpha] }]);
-  await expect(category).toHaveValue(ids.tech);
-  await expect(sourceRow(section)).toContainText('Kategorie: Technik');
-  await section.getByRole('button', { name: 'Schlagwort Alpha entfernen' }).click();
-  await expect(section.getByRole('button', { name: 'Schlagwort Alpha entfernen' })).toHaveCount(0);
-  const picker = section.getByRole('textbox', { name: 'Schlagwort hinzufügen', exact: true });
+  await expect(values(section)).toContainText('KategorieTechnik');
+  editor = await openEditor(section);
+  await expect(editor.getByLabel('Kategorie', { exact: true })).toHaveValue(ids.tech);
+  await editor.getByRole('button', { name: 'Schlagwort Alpha entfernen' }).click();
+  await expect(editor.getByRole('button', { name: 'Schlagwort Alpha entfernen' })).toHaveCount(0);
+  const picker = editor.getByRole('textbox', { name: 'Schlagwort hinzufügen', exact: true });
   await picker.fill('bet');
-  await section.getByRole('button', { name: 'Beta', exact: true }).click();
-  await expect(section.getByRole('button', { name: 'Schlagwort Beta entfernen' })).toBeVisible();
+  await editor.getByRole('button', { name: 'Beta', exact: true }).click();
+  await expect(editor.getByRole('button', { name: 'Schlagwort Beta entfernen' })).toBeVisible();
   await picker.fill('Neu');
-  await section.getByRole('button', { name: '„Neu“ neu anlegen' }).click();
-  await expect(section.getByRole('button', { name: 'Schlagwort Neu entfernen' })).toBeVisible();
+  await editor.getByRole('button', { name: '„Neu“ neu anlegen' }).click();
+  await expect(editor.getByRole('button', { name: 'Schlagwort Neu entfernen' })).toBeVisible();
   expect(state.tagPosts).toEqual([{ label: 'Neu' }]);
-  await save.click();
+  await editor.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(section.getByRole('status').filter({ hasText: 'News: gespeichert (Standardwerte).' })).toBeVisible();
   expect(state.putBodies[1]).toEqual({ categoryId: ids.tech, tagIds: [ids.beta, ids.created] });
 });
 
-test('Enter and Hinzufügen add a default tag without submitting the page or losing other drafts', async ({ page }) => {
+test('Enter and Hinzufügen add a default tag without submitting the dialog or losing other input', async ({ page }) => {
   const state = await mockDefaults(page);
   const section = await openSources(page);
-  await openEditor(section);
-  await section.getByRole('button', { name: 'Ausgleich bearbeiten' }).click();
-  const weight = section.getByLabel('Manueller Ausgleich', { exact: true });
+  const editor = await openEditor(section);
+  const weight = editor.getByLabel('Manueller Ausgleich', { exact: true });
   await weight.fill('1.5');
-  const picker = section.getByRole('textbox', { name: 'Schlagwort hinzufügen', exact: true });
+  const picker = editor.getByRole('textbox', { name: 'Schlagwort hinzufügen', exact: true });
   await picker.fill('Alp');
   await picker.press('Enter');
-  await expect(section.getByRole('button', { name: 'Schlagwort Alpha entfernen' })).toBeVisible();
+  await expect(editor.getByRole('button', { name: 'Schlagwort Alpha entfernen' })).toBeVisible();
   await expect(weight).toHaveValue('1.5');
   expect(new URL(page.url()).search).toBe('');
   await picker.fill('Bet');
-  await section.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
-  await expect(section.getByRole('button', { name: 'Schlagwort Beta entfernen' })).toBeVisible();
+  await editor.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
+  await expect(editor.getByRole('button', { name: 'Schlagwort Beta entfernen' })).toBeVisible();
   await expect(weight).toHaveValue('1.5');
   expect(new URL(page.url()).search).toBe('');
   expect(state.putBodies).toEqual([]);
@@ -138,74 +143,76 @@ test('Enter and Hinzufügen add a default tag without submitting the page or los
 test('failed sections keep the selection and report what was not saved', async ({ page }) => {
   const state = await mockDefaults(page);
   const section = await openSources(page);
-  await openEditor(section);
-  const category = section.getByLabel('Kategorie', { exact: true });
-  await section.getByRole('button', { name: 'Ausgleich bearbeiten' }).click();
-  const weight = section.getByLabel('Manueller Ausgleich', { exact: true });
-  const save = section.getByRole('button', { name: 'Speichern', exact: true });
+  const editor = await openEditor(section);
+  const category = editor.getByLabel('Kategorie', { exact: true });
+  const weight = editor.getByLabel('Manueller Ausgleich', { exact: true });
+  const save = editor.getByRole('button', { name: 'Speichern', exact: true });
   await category.selectOption(ids.tech);
-  await section.getByRole('textbox', { name: 'Schlagwort hinzufügen', exact: true }).fill('Alp');
-  await section.getByRole('button', { name: 'Alpha', exact: true }).click();
+  await editor.getByRole('textbox', { name: 'Schlagwort hinzufügen', exact: true }).fill('Alp');
+  await editor.getByRole('button', { name: 'Alpha', exact: true }).click();
   await weight.fill('2.5');
   state.failPut = 400;
   state.failPatch = true;
   await save.click();
-  await expect(section.getByRole('alert')).toContainText('nicht gespeichert – Standardwerte: Ungültige Eingabe; Ausgleich: Offset failed');
-  await expect(section.getByRole('alert')).toContainText('Deine Auswahl bleibt erhalten.');
+  await expect(editor.getByRole('alert')).toContainText('nicht gespeichert – Standardwerte: Ungültige Eingabe; Ausgleich: Offset failed');
+  await expect(editor.getByRole('alert')).toContainText('Deine Auswahl bleibt erhalten.');
   expect(state.putBodies).toHaveLength(1);
   expect(state.patchBodies).toEqual([{ manualOffset: 2.5 }]);
   await expect(category).toHaveValue(ids.tech);
-  await expect(section.getByRole('button', { name: 'Schlagwort Alpha entfernen' })).toBeVisible();
+  await expect(editor.getByRole('button', { name: 'Schlagwort Alpha entfernen' })).toBeVisible();
   await expect(weight).toHaveValue('2.5');
   state.failPatch = false;
   await save.click();
   await expect(section.getByRole('status').filter({ hasText: 'News: gespeichert (Standardwerte, Ausgleich).' })).toBeVisible();
   expect(state.putBodies).toHaveLength(2);
   expect(state.patchBodies).toHaveLength(2);
-  await expect(weight).toHaveValue('2.5');
+  await expect(values(section)).toContainText('Ausgleich 2,5');
 });
 
 test('choosing KI entscheidet clears the default category; archived defaults stay visible and removable', async ({ page }) => {
   const state = await mockDefaults(page, { category: { id: ids.tech, label: 'Technik', archivedAt: null }, tags: [{ id: ids.archived, label: 'Ruhend', archivedAt: '2026-01-01T00:00:00.000Z' }] });
   const section = await openSources(page);
-  await expect(sourceRow(section)).toContainText('Ruhend (archiviert)');
-  await openEditor(section);
-  const category = section.getByLabel('Kategorie', { exact: true });
-  await category.selectOption('');
-  await section.getByRole('button', { name: 'Schlagwort Ruhend entfernen' }).click();
-  await section.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await sourceRow(section).click();
+  await expect(values(section)).toContainText('Ruhend (archiviert)');
+  const editor = await openEditor(section);
+  await editor.getByLabel('Kategorie', { exact: true }).selectOption('');
+  await editor.getByRole('button', { name: 'Schlagwort Ruhend entfernen' }).click();
+  await expect(editor.getByText('Keine Standard-Schlagwörter.')).toBeVisible();
+  await editor.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(section.getByRole('status').filter({ hasText: 'News: gespeichert (Standardwerte).' })).toBeVisible();
   expect(state.putBodies).toEqual([{ categoryId: null, tagIds: [] }]);
-  await expect(category).toHaveValue('');
-  await expect(section.getByText('Keine Standard-Schlagwörter.')).toBeVisible();
+  await expect(values(section)).toContainText('KategorieKI entscheidet');
+  await expect(values(section)).toContainText('Standard-SchlagwörterKeine');
 });
 
-test('the bottom bar appears with unsaved changes, discards them and saves through the editor form', async ({ page }) => {
+test('Abbrechen discards the input; saving returns the focus to "Bearbeiten"', async ({ page }) => {
   const state = await mockDefaults(page);
   const section = await openSources(page);
-  const bar = page.getByRole('region', { name: 'Ungespeicherte Änderungen' });
-  await openEditor(section);
-  await expect(bar).toHaveCount(0);
-  await section.getByRole('button', { name: 'Ausgleich bearbeiten' }).click();
-  const weight = section.getByLabel('Manueller Ausgleich', { exact: true });
-  await weight.fill('4');
-  await expect(bar).toBeVisible();
-  await expect(bar).toContainText('News: ungespeicherte Änderungen');
-  await expect(sourceRow(section)).toContainText('ungespeichert');
-  // Fixed to the bottom edge of the viewport, whatever the scroll position.
-  const box = await bar.boundingBox();
-  expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBe(page.viewportSize()!.height);
-  await bar.getByRole('button', { name: 'Verwerfen' }).click();
-  await expect(bar).toHaveCount(0);
+  let editor = await openEditor(section);
+  await editor.getByLabel('Manueller Ausgleich', { exact: true }).fill('4');
+  await editor.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  editor = await openEditor(section);
+  const weight = editor.getByLabel('Manueller Ausgleich', { exact: true });
   await expect(weight).toHaveValue('0');
   expect(state.patchBodies).toEqual([]);
   await weight.fill('2.5');
-  await bar.getByRole('button', { name: 'Speichern' }).click();
+  await editor.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(section.getByRole('status').filter({ hasText: 'News: gespeichert (Ausgleich).' })).toBeVisible();
-  await expect(bar).toHaveCount(0);
+  await expect(editor).toHaveCount(0);
   expect(state.patchBodies).toEqual([{ manualOffset: 2.5 }]);
-  // The focus does not fall back to the page start after the bar disappears.
-  await expect(section.getByLabel('Kategorie', { exact: true })).toBeFocused();
+  await expect(values(section).getByRole('button', { name: 'Bearbeiten', exact: true })).toBeFocused();
+});
+
+test('"Artikel anzeigen" opens the reader filtered to the source, with the filter in the URL', async ({ page }) => {
+  await mockDefaults(page);
+  const section = await openSources(page);
+  await sourceRow(section).click();
+  await values(section).getByRole('button', { name: 'Artikel anzeigen', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Artikel', exact: true })).toBeVisible();
+  await expect.poll(() => new URL(page.url()).searchParams.get('source')).toBe(sourceId);
+  expect(new URL(page.url()).searchParams.get('read')).toBe('all');
+  await expect(page.getByRole('list', { name: 'Aktive Filter' })).toContainText('Quelle:');
 });
 
 test('the list fits 320px and 390px; the list and an open editor are captured for review', async ({ page }) => {

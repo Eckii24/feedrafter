@@ -24,7 +24,7 @@ beforeAll(async () => {
   const context = (await database.pool.query("insert into import_contexts(instance,account) values ('test','test') returning id")).rows[0].id;
   article = (await database.pool.query("insert into articles(context_id,freshrss_id,imported_at,content_revision,assignment_revision) values ($1,'item',now(),2,3) returning id", [context])).rows[0].id;
 }, 30000);
-afterAll(async () => { try { if (app) await app.close(); if (database) await database.close(); } finally { if (container) docker('rm', '--force', container); } });
+afterAll(async () => { try { if (app) await app.close(); if (database) await database.close(); } finally { if (container) docker('rm', '--force', '--volumes', container); } });
 
 it('returns saved and historical results and latest task independently in one read-only response', async () => {
   const db = database.pool;

@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { mutation, request } from './api';
 import { field, input, NoteText, offlineNotice, primary, secondary, SettingHelp, useFocusRestore, type Note } from './settings-ui';
+import { themeText, type ThemeMode } from './theme';
 
 type Loaded = { halfLifeDays: number };
 const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
 
 /**
- * The vote half-life. A read that started before or during
+ * The appearance (per device, no request) and the vote half-life. A read that started before or during
  * a save never replaces the saved value.
  */
-export function GeneralSettings({ online, onHalfLifeSaved }: { online: boolean; onHalfLifeSaved: () => void }) {
+export function GeneralSettings({ online, theme, onTheme, onHalfLifeSaved }: { online: boolean; theme: ThemeMode; onTheme(mode: ThemeMode): void; onHalfLifeSaved: () => void }) {
   const [data, setData] = useState<Loaded | null>(null);
   const [halfLifeDraft, setHalfLifeDraft] = useState<string | undefined>();
   const [error, setError] = useState('');
@@ -52,6 +53,18 @@ export function GeneralSettings({ online, onHalfLifeSaved }: { online: boolean; 
     {!online && <p role="status" className={offlineNotice}>Offline. Einstellungen sind nicht änderbar.</p>}
     {error && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>
       {online && <button type="button" onClick={() => setRetry(r => r + 1)} className={secondary}>Erneut laden</button>}</div>}
+
+    <section aria-labelledby="theme-heading" className="space-y-3">
+      <div>
+        <h2 id="theme-heading" className="text-lg font-semibold text-slate-900">Darstellung</h2>
+        <p className="mt-1 text-sm text-slate-600">Gilt nur für dieses Gerät. „Automatisch“ folgt der Einstellung des Systems.</p>
+      </div>
+      <div role="radiogroup" aria-labelledby="theme-heading" className="inline-flex gap-0.5 rounded-lg bg-slate-200/70 p-1">
+        {(['system', 'light', 'dark'] as const).map(mode => <label key={mode} className={`inline-flex min-h-11 cursor-pointer items-center rounded-md px-3 text-sm font-medium sm:min-h-9 ${theme === mode ? 'bg-primary text-white shadow-sm' : 'text-slate-700 hover:bg-surface'}`}>
+          <input type="radio" name="theme" value={mode} checked={theme === mode} onChange={() => onTheme(mode)} className="sr-only" />{themeText[mode]}
+        </label>)}
+      </div>
+    </section>
 
     <section aria-labelledby="half-life-heading" className="space-y-3">
       <div>

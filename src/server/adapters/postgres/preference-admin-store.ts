@@ -6,13 +6,13 @@ import { fallbackCategoryId } from '../../../shared/taxonomy.js';
 export type PreferenceKind = 'tags' | 'sources' | 'categories';
 export const VOTE_LIST_LIMIT = 500;
 const KINDS = {
-  tags: { votes: 'tag_votes', column: 'tag_id', label: 't.label', archivable: true, scope: '' },
-  sources: { votes: 'source_votes', column: 'source_id', label: 'coalesce(t.title, t.external_feed_id)', archivable: false, scope: '' },
+  tags: { votes: 'tag_votes', column: 'tag_id', label: 't.label', archivable: true, scope: '', articles: '(select count(*) from article_tags x where x.tag_id = t.id)' },
+  sources: { votes: 'source_votes', column: 'source_id', label: 'coalesce(t.title, t.external_feed_id)', archivable: false, scope: '', articles: '(select count(*) from articles x where x.source_id = t.id)' },
   // The fallback category is a placeholder, never a preference target.
-  categories: { votes: 'category_votes', column: 'category_id', label: 't.label', archivable: true, scope: ` and t.id <> '${fallbackCategoryId}'` },
+  categories: { votes: 'category_votes', column: 'category_id', label: 't.label', archivable: true, scope: ` and t.id <> '${fallbackCategoryId}'`, articles: '(select count(*) from articles x where x.category_id = t.id)' },
 } as const;
 
-export interface PreferenceQuery { query?: string; sort: 'name' | 'weight' | 'positive' | 'negative'; direction: 'asc' | 'desc'; limit: number; cursor?: string; includeArchived?: boolean }
+export interface PreferenceQuery { query?: string; sort: 'name' | 'weight' | 'positive' | 'negative' | 'votes' | 'articles'; direction: 'asc' | 'desc'; limit: number; cursor?: string; includeArchived?: boolean }
 type Cursor = { v: 1; kind: string; query: string; sort: string; direction: string; includeArchived: boolean; key: number | null; id: string; asOf: string; halfLifeDays: number };
 
 function parseCursor(value: string, kind: string, query: PreferenceQuery, includeArchived: boolean): Cursor {
@@ -94,14 +94,16 @@ export class PreferenceAdminStore {
         anchor = found.rows[0]!.label;
       }
       const { votes: voteTable, column: voteColumn } = KINDS[kind];
-      const sortColumn = { name: 'label', weight: 'raw_weight', positive: 'positive', negative: 'negative' }[query.sort];
+      const sortColumn = { name: 'label', weight: 'raw_weight', positive: 'positive', negative: 'negative', votes: 'votes_total', articles: 'article_count' }[query.sort];
       const direction = query.direction === 'asc' ? 'asc' : 'desc';
       const comparison = query.direction === 'asc' ? '>' : '<';
-      const result = await client.query<{ id: string; label: string; archived_at: Date | null; manual_offset: number; positive: number; negative: number; raw_weight: number; votes: { value: VoteValue; votedAt: string }[] }>(`
+      const result = await client.query<{ id: string; label: string; archived_at: Date | null; manual_offset: number; positive: number; negative: number; votes_total: number; article_count: number; raw_weight: number; votes: { value: VoteValue; votedAt: string }[] }>(`
         with calculated as (
           select t.id, ${label} as label, ${KINDS[kind].archivable ? 't.archived_at' : 'null::timestamptz'} as archived_at, t.manual_offset,
             count(v.value) filter (where v.value = 1)::int as positive,
             count(v.value) filter (where v.value = -1)::int as negative,
+            count(v.value) filter (where v.value <> 0)::int as votes_total,
+            ${KINDS[kind].articles}::int as article_count,
             t.manual_offset + coalesce(sum(v.value * case
               when date_trunc('milliseconds', v.voted_at) > $1::timestamptz then 0::float8
               when extract(epoch from ($1::timestamptz - date_trunc('milliseconds', v.voted_at)))::float8 / 86400 / 1075 >= $2::float8 then 0::float8
@@ -119,7 +121,7 @@ export class PreferenceAdminStore {
       const last = rows.at(-1);
       const nextCursor = result.rows.length > query.limit && last ? Buffer.from(JSON.stringify({ v: 1, kind, query: query.query ?? '', sort: query.sort, direction: query.direction, includeArchived, key: query.sort === 'name' ? null : last[sortColumn as keyof typeof last], id: last.id, asOf: asOf.toISOString(), halfLifeDays: halfLife })).toString('base64url') : null;
       if (cursor && rows.some(row => row.votes.some(v => new Date(v.votedAt).getTime() > asOf.getTime()))) throw new InvalidCursor('Stale cursor');
-      const items = rows.map(row => ({ id: row.id, label: row.label, archivedAt: row.archived_at?.toISOString() ?? null, manualOffset: row.manual_offset, positive: row.positive, negative: row.negative, weight: weight(row.manual_offset, row.votes.map(v => ({ value: v.value, votedAt: new Date(v.votedAt) })), asOf, halfLife) }));
+      const items = rows.map(row => ({ id: row.id, label: row.label, archivedAt: row.archived_at?.toISOString() ?? null, manualOffset: row.manual_offset, positive: row.positive, negative: row.negative, articleCount: row.article_count, weight: weight(row.manual_offset, row.votes.map(v => ({ value: v.value, votedAt: new Date(v.votedAt) })), asOf, halfLife) }));
       await client.query('commit');
       return { asOf: asOf.toISOString(), halfLifeDays: halfLife, items, nextCursor };
     } catch (error) { await client.query('rollback'); throw error; } finally { client.release(); }

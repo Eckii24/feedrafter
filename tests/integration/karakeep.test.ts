@@ -65,7 +65,7 @@ beforeAll(async () => {
 }, 30000);
 afterAll(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
-  try { if (boss) await boss.stop(); if (db) await db.close(); } finally { if (container) docker('rm', '--force', container); }
+  try { if (boss) await boss.stop(); if (db) await db.close(); } finally { if (container) docker('rm', '--force', '--volumes', container); }
 });
 
 describe('durable Karakeep action', () => {

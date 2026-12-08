@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { article, fallbackCategory, mockReader, uuid } from '../helpers/reader-mock';
+import { menuAction } from '../helpers/reader-ui';
 
 const kubernetes = uuid(201);
 const source = uuid(401);
@@ -41,7 +42,7 @@ test('chips show this article\'s vote and the current weight, spelled out in the
   const kategorie = chip(page, 'Kategorie', 'Technik');
   await expect(kategorie).toHaveAccessibleName('Kategorie: Technik, keine Stimme, Gewicht 0');
   await expect(kategorie).not.toContainText(/[▲▼]/);
-  await expect(page.getByRole('region', { name: 'Bewertungen' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toBeVisible();
   // The old picker is gone.
   await expect(page.getByRole('region', { name: 'Feedback' })).toHaveCount(0);
 });
@@ -158,12 +159,11 @@ test('an outside click closes the panel and still reaches a control that moves u
   await openFirst(page);
   await chip(page, 'Kategorie', 'Technik').click();
   await expect(panel(page, 'Kategorie', 'Technik')).toBeVisible();
-  // The button sits below the panel: one click must both close the panel and press the button.
-  const edit = page.getByRole('button', { name: 'Kategorie & Schlagwörter bearbeiten' });
-  await edit.click();
+  // The control sits below the panel: one click must both close the panel and press it.
+  const raw = page.locator('summary', { hasText: /^Rohtext$/ });
+  await raw.click();
   await expect(panel(page, 'Kategorie', 'Technik')).toHaveCount(0);
-  await expect(edit).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('region', { name: 'Kategorie und Schlagwörter' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Rohtext' })).toBeVisible();
 });
 
 test('"Liste nach … filtern" applies and removes the source, category and tag filter through the list callback', async ({ page }) => {
@@ -252,14 +252,11 @@ test('category and tag editing is collapsed, and its changes refresh the chips',
   const state = await mockReader(page, articles());
   state.attached[uuid(1)] = [kubernetes];
   await openFirst(page);
-  const toggle = page.getByRole('button', { name: 'Kategorie & Schlagwörter bearbeiten' });
   const editor = page.getByRole('region', { name: 'Kategorie und Schlagwörter' });
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(editor).toHaveCount(0);
   expect(state.calls).not.toContain(`GET /api/v1/articles/${uuid(1)}/catalog`);
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(toggle).toHaveAttribute('aria-controls', (await editor.locator('xpath=..').getAttribute('id'))!);
+  await menuAction(page, 'Kategorie & Schlagwörter bearbeiten');
+  await expect(editor).toBeVisible();
   // No vote controls in the editor: the chips above are the only place for them.
   await expect(editor.getByRole('button', { name: /Mehr davon|Weniger davon/ })).toHaveCount(0);
 
@@ -271,7 +268,7 @@ test('category and tag editing is collapsed, and its changes refresh the chips',
   await expect(chip(page, 'Kategorie', 'Technik')).toHaveCount(0);
   await editor.getByRole('button', { name: 'Schlagwort Kubernetes entfernen' }).click();
   await expect(chip(page, 'Schlagwort', 'Kubernetes')).toHaveCount(0);
-  await toggle.click();
+  await page.getByRole('button', { name: 'Fertig', exact: true }).click();
   await expect(editor).toHaveCount(0);
   await expect(chip(page, 'Schlagwort', 'Sicherheit')).toBeVisible();
 });

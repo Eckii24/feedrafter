@@ -116,3 +116,36 @@ export function describeFilters(filters: Filters, scoreName: (id: string) => str
   if (filters.group) parts.push(`gruppiert nach ${filters.group === 'score' ? `Bewertung ${scoreName(filters.groupScoreId) ?? '(inaktiv)'}` : groupText[filters.group]}`);
   return parts.join(' · ');
 }
+
+// Filters in the page URL, so a list can be bookmarked, reloaded or opened from the settings ("Artikel anzeigen").
+const urlKeys = ['read', 'kind', 'source', 'tag', 'category', 'summary', 'feedback', 'title', 'sort', 'scoreId', 'direction', 'group', 'groupScoreId'] as const;
+const listParam = { source: 'sources', tag: 'tags', category: 'categories' } as const;
+
+/** The non-default filter fields as URL parameters; ID lists comma-separated. Empty for the default filters. */
+export function filtersToSearch(filters: Filters): string {
+  const query = new URLSearchParams();
+  for (const key of urlKeys) {
+    if (key in listParam) {
+      const ids = filters[listParam[key as keyof typeof listParam]];
+      if (ids.length) query.set(key, ids.join(','));
+    } else {
+      const value = filters[key as Exclude<typeof key, keyof typeof listParam>];
+      if (value !== defaultFilters[key as keyof Filters]) query.set(key, value);
+    }
+  }
+  return query.toString();
+}
+
+/** Filters named in a URL query, completed with the defaults; null when it names none. Unknown values fall back. */
+export function filtersFromSearch(search: string): Filters | null {
+  const query = new URLSearchParams(search);
+  if (!urlKeys.some(key => query.has(key))) return null;
+  const raw: Record<string, unknown> = {};
+  for (const key of urlKeys) {
+    const value = query.get(key);
+    if (value === null) continue;
+    if (key in listParam) raw[listParam[key as keyof typeof listParam]] = value.split(',').filter(Boolean).slice(0, 50);
+    else raw[key] = value;
+  }
+  return normalizeFilters({ ...defaultFilters, ...raw });
+}

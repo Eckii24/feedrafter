@@ -128,6 +128,8 @@ export const scoreDefinitions = pgTable("score_definitions", {
   levels: jsonb().$type<string[]>(),
   /** Request a summary automatically when a new result reaches this value; null disables it. */
   autoSummaryMinScore: doublePrecision("auto_summary_min_score"),
+  /** Display only: high values coloured red instead of green (a score where less is better). */
+  invertColors: boolean("invert_colors").notNull().default(false),
 }, (t) => [check("score_definition_auto_summary", sql`${t.autoSummaryMinScore} is null or (${t.autoSummaryMinScore} >= 0 and ${t.autoSummaryMinScore} <= 100)`), check("score_definition_levels", sql`${t.levels} is null or (jsonb_typeof(${t.levels}) = 'array' and jsonb_array_length(${t.levels}) = 5)`), check("score_definition_nonempty", sql`length(trim(${t.name})) > 0 and length(trim(${t.prompt})) > 0`)]);
 
 export const scoreCategoryPrompts = pgTable("score_category_prompts", {

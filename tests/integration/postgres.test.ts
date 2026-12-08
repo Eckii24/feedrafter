@@ -45,7 +45,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   try { if (database) await database.close(); }
-  finally { if (container) docker("rm", "--force", container); }
+  finally { if (container) docker("rm", "--force", "--volumes", container); }
 });
 
 describe("PostgreSQL persistence", () => {

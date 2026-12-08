@@ -14,7 +14,7 @@ import { ceilingsByBucket, type ServeConfig } from './config.js';
 import { summaryModelEnabled } from './local-processing.js';
 
 const RETRY_MS = 3000;
-type QueueDependencies = Pick<HttpDependencies, 'imports' | 'karakeep' | 'scoreAdmission' | 'retryScore' | 'retryPipeline' | 'processArticles' | 'retryPreparation' | 'summaries'>;
+type QueueDependencies = Pick<HttpDependencies, 'imports' | 'karakeep' | 'scoreAdmission' | 'retryScore' | 'retryPipeline' | 'reclassify' | 'processArticles' | 'retryPreparation' | 'summaries'>;
 
 /** One attach attempt: starts the queue and builds its handlers, or stops whatever it started. */
 async function attachQueue(config: ServeConfig, database: ReturnType<typeof createDatabase>): Promise<{ boss: PgBoss; dependencies: QueueDependencies }> {
@@ -26,6 +26,7 @@ async function attachQueue(config: ServeConfig, database: ReturnType<typeof crea
       processArticles: (ids: readonly string[]) => enqueueExplicitArticles({ db: database.db }, ids),
       retryPreparation: (attempts: readonly { articleId: string; failedTaskId: string }[]) => enqueueFailedPreparationRetry({ db: database.db }, attempts),
       retryPipeline: (articleId: string, failedTaskId: string) => new ArticleJobs(database.db, boss).retryFailedPipeline(articleId, failedTaskId, new Date()),
+      reclassify: (articleId: string) => new ArticleJobs(database.db, boss).reclassify(articleId, new Date()),
       retryScore: (articleId: string, failedTaskId: string) => new ScoreAdmission(database.db, boss).retryFailed(articleId, failedTaskId),
       scoreAdmission: new ScoreAdmission(database.db, boss),
       ...((await summaryModelEnabled(database.pool)) ? { summaries: new SummaryRequests(database.db) } : {}),

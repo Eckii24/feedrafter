@@ -136,6 +136,6 @@ it.each([{ includeContent: true, automaticDaily: 50 }, { includeContent: false, 
     expect(scores).toEqual(Array.from({ length: includeContent ? 4 : 1 }, () => ({ value: 75, condensed: false, limited: false, model: includeContent ? 'openai-codex/gpt-6-luna' : 'typesafe/jev-latest' })));
     expect((await db.pool.query('select count(*)::int as n from context_checkpoints')).rows[0].n).toBe(0);
   } finally {
-    try { await app?.close(); } finally { try { await boss?.stop(); } finally { try { await db?.close(); } finally { docker('rm', '--force', container); } } }
+    try { await app?.close(); } finally { try { await boss?.stop(); } finally { try { await db?.close(); } finally { docker('rm', '--force', '--volumes', container); } } }
   }
 }, 90000);

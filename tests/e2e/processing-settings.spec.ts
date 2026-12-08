@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { article, mockReader, type ReaderMock } from '../helpers/reader-mock';
 
-/** Models and limits live under "KI & Limits"; the import schedule under "Quellen & Import". */
+/** Models and limits live under "KI & Limits"; the import schedule under "Allgemein". */
 async function openProcessing(page: Page, tab = 'KI & Limits') {
   await page.goto('/');
   const menu = page.getByRole('button', { name: 'Menü', exact: true });
@@ -9,7 +9,7 @@ async function openProcessing(page: Page, tab = 'KI & Limits') {
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
   await page.getByRole('tab', { name: tab, exact: true }).click();
 }
-const openImport = (page: Page) => openProcessing(page, 'Quellen & Import');
+const openImport = (page: Page) => openProcessing(page, 'Allgemein');
 
 async function seed(page: Page): Promise<ReaderMock> {
   return mockReader(page, [article(1)]);
@@ -29,7 +29,7 @@ const noOverflow = async (page: Page, width: number) => expect(await page.evalua
 const tall = async (locator: Locator, minimum = 44) => expect((await locator.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(minimum);
 
 test.describe('KI & Limits', () => {
-  test('is the last tab and shows models, limits and usage from the server; the import sits with the sources', async ({ page }) => {
+  test('is the last tab and shows models, limits and usage from the server; the import sits under Allgemein', async ({ page }) => {
     const state = await seed(page);
     await openProcessing(page);
     await expect(page.getByRole('tab').last()).toHaveText('KI & Limits');
@@ -68,7 +68,7 @@ test.describe('KI & Limits', () => {
     await expect(table.locator('time').first()).toHaveAttribute('datetime', '2026-12-07');
 
     // Import: switch, interval and the schedule the server computed.
-    await page.getByRole('tab', { name: 'Quellen & Import', exact: true }).click();
+    await page.getByRole('tab', { name: 'Allgemein', exact: true }).click();
     await expect(importer(page).getByLabel('Automatisch importieren', { exact: true })).toBeChecked();
     await expect(importer(page).getByLabel('Intervall', { exact: true })).toHaveValue('4');
     await expect(importer(page).getByLabel('Einheit des Intervalls', { exact: true })).toHaveValue('hours');
@@ -93,7 +93,7 @@ test.describe('KI & Limits', () => {
     await expect(help).toBeFocused();
     await limits(page).getByRole('button', { name: 'Info: Gleichzeitige Anfragen Interaktiv', exact: true }).click();
     await expect(card(page, 'Interaktiv').getByText('mehr als eine gleichzeitige Anfrage entsteht nur')).toBeVisible();
-    await page.getByRole('tab', { name: 'Quellen & Import', exact: true }).click();
+    await page.getByRole('tab', { name: 'Allgemein', exact: true }).click();
     await importer(page).getByRole('button', { name: 'Info: Automatisch importieren', exact: true }).click();
     await expect(importer(page).getByText('holt er den Import einmal nach')).toBeVisible();
     await importer(page).getByRole('button', { name: 'Info: Import-Intervall', exact: true }).click();
@@ -328,7 +328,7 @@ test.describe('KI & Limits', () => {
     state.processing.import.nextImportAt = new Date(Date.now() - 5 * 60_000).toISOString();
     await page.reload();
     await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
-    await page.getByRole('tab', { name: 'Quellen & Import', exact: true }).click();
+    await page.getByRole('tab', { name: 'Allgemein', exact: true }).click();
     await expect(importer(page)).toContainText('Fällig seit');
     await expect(importer(page).locator('time')).toHaveAttribute('datetime', state.processing.import.nextImportAt);
   });
@@ -343,7 +343,7 @@ test.describe('KI & Limits', () => {
       card(page, 'Interaktiv').getByLabel('Gleichzeitige Anfragen', { exact: true }), usage(page).getByRole('button', { name: 'Aktualisieren', exact: true })]) await expect(control).toBeDisabled();
     await expect(card(page, 'Automatisch').getByLabel('Tageslimit (Anfragen pro Tag)', { exact: true })).toHaveValue('250');
     await expect(todayRow(page)).toContainText('6 / 250');
-    await page.getByRole('tab', { name: 'Quellen & Import', exact: true }).click();
+    await page.getByRole('tab', { name: 'Allgemein', exact: true }).click();
     for (const control of [importer(page).getByLabel('Automatisch importieren', { exact: true }), importer(page).getByLabel('Intervall', { exact: true })]) await expect(control).toBeDisabled();
     await page.getByRole('tab', { name: 'KI & Limits', exact: true }).click();
     await context.setOffline(false);
@@ -410,7 +410,7 @@ test.describe('KI & Limits', () => {
       await noOverflow(page, width);
 
       // The import schedule, now under "Quellen & Import", keeps the same targets.
-      await page.getByRole('tab', { name: 'Quellen & Import', exact: true }).click();
+      await page.getByRole('tab', { name: 'Allgemein', exact: true }).click();
       for (const control of [importer(page).getByLabel('Intervall', { exact: true }), importer(page).getByLabel('Einheit des Intervalls', { exact: true }), importer(page).getByRole('button', { name: 'Speichern', exact: true })]) await tall(control);
       await tall(importer(page).locator('label', { hasText: 'Automatisch importieren' }));
       await noOverflow(page, width);

@@ -11,6 +11,8 @@ export type CategoryTaskInput = {
   categories: { id: string; label: string }[];
   /** Category on the article when the step captured its basis; the fallback means unassigned. */
   currentCategoryId: string;
+  /** Explicit "neu berechnen": the assigned category is not kept by itself, the source default and classifier decide. */
+  forced?: boolean;
   /** Active source default category and tags at capture time; null category leaves the choice to the classifier. */
   sourceDefault: { categoryId: string | null; tagIds: string[] };
   classifier: RequestModel;
@@ -83,7 +85,7 @@ export class CategoryTaskInputStore {
       if (!classifier || d.provider !== classifier.model.provider || d.model !== classifier.model.model || !d.categories.some(c => c.id === fallbackCategoryId)) {
         await client.query('rollback'); return { kind: 'configuration_required' };
       }
-      const input: CategoryTaskInput = { basis: { taskId: t.id, executionToken: t.execution_token!, articleId: a.id, generation: t.generation, prerequisiteId: t.prerequisite_id, contentRevision: a.content_revision, contentText: selected.text, assignmentRevision: a.assignment_revision, catalogEpoch: epoch.rows[0].revision, ...(chain ? { articleInputHash: hash, chainRoot: chain } : {}) }, title: a.title, content: selected.text, categories: d.categories, currentCategoryId: a.category_id, sourceDefault: { categoryId: d.default_category_id, tagIds: d.default_tag_ids }, classifier, signal };
+      const input: CategoryTaskInput = { basis: { taskId: t.id, executionToken: t.execution_token!, articleId: a.id, generation: t.generation, prerequisiteId: t.prerequisite_id, contentRevision: a.content_revision, contentText: selected.text, assignmentRevision: a.assignment_revision, catalogEpoch: epoch.rows[0].revision, ...(chain ? { articleInputHash: hash, chainRoot: chain } : {}) }, title: a.title, content: selected.text, categories: d.categories, currentCategoryId: a.category_id, forced: t.result?.forceClassification === true, sourceDefault: { categoryId: d.default_category_id, tagIds: d.default_tag_ids }, classifier, signal };
       await client.query('commit');
       return { kind: 'loaded', input };
     } catch (error) {

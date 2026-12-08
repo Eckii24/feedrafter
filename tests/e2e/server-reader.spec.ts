@@ -90,8 +90,10 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     const tagSection = page.getByRole('region', { name: 'Schlagwörter', exact: true });
     await expect(categorySection.getByRole('button', { name: /^Nicht zugeordnet/ })).toContainText('Geschützt');
     await categorySection.getByRole('button', { name: /^Nicht zugeordnet/ }).click();
-    await expect(categorySection.getByRole('group', { name: 'Nicht zugeordnet bearbeiten' })).toContainText('kann nicht archiviert werden');
-    await expect(categorySection.getByRole('button', { name: 'Archivieren', exact: true })).toHaveCount(0);
+    await expect(categorySection.getByRole('group', { name: 'Nicht zugeordnet', exact: true })).toContainText('kann nicht archiviert werden');
+    await categorySection.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Kategorie bearbeiten: Nicht zugeordnet' }).getByRole('button', { name: 'Archivieren', exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
     for (const kind of ['category', 'tag'] as const) {
       const table = kind === 'category' ? 'categories' : 'tags';
       const section = kind === 'category' ? categorySection : tagSection;
@@ -129,34 +131,33 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
           await expect(dialog).toHaveCount(0);
         }
       }
-      // The inline editor renames and archives; the focus stays in the editor after each save.
+      // The dialog renames and archives; after a save the focus returns to "Bearbeiten" of the entry.
+      const noun = kind === 'category' ? 'Kategorie' : 'Schlagwort';
       await section.getByRole('button', { name: new RegExp(`^Browser ${kind}`) }).click();
-      const editor = section.getByRole('group', { name: `Browser ${kind} bearbeiten` });
+      await section.getByRole('group', { name: `Browser ${kind}`, exact: true }).getByRole('button', { name: 'Bearbeiten', exact: true }).click();
+      const editor = page.getByRole('dialog', { name: `${noun} bearbeiten: Browser ${kind}` });
       const nameField = editor.getByLabel('Name', { exact: true });
       await nameField.fill(`Renamed ${kind}`);
-      await nameField.focus();
-      // The "Ausgleich bearbeiten" button sits between the name and the save button; the disabled save button is skipped after saving.
-      const tabsToNextButton = 2;
-      for (let step = 0; step < tabsToNextButton; step++) await page.keyboard.press('Tab');
-      await expect(editor.getByRole('button', { name: 'Speichern' })).toBeFocused();
-      await page.keyboard.press('Enter');
-      const renamed = section.getByRole('group', { name: `Renamed ${kind} bearbeiten` });
-      await expect(renamed.getByLabel('Name', { exact: true })).toBeFocused();
+      await nameField.press('Enter');
+      await expect(editor).toHaveCount(0);
+      const renamed = section.getByRole('group', { name: `Renamed ${kind}`, exact: true });
+      await expect(renamed.getByRole('button', { name: 'Bearbeiten', exact: true })).toBeFocused();
       await expect(section.getByRole('button', { name: new RegExp(`^Renamed ${kind}`) })).toBeVisible();
-      for (let step = 0; step < tabsToNextButton; step++) await page.keyboard.press('Tab');
-      await expect(renamed.getByRole('button', { name: 'Archivieren', exact: true })).toBeFocused();
-      await page.keyboard.press('Enter');
+      await renamed.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
+      const again = page.getByRole('dialog', { name: `${noun} bearbeiten: Renamed ${kind}` });
+      if (kind === 'category') page.once('dialog', dialog => void dialog.accept());
+      await again.getByRole('button', { name: 'Archivieren', exact: true }).click();
+      await expect(again).toHaveCount(0);
       if (kind === 'tag') {
-        // Archived tags are hidden by default: the row leaves the list, the editor closes and the focus moves to the heading.
+        // Archived tags are hidden by default: the row leaves the list and the focus moves to the heading.
         await expect(section.getByRole('status').filter({ hasText: `Schlagwort „Renamed ${kind}“ archiviert.` })).toBeVisible();
         await expect(section.getByRole('button', { name: new RegExp(`^Renamed ${kind}`) })).toHaveCount(0);
         await expect(section.getByRole('heading', { name: 'Schlagwörter', exact: true })).toBeFocused();
         await section.getByLabel('Archivierte Schlagwörter anzeigen').check();
         await expect(section.getByRole('button', { name: new RegExp(`^Renamed ${kind}`) })).toContainText('Archiviert');
       } else {
-        await expect(renamed.getByRole('button', { name: 'Archivieren', exact: true })).toHaveCount(0);
         await expect(section.getByRole('button', { name: new RegExp(`^Renamed ${kind}`) })).toContainText('Archiviert');
-        await expect(renamed.getByLabel('Name', { exact: true })).toBeFocused();
+        await expect(renamed).toContainText('Archiviert: wird nicht mehr vergeben.');
       }
     }
     for (const label of ['Collision first', 'Collision second']) {
@@ -172,15 +173,12 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
       if (request.method() === 'GET' && /\/api\/v1\/(categories|tags)$/.test(new URL(request.url()).pathname)) catalogReloads++;
     });
     await categorySection.getByRole('button', { name: /^Collision first/ }).click();
-    const firstEditor = categorySection.getByRole('group', { name: 'Collision first bearbeiten' });
+    await categorySection.getByRole('group', { name: 'Collision first', exact: true }).getByRole('button', { name: 'Bearbeiten', exact: true }).click();
+    const firstEditor = page.getByRole('dialog', { name: 'Kategorie bearbeiten: Collision first' });
     const firstRename = firstEditor.getByLabel('Name', { exact: true });
     await firstRename.fill('Collision second');
-    await firstRename.focus();
-    // Name, then "Ausgleich bearbeiten", then the save button.
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
     const saveFirst = firstEditor.getByRole('button', { name: 'Speichern' });
-    await expect(saveFirst).toBeFocused();
+    await saveFirst.focus();
     let releaseConflict!: () => void;
     hold = new Promise<void>(resolve => { releaseConflict = resolve; });
     const sentBeforeConflict = statuses.length;
@@ -194,6 +192,8 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await expect(firstRename).toHaveValue('Collision second');
     expect((await database.pool.query("select id, label, archived_at from categories where label like 'Collision %' order by label")).rows).toEqual(categoriesBefore);
     expect(catalogReloads).toBe(0);
+    await page.keyboard.press('Escape');
+    await expect(firstEditor).toHaveCount(0);
     await page.setViewportSize({ width: 375, height: 844 });
     const longLabel = 'x'.repeat(200);
     const tagDialog = page.getByRole('dialog', { name: 'Schlagwort anlegen' });
@@ -215,7 +215,8 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await expect(page.getByRole('button', { name: 'Einstellungen', exact: true })).toBeFocused();
     await page.getByRole('button', { name: /Real server article/ }).click();
     await expect(page.getByRole('link', { name: /Original öffnen/ })).toHaveAttribute('href', 'https://example.org/article');
-    await page.getByRole('button', { name: 'Kategorie & Schlagwörter bearbeiten' }).click();
+    await page.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Kategorie & Schlagwörter bearbeiten' }).click();
     const editor = page.getByRole('region', { name: 'Kategorie und Schlagwörter' });
     const addTag = editor.getByRole('textbox', { name: 'Schlagwort hinzufügen' });
     await expect(editor).toContainText('Historical topic (archiviert)');
@@ -277,7 +278,8 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await expect(chips.getByRole('status')).toContainText('Stimme für Schlagwort „Local topic“ entfernt.');
     await expect(detachedChip).toHaveCount(0);
     expect((await database.pool.query('select value from tag_votes where article_id = $1 and tag_id = $2', [articleId, tag])).rows).toEqual([]);
-    const mail = realRow.getByRole('button', { name: 'Für Mail', exact: true });
+    // The open article may be scrolled past its header, so its actions also float at the bottom: use the row's own.
+    const mail = realRow.getByRole('button', { name: 'Für Mail', exact: true }).first();
     await mail.click();
     await expect(mail).toHaveAttribute('aria-pressed', 'true');
     await mail.click();
@@ -286,9 +288,9 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await expect(mail).toHaveAttribute('aria-pressed', 'true');
     const acknowledgement = await app.inject({ method: 'POST', url: '/api/v1/mail-queue/acknowledgements', headers: { host: `127.0.0.1:${port}` }, payload: { articleIds: [articleId] } });
     expect(acknowledgement.json().confirmed).toEqual([articleId]);
-    await expect(realRow.getByTitle('Versendet', { exact: true })).toBeVisible();
+    await expect(realRow.getByTitle('Versendet', { exact: true }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: /mail queue|Select for mail/ })).toHaveCount(0);
-    const read = realRow.getByRole('button', { name: 'Als gelesen markieren', exact: true });
+    const read = realRow.getByRole('button', { name: 'Als gelesen markieren', exact: true }).first();
     await read.click();
     await expect(read).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Gelesen', exact: true }).click();
@@ -296,6 +298,6 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
   } finally {
     if (app) await app.close();
     if (database) await database.close();
-    if (container) docker('rm', '--force', container);
+    if (container) docker('rm', '--force', '--volumes', container);
   }
 });

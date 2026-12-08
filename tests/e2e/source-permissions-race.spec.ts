@@ -27,12 +27,14 @@ test('reconnect during post-save refresh does not discard its result or strand l
   try {
     await page.goto('/');
     await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
-    await page.getByRole('tab', { name: 'Quellen & Import', exact: true }).click();
+    await page.getByRole('tab', { name: 'Quellen', exact: true }).click();
     const section = page.getByRole('region', { name: 'Quellen' });
     await section.getByRole('button', { name: /^News/ }).click();
-    const select = section.getByLabel('Fallback-Freigabe', { exact: true });
-    await select.selectOption('allow');
-    await section.getByRole('button', { name: 'Speichern', exact: true }).click();
+    const values = section.getByRole('group', { name: 'News', exact: true });
+    await values.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
+    const editor = page.getByRole('dialog', { name: 'Quelle bearbeiten: News' });
+    await editor.getByLabel('Fallback-Freigabe', { exact: true }).selectOption('allow');
+    await editor.getByRole('button', { name: 'Speichern', exact: true }).click();
     await refreshStarted;
     await page.evaluate(() => window.dispatchEvent(new Event('offline')));
     await expect(section.getByText(/Offline/)).toBeVisible();
@@ -40,8 +42,8 @@ test('reconnect during post-save refresh does not discard its result or strand l
     await expect(section.getByText(/Offline/)).toHaveCount(0);
     release();
     await expect(section.getByRole('status').filter({ hasText: 'News: gespeichert (Fallback-Freigabe).' })).toBeVisible();
-    await expect(select).toBeEnabled();
-    await expect(select).toHaveValue('allow');
+    await expect(values.getByRole('button', { name: 'Bearbeiten', exact: true })).toBeEnabled();
+    await expect(values).toContainText('Fallback-FreigabeErlaubt');
     await expect(section.getByText('Quellen werden geladen…')).toHaveCount(0);
     expect(reads).toBe(2);
   } finally { release(); }

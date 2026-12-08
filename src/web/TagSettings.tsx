@@ -1,25 +1,24 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { createPortal } from 'react-dom';
 import { mutation, request } from './api';
 import type { TagPolicy } from '../shared/tag-policy';
 import type { SectionProps } from './CatalogSettings';
 import { changedParts, clearParts, parseOffset, type CatalogDraft } from './settings-logic';
-import { archivedBadge, catalogError, CreateForm, decimal, field, input, NoteText, offsetError, primary, SaveBar, SectionHeader, secondary, SettingHelp, useCatalogWrites } from './settings-ui';
+import { archivedBadge, catalogError, CreateForm, decimal, Fact, field, input, Modal, NoteText, offsetError, primary, SectionHeader, secondary, SettingHelp, useCatalogWrites } from './settings-ui';
 import type { TagRef } from './TagPicker';
-import { OffsetToggle, Votes } from './Weighting';
+import { Votes } from './Weighting';
 
 type MergeTag = Pick<TagRef, 'id' | 'label'>;
 type MergeGroup = { target: MergeTag; sources: MergeTag[] };
-type Tag = TagRef & { positive: number; negative: number; weight: number; manualOffset: number };
+type Tag = TagRef & { positive: number; negative: number; weight: number; manualOffset: number; articleCount: number };
 type TagPage = { items: Tag[]; nextCursor: string | null; asOf: string; halfLifeDays: number };
 
 const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
 
 /**
- * Tags: searchable, sortable and paginated compact list. A row opens one inline editor with every
- * setting of the tag: name, manual offset, archiving and merging into another tag.
+ * Tags: searchable, sortable and paginated compact list. A row opens its values read-only with "Artikel anzeigen"
+ * and its votes; "Bearbeiten" opens a dialog for name, manual offset, archiving and merging into another tag.
  */
-export function TagSettings({ online, revision, openId, onOpen, barSlot, policy, onActiveTags }: SectionProps & { revision: number; policy: TagPolicy | null; onActiveTags: (count: number) => void }) {
+export function TagSettings({ online, revision, openId, onOpen, onShowArticles, policy, onActiveTags }: SectionProps & { revision: number; policy: TagPolicy | null; onActiveTags: (count: number) => void }) {
   const [draftQuery, setDraftQuery] = useState('');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('name');
@@ -33,6 +32,7 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot, policy,
   const [options, setOptions] = useState<TagRef[]>([]);
   const [suggestions, setSuggestions] = useState<MergeGroup[] | null>(null);
   const [drafts, setDrafts] = useState<Record<string, CatalogDraft>>({});
+  const [editId, setEditId] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const optionsSequence = useRef(0);
   const suggestionsSequence = useRef(0);
@@ -83,6 +83,11 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot, policy,
   const path = (id: string) => `/api/v1/tags/${encodeURIComponent(id)}`;
   const nameField = (id: string) => `tag-panel-${id}-label`;
   const focusName = (id: string) => () => document.getElementById(nameField(id));
+  const editButton = (id: string) => `tag-edit-${id}`;
+  const close = (id: string) => {
+    setEditId(null); setDrafts(current => clearParts(current, id, ['label', 'offset']));
+    requestAnimationFrame(() => document.getElementById(editButton(id))?.focus());
+  };
   const create = (label: string) => write(async () => { await request('/api/v1/tags', mutation('POST', { label })); return 'Schlagwort angelegt.'; }, { id: 'create' });
 
   function save(tag: Tag, event: FormEvent) {
@@ -110,12 +115,14 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot, policy,
       }
       if (saved.length) await reload();
       if (failed.length) throw new Error(`${tag.label}: nicht gespeichert – ${failed.join('; ')}. Deine Eingabe bleibt erhalten.`);
+      setEditId(null);
       return `${tag.label}: gespeichert (${saved.join(', ')}).`;
-    }, { id: tag.id, describe: message, focus: focusName(tag.id) });
+    }, { id: tag.id, describe: message, focus: ok => document.getElementById(ok ? editButton(tag.id) : nameField(tag.id)) });
   }
   // With archived tags hidden the row leaves the list: close its editor and keep the focus on the heading.
   const archive = (tag: Tag) => write(async () => {
     await request(path(tag.id), mutation('PATCH', { archived: true }));
+    setEditId(null);
     if (!showArchived) onOpen(null);
     return `Schlagwort „${tag.label}“ archiviert.`;
   }, { id: `${tag.id}:actions`, focus: ok => ok && !showArchived ? heading.current : focusName(tag.id)() });
@@ -125,7 +132,7 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot, policy,
     if (locked || !window.confirm(`${names} in „${target.label}“ zusammenführen? ${deletion}`)) return;
     void write(async () => {
       await request('/api/v1/tags/merge', mutation('POST', { targetId: target.id, sourceIds: sourceTags.map(tag => tag.id) }));
-      onOpen(null); setDrafts(current => sourceTags.reduce((drafts, tag) => clearParts(drafts, tag.id, ['label', 'offset']), current));
+      onOpen(null); setEditId(null); setDrafts(current => sourceTags.reduce((drafts, tag) => clearParts(drafts, tag.id, ['label', 'offset']), current));
       return `${sourceTags.length === 1 ? 'Schlagwort' : 'Schlagwörter'} ${names} in „${target.label}“ zusammengeführt.`;
     }, { id: noteId, describe: e => `Zusammenführen fehlgeschlagen: ${message(e)}`, container, focus: ok => ok ? heading.current : button });
   };
@@ -135,11 +142,9 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot, policy,
     if (!checked && page?.items.find(item => item.id === openId)?.archivedAt) onOpen(null);
   };
   const firstPage = () => { setCursors([]); setRefresh(r => r + 1); };
-  const openTag = page?.items.find(item => item.id === openId);
-  const openDirty = openTag ? changedParts(openTag, drafts[openTag.id] ?? {}).length > 0 : false;
 
   return <section aria-labelledby="tags-heading" className="space-y-3">
-    <SectionHeader id="tags-heading" headingRef={heading} title="Schlagwörter" description="Öffne ein Schlagwort, um Name, Gewicht, Stimmen, Archivierung und Zusammenführen zu bearbeiten."
+    <SectionHeader id="tags-heading" headingRef={heading} title="Schlagwörter" description="Öffne ein Schlagwort für Gewicht, Stimmen und seine Artikel; „Bearbeiten“ ändert Name und Ausgleich, archiviert oder führt zusammen."
       help="Das Gewicht ergibt sich aus den abklingenden Stimmen und einem festen manuellen Ausgleich. Bewertungen erhalten diese Gewichte nur, wenn „Schlagwort-Gewichte einbeziehen“ aktiv ist. Archivierte Schlagwörter werden nicht mehr vergeben und können nicht zusammengeführt werden. Sie sind in der Liste ausgeblendet, bis du sie einblendest."
       action={<CreateForm label="Neues Schlagwort" trigger="Schlagwort" button="Schlagwort anlegen" disabled={locked} error={notes.create?.text} create={create} />} />
     <details className="rounded-xl border border-slate-200 bg-surface px-3" onToggle={event => {
@@ -167,7 +172,7 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot, policy,
         <button disabled={!online || locked} className={`${secondary} self-end`}>Suchen</button>
       </form>
       <div className="grid grid-cols-2 gap-3 sm:w-72">
-        <label className={field}>Sortierung<select value={sort} disabled={!online || locked} onChange={e => { setCursors([]); setSort(e.target.value); }} className={input}><option value="name">Name</option><option value="weight">Gewicht</option><option value="positive">Positive Stimmen</option><option value="negative">Negative Stimmen</option></select></label>
+        <label className={field}>Sortierung<select value={sort} disabled={!online || locked} onChange={e => { setCursors([]); setSort(e.target.value); }} className={input}><option value="name">Name</option><option value="articles">Artikel</option><option value="votes">Stimmen</option><option value="weight">Gewicht</option><option value="positive">Positive Stimmen</option><option value="negative">Negative Stimmen</option></select></label>
         <label className={field}>Richtung<select value={direction} disabled={!online || locked} onChange={e => { setCursors([]); setDirection(e.target.value); }} className={input}><option value="asc">Aufsteigend</option><option value="desc">Absteigend</option></select></label>
       </div>
     </div>
@@ -182,43 +187,55 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot, policy,
         const panelId = `tag-panel-${tag.id}`;
         const draft = drafts[tag.id] ?? {};
         const dirty = changedParts(tag, draft).length > 0;
-        const targets = isOpen ? options.filter(option => !option.archivedAt && option.id !== tag.id).sort((a, b) => a.label.localeCompare(b.label, 'de')) : [];
+        const targets = editId === tag.id ? options.filter(option => !option.archivedAt && option.id !== tag.id).sort((a, b) => a.label.localeCompare(b.label, 'de')) : [];
         return <li key={tag.id}>
           <button type="button" aria-expanded={isOpen} aria-controls={panelId} onClick={() => onOpen(isOpen ? null : tag.id)}
-            className="grid min-h-11 w-full gap-1.5 px-4 py-3 text-left hover:bg-slate-50 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] sm:items-center sm:gap-4">
+            className="grid min-h-11 w-full gap-1 px-4 py-3 text-left hover:bg-slate-50 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] sm:items-center sm:gap-4">
             <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span className="min-w-0 wrap-anywhere font-semibold text-slate-900">{tag.label}</span>
               {tag.archivedAt && <span className={archivedBadge}>Archiviert</span>}
-              {dirty && <span className="text-xs font-medium text-amber-800">ungespeichert</span>}
             </span>
-            <span className="text-sm text-slate-600">Gewicht {decimal(tag.weight)} · Stimmen +{tag.positive} / −{tag.negative}{tag.manualOffset !== 0 ? ` · Ausgleich ${decimal(tag.manualOffset)}` : ''}</span>
+            <span className="text-sm text-slate-600">{tag.articleCount} Artikel · Gewicht {decimal(tag.weight)}</span>
           </button>
-          {isOpen && <div id={panelId} role="group" aria-label={`${tag.label} bearbeiten`} className="space-y-5 border-t border-slate-200 bg-slate-50 px-4 py-4">
-            <form id={`tag-form-${tag.id}`} className="space-y-4" onSubmit={event => save(tag, event)}>
-              <label className={`${field} max-w-md`}>Name
-                <input id={nameField(tag.id)} required maxLength={200} value={draft.label ?? tag.label} disabled={locked}
-                  onChange={event => setDrafts(current => ({ ...current, [tag.id]: { ...current[tag.id], label: event.target.value } }))} className={input} /></label>
-              <OffsetToggle dirty={draft.offset !== undefined && draft.offset !== String(tag.manualOffset)}
-                field={<div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-offset`} className="text-sm font-medium text-slate-700">Manueller Ausgleich</label>
-                  <input id={`${panelId}-offset`} type="number" step="any" inputMode="decimal" aria-describedby={`${panelId}-offset-hint`} required value={draft.offset ?? String(tag.manualOffset)} disabled={locked}
-                    onChange={event => setDrafts(current => ({ ...current, [tag.id]: { ...current[tag.id], offset: event.target.value } }))} className={input} />
-                  <span id={`${panelId}-offset-hint`} className="text-xs text-slate-600">Wird zu den abklingenden Stimmen addiert.</span></div>} />
-              <div className="flex flex-wrap items-center gap-3">
-                <button type="submit" disabled={locked || !dirty} className={primary}>Speichern</button>
-                <NoteText note={notes[tag.id]} />
-              </div>
-            </form>
-            <div className="border-t border-slate-200 pt-4"><Votes kind="tags" id={tag.id} name={tag.label} votes={tag.positive + tag.negative} online={online} disabled={locked} onChanged={reload} /></div>
-            <div className="space-y-4 border-t border-slate-200 pt-4">
-              {tag.archivedAt ? <p className="text-sm text-slate-700">Archiviert: wird nicht mehr vergeben und kann nicht zusammengeführt werden.</p> : <>
-                <div className="flex flex-wrap items-center gap-3 text-sm text-slate-700">
-                  <button type="button" disabled={locked} onClick={() => void archive(tag)} className={secondary}>Archivieren</button>
-                  <span>Archivierte Schlagwörter werden nicht mehr vergeben.</span>
-                </div>
-                <MergeControl key={tag.id} panelId={panelId} tag={tag} targets={targets} disabled={locked} onMerge={(target, container, button) => merge([tag], target, container, button, `${tag.id}:actions`)} />
-              </>}
-              <NoteText note={notes[`${tag.id}:actions`]} />
+          {isOpen && <div id={panelId} role="group" aria-label={tag.label} className="space-y-4 border-t border-slate-200 bg-slate-50 px-4 py-4">
+            <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
+              <Fact label="Artikel">{tag.articleCount}</Fact>
+              <Fact label="Gewicht">{decimal(tag.weight)} · Stimmen +{tag.positive} / −{tag.negative}</Fact>
+              <Fact label="Manueller Ausgleich">{decimal(tag.manualOffset)}</Fact>
+            </dl>
+            {tag.archivedAt && <p className="text-sm text-slate-700">Archiviert: wird nicht mehr vergeben und kann nicht zusammengeführt werden.</p>}
+            <NoteText note={notes[`${tag.id}:actions`]} />
+            <div className="flex flex-wrap gap-2">
+              <button id={editButton(tag.id)} type="button" disabled={locked} onClick={() => setEditId(tag.id)} className={primary}>Bearbeiten</button>
+              <button type="button" onClick={() => onShowArticles({ tags: [tag.id] })} className={secondary}>Artikel anzeigen</button>
             </div>
+            <div className="border-t border-slate-200 pt-4"><Votes kind="tags" id={tag.id} name={tag.label} votes={tag.positive + tag.negative} online={online} disabled={locked} onChanged={reload} /></div>
+            {editId === tag.id && <Modal title={`Schlagwort bearbeiten: ${tag.label}`} onClose={() => close(tag.id)}>
+              <div className="space-y-5">
+                <form id={`tag-form-${tag.id}`} className="space-y-4" onSubmit={event => save(tag, event)}>
+                  <label className={field}>Name
+                    <input id={nameField(tag.id)} required maxLength={200} value={draft.label ?? tag.label} disabled={locked}
+                      onChange={event => setDrafts(current => ({ ...current, [tag.id]: { ...current[tag.id], label: event.target.value } }))} className={input} /></label>
+                  <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-offset`} className="text-sm font-medium text-slate-700">Manueller Ausgleich</label>
+                    <input id={`${panelId}-offset`} type="number" step="any" inputMode="decimal" aria-describedby={`${panelId}-offset-hint`} required value={draft.offset ?? String(tag.manualOffset)} disabled={locked}
+                      onChange={event => setDrafts(current => ({ ...current, [tag.id]: { ...current[tag.id], offset: event.target.value } }))} className={input} />
+                    <span id={`${panelId}-offset-hint`} className="text-xs text-slate-600">Wird zu den abklingenden Stimmen addiert.</span></div>
+                  {notes[tag.id]?.tone === 'error' && <NoteText note={notes[tag.id]} />}
+                  <div className="flex flex-row-reverse flex-wrap justify-start gap-2">
+                    <button type="submit" disabled={locked || !dirty} className={primary}>Speichern</button>
+                    <button type="button" onClick={() => close(tag.id)} className={secondary}>Abbrechen</button>
+                  </div>
+                </form>
+                {notes[`${tag.id}:actions`]?.tone === 'error' && <NoteText note={notes[`${tag.id}:actions`]} />}
+                {!tag.archivedAt && <div className="space-y-4 border-t border-slate-200 pt-4">
+                  <MergeControl key={tag.id} panelId={panelId} tag={tag} targets={targets} disabled={locked} onMerge={(target, container, button) => merge([tag], target, container, button, `${tag.id}:actions`)} />
+                  <div className="flex flex-wrap items-center gap-3 text-sm text-slate-700">
+                    <button type="button" disabled={locked} onClick={() => void archive(tag)} className={`${secondary} text-red-800`}>Archivieren</button>
+                    <span>Archivierte Schlagwörter werden nicht mehr vergeben.</span>
+                  </div>
+                </div>}
+              </div>
+            </Modal>}
           </div>}
         </li>;
       })}</ul>}
@@ -228,8 +245,6 @@ export function TagSettings({ online, revision, openId, onOpen, barSlot, policy,
       <span>Seite {cursors.length + 1}</span>
       <button type="button" disabled={!online || busyOrLoading || !page?.nextCursor} onClick={() => { if (page?.nextCursor) setCursors(c => [...c, page.nextCursor!]); }} className={secondary}>Weiter →</button>
     </nav>
-    {barSlot && openTag && openDirty && createPortal(
-      <SaveBar name={openTag.label} formId={`tag-form-${openTag.id}`} canSave={!locked} onDiscard={() => setDrafts(current => clearParts(current, openTag.id, ['label', 'offset']))} />, barSlot)}
   </section>;
 }
 

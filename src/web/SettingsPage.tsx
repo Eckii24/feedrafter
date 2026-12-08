@@ -3,17 +3,20 @@ import { CatalogSettings } from './CatalogSettings';
 import { GeneralSettings } from './GeneralSettings';
 import { ImportSection } from './ImportSection';
 import { ProcessingSettings } from './ProcessingSettings';
+import { ScoreColorSettings } from './ScoreColorSettings';
 import { ScoreSettings } from './ScoreSettings';
 import { SourceSettings } from './SourceSettings';
 import { SummaryPromptSettings } from './SummaryPromptSettings';
+import type { ShowArticles } from './settings-ui';
+import type { ThemeMode } from './theme';
 
 /**
- * Grouped by what you adjust: the reader itself, what comes in, how it is organised, what the AI judges and writes,
+ * Grouped by what you adjust: the reader itself and the import, the sources, how it is organised, what the AI judges and writes,
  * and what the AI may use. Each tab lists its sections in the same pattern: heading, short description, "+" action, list.
  */
 const tabs = [
   { id: 'general', label: 'Allgemein' },
-  { id: 'sources', label: 'Quellen & Import' },
+  { id: 'sources', label: 'Quellen' },
   { id: 'catalog', label: 'Kategorien & Schlagwörter' },
   { id: 'scores', label: 'Bewertungen & Zusammenfassung' },
   { id: 'processing', label: 'KI & Limits' },
@@ -21,7 +24,7 @@ const tabs = [
 type TabId = (typeof tabs)[number]['id'];
 
 /** One settings page with five tabs, "Allgemein" first. Panels stay mounted so unsaved edits survive a tab switch. */
-export function SettingsPage({ online, onBack }: { online: boolean; onBack: () => void }) {
+export function SettingsPage({ online, onBack, onShowArticles, theme, onTheme }: { online: boolean; onBack: () => void; onShowArticles: ShowArticles; theme: ThemeMode; onTheme(mode: ThemeMode): void }) {
   const [tab, setTab] = useState<TabId>('general');
   // Bumped when the vote half-life changes, so the tag list drops weights and cursors computed with the old one.
   const [halfLifeRevision, setHalfLifeRevision] = useState(0);
@@ -52,10 +55,10 @@ export function SettingsPage({ online, onBack }: { online: boolean; onBack: () =
         ref={node => { if (node) buttons.current.set(item.id, node); else buttons.current.delete(item.id); }}
         className={`min-h-11 rounded-t-lg px-3 text-sm font-medium ${tab === item.id ? 'border-b-2 border-brand-700 text-brand-900' : 'text-slate-600 hover:text-slate-900'}`}>{item.label}</button>)}
     </div>
-    <div id="settings-panel-general" role="tabpanel" aria-labelledby="settings-tab-general" hidden={tab !== 'general'} tabIndex={0} className="pt-6"><GeneralSettings online={online} onHalfLifeSaved={() => setHalfLifeRevision(r => r + 1)} /></div>
-    <div id="settings-panel-sources" role="tabpanel" aria-labelledby="settings-tab-sources" hidden={tab !== 'sources'} tabIndex={0} className="pt-6"><div className="space-y-10"><div><SourceSettings online={online} /></div><ImportSection online={online} /></div></div>
-    <div id="settings-panel-catalog" role="tabpanel" aria-labelledby="settings-tab-catalog" hidden={tab !== 'catalog'} tabIndex={0} className="pt-6"><CatalogSettings online={online} revision={halfLifeRevision} /></div>
-    <div id="settings-panel-scores" role="tabpanel" aria-labelledby="settings-tab-scores" hidden={tab !== 'scores'} tabIndex={0} className="pt-6"><div className="space-y-10"><div><ScoreSettings online={online} /></div><SummaryPromptSettings online={online} /></div></div>
+    <div id="settings-panel-general" role="tabpanel" aria-labelledby="settings-tab-general" hidden={tab !== 'general'} tabIndex={0} className="pt-6"><div className="space-y-10"><GeneralSettings online={online} theme={theme} onTheme={onTheme} onHalfLifeSaved={() => setHalfLifeRevision(r => r + 1)} /><ImportSection online={online} /></div></div>
+    <div id="settings-panel-sources" role="tabpanel" aria-labelledby="settings-tab-sources" hidden={tab !== 'sources'} tabIndex={0} className="pt-6"><SourceSettings online={online} onShowArticles={onShowArticles} /></div>
+    <div id="settings-panel-catalog" role="tabpanel" aria-labelledby="settings-tab-catalog" hidden={tab !== 'catalog'} tabIndex={0} className="pt-6"><CatalogSettings online={online} revision={halfLifeRevision} onShowArticles={onShowArticles} /></div>
+    <div id="settings-panel-scores" role="tabpanel" aria-labelledby="settings-tab-scores" hidden={tab !== 'scores'} tabIndex={0} className="pt-6"><div className="space-y-10"><div><ScoreSettings online={online} /></div><ScoreColorSettings online={online} /><SummaryPromptSettings online={online} /></div></div>
     <div id="settings-panel-processing" role="tabpanel" aria-labelledby="settings-tab-processing" hidden={tab !== 'processing'} tabIndex={0} className="pt-6"><ProcessingSettings online={online} /></div>
   </main>;
 }

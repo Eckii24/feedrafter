@@ -5,8 +5,13 @@ const openScores = async (page: Page) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
   await page.getByRole('tab', { name: 'Bewertungen & Zusammenfassung' }).click();
-  // Scores are a compact list; a row opens its editor.
+  // Scores are a compact list; a row opens its values read-only.
   await page.getByRole('button', { name: /^Signal/ }).click();
+};
+/** "Bearbeiten" of the open score: its dialog. */
+const openEditor = async (page: Page) => {
+  await page.getByRole('group', { name: 'Bewertung: Signal', exact: true }).getByRole('button', { name: 'Bearbeiten', exact: true }).click();
+  return page.getByRole('dialog', { name: 'Bewertung bearbeiten: Signal' });
 };
 
 test('edits context flags and soft-deletes a score definition', async ({ page }) => {
@@ -23,7 +28,10 @@ test('edits context flags and soft-deletes a score definition', async ({ page })
     return false;
   });
   await openScores(page);
-  const editor = page.getByRole('group', { name: 'Signal', exact: true });
+  const values = page.getByRole('group', { name: 'Bewertung: Signal', exact: true });
+  await expect(values).toContainText('Assess signal');
+  await expect(values).toContainText('Titel, Inhalt, Kategorie');
+  const editor = await openEditor(page);
   await editor.getByRole('checkbox', { name: 'Inhalt einbeziehen', exact: true }).uncheck();
   await editor.getByRole('checkbox', { name: 'Schlagwort-Gewichte einbeziehen', exact: true }).check();
   await editor.getByRole('checkbox', { name: 'Quellen-Gewicht einbeziehen', exact: true }).check();
@@ -32,26 +40,27 @@ test('edits context flags and soft-deletes a score definition', async ({ page })
   await categoryWeight.check();
   await editor.getByRole('button', { name: 'Bewertung speichern' }).focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('alert')).toHaveText('PATCH failed');
+  // A failure keeps the dialog open with the input and names the error there.
+  await expect(editor.getByRole('alert')).toHaveText('PATCH failed');
   await expect(editor.getByRole('button', { name: 'Bewertung speichern' })).toBeFocused();
   await expect(editor.getByRole('checkbox', { name: 'Schlagwort-Gewichte einbeziehen', exact: true })).toBeChecked();
   await page.keyboard.press('Enter');
   await expect(page.getByText('Bewertung gespeichert.')).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Signal', exact: true }).getByRole('button', { name: 'Bewertung speichern' })).toBeFocused();
-  await expect(page.getByRole('group', { name: 'Signal', exact: true }).getByRole('checkbox', { name: 'Inhalt einbeziehen', exact: true })).not.toBeChecked();
-  await expect(page.getByRole('group', { name: 'Signal', exact: true }).getByRole('checkbox', { name: 'Schlagwort-Gewichte einbeziehen', exact: true })).toBeChecked();
-  await expect(page.getByRole('group', { name: 'Signal', exact: true }).getByRole('checkbox', { name: 'Quellen-Gewicht einbeziehen', exact: true })).toBeChecked();
-  await expect(page.getByRole('group', { name: 'Signal', exact: true }).getByRole('checkbox', { name: 'Kategorie-Gewicht einbeziehen', exact: true })).toBeChecked();
-  expect(score).toMatchObject({ includeCategoryWeight: true });
-  await page.keyboard.press('Tab');
-  await expect(editor.getByRole('button', { name: 'Bewertung löschen' })).toBeFocused();
+  await expect(editor).toHaveCount(0);
+  await expect(values.getByRole('button', { name: 'Bearbeiten', exact: true })).toBeFocused();
+  await expect(values).toContainText('Titel, Kategorie, Schlagwort-Gewichte, Quellen-Gewicht, Kategorie-Gewicht');
+  expect(score).toMatchObject({ includeContent: false, includeTagWeights: true, includeSourceWeight: true, includeCategoryWeight: true });
+  const again = await openEditor(page);
+  await expect(again.getByRole('checkbox', { name: 'Inhalt einbeziehen', exact: true })).not.toBeChecked();
+  page.on('dialog', dialog => void dialog.accept());
+  await again.getByRole('button', { name: 'Bewertung löschen' }).focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('alert')).toHaveText('DELETE failed');
-  await expect(editor.getByRole('button', { name: 'Bewertung löschen' })).toBeFocused();
+  await expect(again.getByRole('alert')).toHaveText('DELETE failed');
+  await expect(again.getByRole('button', { name: 'Bewertung löschen' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByText('Signal (gelöscht)')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Bewertung hinzufügen' })).toBeFocused();
-  await expect(page.getByRole('group', { name: 'Signal', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Bewertung: Signal', exact: true })).toHaveCount(0);
   expect(writes).toEqual(['PATCH', 'DELETE']);
 });
 
@@ -79,7 +88,7 @@ test('lists category prompts compactly; the form appears on demand and offers on
   });
   await openScores(page);
   const scoreCard = page.getByRole('group', { name: 'Bewertung: Signal', exact: true });
-  await expect(scoreCard.getByRole('textbox', { name: 'Standard-Prompt', exact: true })).toHaveValue('Global');
+  await expect(scoreCard).toContainText('Global');
   const list = scoreCard.getByRole('group', { name: 'Kategorie-Prompts für Signal', exact: true });
   await expect(list).toContainText('ersetzt den Standard-Prompt dieser Bewertung');
   // Compact rows: label and a shortened preview; nothing to type until asked for.
@@ -169,7 +178,8 @@ test('configures the automatic summary threshold of a score definition', async (
     return false;
   });
   await openScores(page);
-  const editor = page.getByRole('group', { name: 'Signal', exact: true });
+  await expect(page.getByRole('group', { name: 'Bewertung: Signal', exact: true })).toContainText('Automatisch zusammenfassenAus');
+  const editor = await openEditor(page);
   const auto = editor.getByRole('checkbox', { name: 'Automatisch zusammenfassen', exact: true });
   const threshold = editor.getByRole('spinbutton', { name: 'ab Score', exact: true });
   await expect(auto).not.toBeChecked();
@@ -188,7 +198,8 @@ test('configures the automatic summary threshold of a score definition', async (
   await editor.getByRole('button', { name: 'Bewertung speichern' }).click();
   await expect(page.getByText('Bewertung gespeichert.')).toBeVisible();
   expect(patches).toEqual([expect.objectContaining({ autoSummaryMinScore: 65.5 })]);
-  const saved = page.getByRole('group', { name: 'Signal', exact: true });
+  await expect(page.getByRole('group', { name: 'Bewertung: Signal', exact: true })).toContainText('ab 65.5');
+  const saved = await openEditor(page);
   await expect(saved.getByRole('checkbox', { name: 'Automatisch zusammenfassen', exact: true })).toBeChecked();
   await expect(saved.getByRole('spinbutton', { name: 'ab Score', exact: true })).toHaveValue('65.5');
   await saved.getByRole('checkbox', { name: 'Automatisch zusammenfassen', exact: true }).uncheck();

@@ -1,9 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { mutation, request } from './api';
+import { useEffect, useState } from 'react';
 import { sameFilters, type Filters, type ReaderView, type ScoreOption, type Source } from './data';
 import { PencilIcon, SlidersIcon } from './icons';
 import { MultiSelect } from './MultiSelect';
-import { ViewsEditor } from './ViewsEditor';
+import { ViewSettings } from './ViewSettings';
 import type { TagRef } from './TagPicker';
 
 type Props = {
@@ -27,7 +26,6 @@ const choices = (items: TagRef[], selected: string[]) => items.filter(item => !i
 export function Toolbar({ filters, views, viewId, online, sources, tags, categories, scores, status, onChange, onSelectView, onViewsChanged }: Props) {
   const [titleDraft, setTitleDraft] = useState(filters.title);
   const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
   // A view or a reset can change the title from outside; the field follows.
   useEffect(() => { setTitleDraft(draft => draft.trim() === filters.title ? draft : filters.title); }, [filters.title]);
   // Search applies after a short pause; typing never triggers a request per keystroke.
@@ -61,12 +59,10 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
       <div role="group" aria-label="Ansichten" className="flex min-w-0 max-w-full gap-0.5 overflow-x-auto rounded-lg bg-slate-200/70 p-1">
         {views.map(view => <button key={view.id} type="button" aria-pressed={view === activeView} className={segment(view === activeView)} onClick={() => onSelectView(view)}>{view.name}</button>)}
       </div>
-      <button id="views-edit" type="button" aria-label="Ansichten bearbeiten" title="Ansichten bearbeiten" aria-expanded={editing} aria-controls="views-editor"
-        onClick={() => setEditing(value => !value)}
-        className={`grid size-11 shrink-0 place-items-center rounded-lg sm:size-9 ${editing ? 'bg-primary text-white' : 'text-slate-500 hover:bg-slate-200'}`}><PencilIcon /></button>
+      <button type="button" aria-label="Ansicht bearbeiten" title="Ansicht bearbeiten" aria-controls="filter-panel"
+        onClick={() => { setOpen(true); requestAnimationFrame(() => document.getElementById('view-name')?.focus()); }}
+        className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-200 sm:size-9"><PencilIcon /></button>
     </div>}
-    {editing && views.length > 0 && <ViewsEditor views={views} scores={scores} online={online} onChanged={() => onViewsChanged(viewId)}
-      onClose={() => { setEditing(false); document.getElementById('views-edit')?.focus({ preventScroll: true }); }} />}
     <div className="flex items-center gap-2">
       <input type="search" aria-label="Titel suchen" maxLength={200} value={titleDraft} onChange={event => setTitleDraft(event.target.value)} placeholder="Titel suchen…"
         className={`${field} flex-1`} />
@@ -76,6 +72,7 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
       </button>
     </div>
     {open && <div id="filter-panel" className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200 sm:grid-cols-4">
+      <ViewSettings filters={filters} views={views} current={views.find(view => view.id === viewId) ?? null} online={online} scores={scores} onSaved={onViewsChanged} />
       <label className={label}>Sortierung
         <select value={sortValue} onChange={event => {
           const value = event.target.value;
@@ -125,7 +122,6 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
         </select>
       </label>
       <p className="col-span-2 text-xs text-slate-500 sm:col-span-4">Mehrere Quellen, Schlagwörter oder Kategorien sind Alternativen (oder). Verschiedene Filter schränken gemeinsam ein (und).</p>
-      <ViewActions filters={filters} current={views.find(view => view.id === viewId) ?? null} online={online} onSaved={onViewsChanged} />
     </div>}
     {chips.length > 0 && <ul aria-label="Aktive Filter" className="flex flex-wrap gap-2">
       {chips.map(chip => <li key={chip.key} className="min-w-0 max-w-full"><button type="button" onClick={() => onChange(chip.clear)} aria-label={`Filter entfernen: ${chip.name} ${chip.value}`}
@@ -135,40 +131,4 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
     </ul>}
     {status && <p role="status" aria-live="polite" className="text-sm text-slate-600">{status}</p>}
   </section>;
-}
-
-/** Saves the current filters as a new view, or overwrites the view last chosen. Renaming, order and deleting live in the settings. */
-function ViewActions({ filters, current, online, onSaved }: { filters: Filters; current: ReaderView | null; online: boolean; onSaved(id: string | null): void }) {
-  const [name, setName] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
-  async function run(send: () => Promise<string>) {
-    setBusy(true); setNote(null);
-    try { setNote({ tone: 'ok', text: await send() }); }
-    catch (e) { setNote({ tone: 'error', text: `Nicht gespeichert: ${e instanceof Error ? e.message : 'Anfrage fehlgeschlagen'}` }); }
-    finally { setBusy(false); }
-  }
-  function create(event: FormEvent) {
-    event.preventDefault();
-    const trimmed = name.trim();
-    if (!trimmed || busy || !online) return;
-    void run(async () => {
-      const created = await request<ReaderView>('/api/v1/reader-views', mutation('POST', { name: trimmed, filters }));
-      setName(''); onSaved(created.id);
-      return `Ansicht „${created.name}“ gespeichert.`;
-    });
-  }
-  const changed = current && !sameFilters(current.filters, filters);
-  return <form onSubmit={create} className="col-span-2 flex flex-wrap items-end gap-2 border-t border-slate-200 pt-3 sm:col-span-4">
-    <label className={`${label} min-w-[12rem] flex-1`}>Als neue Ansicht speichern
-      <input value={name} maxLength={60} onChange={event => setName(event.target.value)} placeholder="Name der Ansicht" className={field} />
-    </label>
-    <button type="submit" disabled={!online || busy || !name.trim()} className="min-h-11 rounded-lg bg-primary px-3 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-50 sm:min-h-9">Speichern</button>
-    {changed && <button type="button" disabled={!online || busy} onClick={() => void run(async () => {
-      await request<ReaderView>(`/api/v1/reader-views/${encodeURIComponent(current.id)}`, mutation('PATCH', { filters }));
-      onSaved(current.id);
-      return `Ansicht „${current.name}“ aktualisiert.`;
-    })} className="min-h-11 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50 sm:min-h-9">„{current.name}“ überschreiben</button>}
-    {note && <p role={note.tone === 'error' ? 'alert' : 'status'} className={`basis-full text-sm ${note.tone === 'error' ? 'text-red-800' : 'text-emerald-800'}`}>{note.text}</p>}
-  </form>;
 }

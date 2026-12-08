@@ -1,19 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Article } from './api';
+import { useState, type ReactNode } from 'react';
+import { HttpError, mutation, request, type Article } from './api';
 import { ArticleCatalog } from './ArticleCatalog';
 import { ArticleContent } from './ArticleContent';
 import { ArticleProcessing } from './ArticleProcessing';
-import { MoreIcon } from './icons';
-import { ScoreReevaluation } from './ScoreReevaluation';
-import { ScoreResults } from './ScoreResults';
 import type { Filters, OnFilter } from './filters';
-import { Summary, SummaryRequestAction, useSummary } from './Summary';
+import { ChevronIcon } from './icons';
+import { MenuButton, type MenuItem } from './MenuButton';
+import { Summary, summaryActionLabel, useSummary } from './Summary';
 import { karakeepStatus, type KarakeepApi } from './useKarakeep';
 import { VideoPlayer } from './VideoPlayer';
 import { VoteChips } from './VoteChips';
-
-const section = 'border-t border-slate-200 pt-4 first:border-t-0 first:pt-0';
-const button = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50';
 
 type Props = {
   article: Article; online: boolean; token: number;
@@ -26,71 +22,78 @@ type Props = {
   onFeedbackChanged(): void;
 };
 
+const disclosure = 'flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-slate-900 sm:min-h-9 [&::-webkit-details-marker]:hidden';
+
+/** Answer text of a recalculation request: what was queued, or why nothing was. */
+function admitted(e: unknown, unavailable: string): string {
+  if (e instanceof HttpError && e.status === 503) return unavailable;
+  if (e instanceof HttpError && e.status >= 400 && e.status < 500) return `Abgelehnt: ${e.message}`;
+  return 'Nicht bestätigt. Die Anfrage kam eventuell an; prüfe den Verlauf, bevor du sie wiederholst.';
+}
+
 /**
- * Detail under a list row. Read, mail and the original link live in the row, so they are not repeated here (narrow
- * screens pass them in as `actions`).
- * Saving to Karakeep lives in the row; here only its status shows. Order: video, Karakeep status with the action menu, summary, scores (with source, category and tags), raw text, history.
+ * Detail under a list row, top to bottom: the action bar (narrow screens: the row actions; always: Karakeep status and
+ * the action menu), source, category and tags, the video, the summary (open), then the raw text and the history
+ * (both collapsed). Read, mail and the original link live in the row on wide screens.
  */
 export function ExpandedArticle({ article, online, token, actions, scores, karakeep, filters, sourceIcon, onFilter, onCategoryChanged, onFeedbackChanged }: Props) {
   const summary = useSummary(article.id, online, token, article.hasSummary);
-  const [rawOpen, setRawOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [rawOpen, setRawOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
   // Bumped when the category or tags were edited, so the chips above show the new assignment.
   const [catalogVersion, setCatalogVersion] = useState(0);
   const state = karakeep.stateOf(article);
   const entry = karakeep.entries[article.id];
   const karakeepText = karakeep.available || state !== 'none' || entry ? karakeepStatus(state, entry) : '';
-  return <div className="space-y-4">
-    {article.kind === 'video' && <div className={section}><VideoPlayer url={article.url} title={article.title} /></div>}
-    <div className={`${section} flex flex-wrap items-center gap-x-3 gap-y-2`}>
-      {actions}
-      <p role="status" aria-live="polite" className="min-w-0 flex-1 text-sm text-slate-700">{karakeepText}</p>
-      <ActionMenu>
-        {summary.hasSavedSummary && <SummaryRequestAction state={summary} online={online} />}
-        <ScoreReevaluation articleId={article.id} online={online} token={token} />
-      </ActionMenu>
-    </div>
-    <div className={section}><Summary state={summary} online={online} /></div>
-    <div className={section}>
-      <ScoreResults articleId={article.id} online={online} token={token} />
-      <div className="mt-3"><VoteChips article={article} online={online} token={token} version={catalogVersion} filters={filters} sourceIcon={sourceIcon} onFilter={onFilter} onFeedbackChanged={onFeedbackChanged} /></div>
-      <button type="button" className={`${button} mt-2`} aria-expanded={editOpen} aria-controls={`catalog-${article.id}`} onClick={() => setEditOpen(open => !open)}>Kategorie &amp; Schlagwörter bearbeiten</button>
-      {editOpen && <div id={`catalog-${article.id}`} className="mt-3"><ArticleCatalog articleId={article.id} online={online} token={token} onCategoryChanged={onCategoryChanged} onChanged={() => setCatalogVersion(n => n + 1)} /></div>}
-    </div>
-    <div className={section}>
-      <button type="button" className={button} aria-expanded={rawOpen} aria-controls={`raw-${article.id}`} onClick={() => setRawOpen(open => !open)}>{rawOpen ? 'Rohtext ausblenden' : 'Rohtext anzeigen'}</button>
-      {rawOpen && <div id={`raw-${article.id}`} className="mt-3"><ArticleContent articleId={article.id} online={online} token={token} /></div>}
-    </div>
-    <div className={section}>
-      <h3 className="mb-2 text-sm font-semibold text-slate-900">Verlauf</h3>
-      <ArticleProcessing articleId={article.id} online={online} token={token} scores={scores} />
-    </div>
-  </div>;
-}
+  const path = `/api/v1/articles/${encodeURIComponent(article.id)}`;
 
-/**
- * Rare actions behind one menu button at the top of the detail. A disclosure, so its content (status messages,
- * confirmations) stays in the reading order; it closes on Escape or a click outside.
- */
-function ActionMenu({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLDetailsElement>(null);
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: Event) => {
-      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !ref.current?.contains(event.target as Node)) {
-        ref.current?.removeAttribute('open');
-        if (event instanceof KeyboardEvent) ref.current?.querySelector('summary')?.focus();
+  async function recalculate(kind: 'reclassify' | 'reevaluations') {
+    if (!online || busy) return;
+    setBusy(true); setNotice('');
+    try {
+      if (kind === 'reclassify') {
+        const result = await request<{ kind: string; scoreTaskIds?: string[] }>(`${path}/reclassify`, mutation('POST', {}));
+        setNotice(result.kind === 'admitted' ? 'Kategorie und Schlagwörter werden neu berechnet, danach die Bewertungen. Das Ergebnis erscheint, sobald es fertig ist.'
+          : result.kind === 'needs_input' ? 'Nicht möglich: Der Artikeltext wurde noch nicht aufbereitet. Starte die Verarbeitung im Verlauf.' : `Nicht möglich (${result.kind}).`);
+      } else {
+        const result = await request<{ tasks: unknown[] }>(`${path}/reevaluations`, mutation('POST', {}));
+        setNotice(result.tasks.length ? `${result.tasks.length === 1 ? 'Eine Bewertung wird' : `${result.tasks.length} Bewertungen werden`} neu berechnet. Das Ergebnis erscheint, sobald es fertig ist.` : 'Keine aktiven Bewertungen; nichts zu berechnen.');
       }
-    };
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', close);
-    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', close); };
-  }, [open]);
-  return <details ref={ref} onToggle={event => setOpen(event.currentTarget.open)} className="relative ml-auto">
-    <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 [&::-webkit-details-marker]:hidden">
-      <MoreIcon /><span className="sr-only sm:not-sr-only">Weitere Aktionen</span>
-    </summary>
-    <div className="absolute right-0 top-full z-20 mt-2 w-[min(24rem,calc(100vw-2rem))] space-y-4 rounded-xl bg-surface p-4 shadow-lg ring-1 ring-slate-200">{children}</div>
-  </details>;
+    } catch (e) {
+      setNotice(admitted(e, 'Die KI-Verarbeitung ist auf diesem Server ausgeschaltet.'));
+    } finally { setBusy(false); }
+  }
+
+  const cost = 'Sendet den Artikel erneut an die KI-Dienste';
+  const items: MenuItem[] = [
+    ...(summary.hasSavedSummary ? [{ label: summaryActionLabel(summary), onSelect: () => void summary.requestSummary(), disabled: !online || summary.busy || summary.unavailable, hint: cost }] : []),
+    { label: 'Kategorie & Schlagwörter neu berechnen', onSelect: () => void recalculate('reclassify'), disabled: !online || busy, hint: 'Danach auch die Bewertungen; bestehende Schlagwörter bleiben' },
+    { label: 'Bewertungen neu berechnen', onSelect: () => void recalculate('reevaluations'), disabled: !online || busy, hint: cost },
+    { label: editOpen ? 'Bearbeiten schließen' : 'Kategorie & Schlagwörter bearbeiten', onSelect: () => setEditOpen(open => !open) },
+  ];
+
+  return <div className="space-y-4">
+    <div className="flex items-start gap-2">
+      <div className="min-w-0 flex-1 space-y-3">
+        {actions}
+        <p role="status" aria-live="polite" className="text-sm text-slate-600 empty:hidden">{karakeepText}</p>
+        <VoteChips article={article} online={online} token={token} version={catalogVersion} filters={filters} sourceIcon={sourceIcon} onFilter={onFilter} onFeedbackChanged={onFeedbackChanged} />
+      </div>
+      <MenuButton label="Weitere Aktionen" items={items} />
+    </div>
+    {notice && <p role="status" className="text-sm text-slate-700">{notice}</p>}
+    {editOpen && <div id={`catalog-${article.id}`} className="rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200">
+      <ArticleCatalog articleId={article.id} online={online} token={token} onCategoryChanged={onCategoryChanged} onChanged={() => setCatalogVersion(n => n + 1)} />
+      <button type="button" onClick={() => setEditOpen(false)} className="mt-2 min-h-11 rounded-lg px-2 text-sm font-medium text-brand-800 hover:bg-brand-50 sm:min-h-9">Fertig</button>
+    </div>}
+    {article.kind === 'video' && <VideoPlayer url={article.url} title={article.title} />}
+    <Summary state={summary} online={online} />
+    <details onToggle={event => setRawOpen(event.currentTarget.open)} className="group">
+      <summary className={disclosure}><span aria-hidden="true" className="text-slate-500 transition-transform group-open:rotate-90"><ChevronIcon /></span>Rohtext</summary>
+      {rawOpen && <div id={`raw-${article.id}`} className="pt-1 pl-6.5"><ArticleContent articleId={article.id} online={online} token={token} /></div>}
+    </details>
+    <ArticleProcessing articleId={article.id} online={online} token={token} scores={scores} />
+  </div>;
 }

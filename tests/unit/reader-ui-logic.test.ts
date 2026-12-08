@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { activitySummary } from '../../src/web/activity.js';
-import { defaultFilters, describeFilters, filterApplied, normalizeFilters, sameFilters, toggleFilters } from '../../src/web/filters.js';
-import { parseGroupKey, scoreBand } from '../../src/shared/grouping.js';
+import { defaultFilters, describeFilters, filterApplied, filtersFromSearch, filtersToSearch, normalizeFilters, sameFilters, toggleFilters } from '../../src/web/filters.js';
+import { bandRange, defaultScoreThresholds, parseGroupKey, scoreBand, validThresholds } from '../../src/shared/grouping.js';
 import { relativeTime } from '../../src/web/format.js';
 
 const idle = { worker: { state: 'online' as const }, counts: { running: 0, queued: 0, waiting: 0, paused: 0 } };
@@ -93,8 +93,30 @@ describe('grouping', () => {
   it('parses group keys and bands scores like the badges', () => {
     expect(parseGroupKey(`tag:${score}`)).toEqual({ by: 'tag', id: score });
     expect(parseGroupKey('source:none')).toEqual({ by: 'source', id: null });
-    expect(parseGroupKey(`score:${score}:mid`)).toEqual({ by: 'score', scoreId: score, band: 'mid' });
-    for (const bad of ['tag:x', 'score:none', `score:${score}`, `kind:${score}`, `category:${score}:high`]) expect(parseGroupKey(bad), bad).toBeNull();
-    expect([null, 0, 39.9, 40, 69.9, 70, 100].map(scoreBand)).toEqual(['none', 'low', 'low', 'mid', 'mid', 'high', 'high']);
+    expect(parseGroupKey(`score:${score}:3`)).toEqual({ by: 'score', scoreId: score, band: '3' });
+    for (const bad of ['tag:x', 'score:none', `score:${score}`, `kind:${score}`, `category:${score}:4`, `score:${score}:5`, `score:${score}:high`]) expect(parseGroupKey(bad), bad).toBeNull();
+    expect([null, 0, 19.9, 20, 59.9, 60, 80, 100].map(value => scoreBand(value, defaultScoreThresholds))).toEqual(['none', '0', '0', '1', '2', '3', '4', '4']);
+    expect([7, 50, 95].map(value => scoreBand(value, [5, 10, 90, 95]))).toEqual(['1', '2', '4']);
+    expect(bandRange('0', defaultScoreThresholds)).toEqual([null, 20]);
+    expect(bandRange('2', defaultScoreThresholds)).toEqual([40, 60]);
+    expect(bandRange('4', defaultScoreThresholds)).toEqual([80, null]);
+    for (const bad of [[20, 40, 60], [0, 40, 60, 80], [20, 20, 60, 80], [20, 40, 60, 101], [20, 40, 60, Number.NaN], 'x']) expect(validThresholds(bad), String(bad)).toBeNull();
+    expect(validThresholds([10, 30, 50, 100])).toEqual([10, 30, 50, 100]);
+  });
+});
+
+describe('filters in the URL', () => {
+  const id = '00000000-0000-4000-8000-000000000101';
+  it('writes only what differs from the defaults and reads it back', () => {
+    expect(filtersToSearch(defaultFilters)).toBe('');
+    const filters = { ...defaultFilters, read: 'all' as const, sources: [id], tags: [id, id.replace('101', '102')], sort: 'score' as const, scoreId: id, group: 'category' as const };
+    const search = filtersToSearch(filters);
+    expect(search).toBe(`read=all&source=${id}&tag=${id}%2C${id.replace('101', '102')}&sort=score&scoreId=${id}&group=category`);
+    expect(filtersFromSearch(`?${search}`)).toEqual(filters);
+  });
+  it('ignores unrelated parameters and repairs invalid values', () => {
+    expect(filtersFromSearch('?utm=1')).toBeNull();
+    expect(filtersFromSearch('?read=later&sort=score')).toEqual({ ...defaultFilters });
+    expect(filtersFromSearch('?category=')).toEqual(defaultFilters);
   });
 });

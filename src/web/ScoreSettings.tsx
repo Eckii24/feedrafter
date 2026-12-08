@@ -6,7 +6,7 @@ import { AddButton, archivedBadge, badge, Modal, SectionHeader, SettingHelp } fr
 
 type Score = ScoreDefinitionInput & { id: string; deletedAt: string | null };
 type Category = { id: string; label: string; archivedAt: string | null };
-const empty: ScoreDefinitionInput = { name: '', description: '', prompt: '', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false, autoSummaryMinScore: null };
+const empty: ScoreDefinitionInput = { name: '', description: '', prompt: '', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false, autoSummaryMinScore: null, invertColors: false };
 const defaultAutoSummaryScore = 80;
 const flags = [
   ['active', 'Aktiv', 'Nur aktive Bewertungen können neu berechnet und für die Sortierung der Artikel gewählt werden. Deaktivieren löscht keine Ergebnisse.'],
@@ -58,21 +58,24 @@ export function ScoreSettings({ online }: { online: boolean }) {
       await load(); setStatus(body ? 'Bewertung gespeichert.' : 'Bewertung gelöscht.'); succeeded = true; return true;
     } catch (e) { setError(e instanceof Error ? e.message : 'Bewertung konnte nicht gespeichert werden.'); return false; }
     finally {
-      setFocusTarget({ key: !id || (!body && succeeded) ? 'create' : `${body ? 'save' : 'delete'}:${id}` });
+      // Success closes the dialog: back to "Bearbeiten". A failure keeps it open: back to the button that was pressed.
+      setFocusTarget({ key: !id || (!body && succeeded) ? 'create' : succeeded ? `edit:${id}` : `${body ? 'save' : 'delete'}:${id}` });
       setBusy(false);
     }
   }
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
   const visible = items.filter(item => !item.deletedAt);
   const deleted = items.filter(item => item.deletedAt);
   return <section aria-labelledby="scores-heading" className="space-y-3">
-    <SectionHeader id="scores-heading" title="Bewertungen" description="Öffne eine Bewertung, um Prompt, Kontext und Kategorie-Prompts zu bearbeiten. Neu bewerten kannst du im Artikel."
+    <SectionHeader id="scores-heading" title="Bewertungen" description="Öffne eine Bewertung für Prompt, Kontext und Kategorie-Prompts; „Bearbeiten“ ändert sie. Neu bewerten kannst du im Artikel."
       action={<AddButton label="Bewertung" disabled={!online || busy} onClick={() => { setError(''); setStatus(''); setCreating(true); }} buttonRef={node => { if (node) controls.current.set('create', node); else controls.current.delete('create'); }} />} />
     {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Bewertungen sind nicht änderbar.</p>}
-    {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}
+    {error && !creating && !editId && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}
     {status && <p role="status" className="text-sm text-emerald-800">{status}</p>}
     {creating && <Modal title="Neue Bewertung" wide onClose={() => setCreating(false)}>
+      {error && <p role="alert" className="mb-3 text-sm text-red-800">{error}</p>}
       <ScoreForm key="new" initial={empty} title="Neue Bewertung" submitLabel="Bewertung anlegen" disabled={!online || busy}
         save={body => save(null, body).then(ok => { if (ok) setCreating(false); return ok; })} onCancel={() => setCreating(false)}
         register={() => {}} />
@@ -91,10 +94,27 @@ export function ScoreSettings({ online }: { online: boolean }) {
           <span className="min-w-0 text-sm text-slate-600"><span className="line-clamp-1 wrap-anywhere">{item.description}</span>
             {item.autoSummaryMinScore !== null && <span className="block text-xs text-slate-500">Automatisch zusammenfassen ab {item.autoSummaryMinScore}</span>}</span>
         </button>
-        {isOpen && <div id={panelId} role="group" aria-label={`Bewertung: ${item.name}`} className="space-y-5 border-t border-slate-200 bg-slate-50 px-4 py-4">
-          <ScoreForm key={JSON.stringify(item)} initial={item} title={item.name} submitLabel="Bewertung speichern" disabled={!online || busy} save={body => save(item.id, body)} remove={() => save(item.id)}
-            register={(action, node) => { const key = `${action}:${item.id}`; if (node) controls.current.set(key, node); else controls.current.delete(key); }} />
+        {isOpen && <div id={panelId} role="group" aria-label={`Bewertung: ${item.name}`} className="space-y-4 border-t border-slate-200 bg-slate-50 px-4 py-4">
+          <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+            <div className="sm:col-span-2"><dt className="text-xs font-medium text-slate-500">Beschreibung</dt><dd className="wrap-anywhere whitespace-pre-wrap text-slate-900">{item.description}</dd></div>
+            <div className="sm:col-span-2"><dt className="text-xs font-medium text-slate-500">Standard-Prompt</dt>
+              <dd className="max-h-48 overflow-auto rounded-lg bg-surface p-2 font-mono text-xs whitespace-pre-wrap text-slate-800 ring-1 ring-slate-200">{item.prompt}</dd></div>
+            <div><dt className="text-xs font-medium text-slate-500">Kontext</dt><dd className="text-slate-900">{flags.filter(([key]) => key !== 'active' && item[key]).map(([, label]) => label.replace(/ einbeziehen$/, '')).join(', ') || 'Nur der Prompt'}</dd></div>
+            <div><dt className="text-xs font-medium text-slate-500">Automatisch zusammenfassen</dt><dd className="text-slate-900">{item.autoSummaryMinScore === null ? 'Aus' : `ab ${item.autoSummaryMinScore}`}</dd></div>
+            <div><dt className="text-xs font-medium text-slate-500">Farben</dt><dd className="text-slate-900">{item.invertColors ? 'Umgekehrt: niedrig ist grün' : 'Hoch ist grün'}</dd></div>
+          </dl>
+          <div className="flex flex-wrap gap-2">
+            <button ref={node => { const key = `edit:${item.id}`; if (node) controls.current.set(key, node); else controls.current.delete(key); }} type="button" disabled={!online || busy} onClick={() => setEditId(item.id)} className={primary}>Bearbeiten</button>
+          </div>
           <CategoryPrompts score={item} categories={categories} online={online} disabled={busy} />
+          {editId === item.id && <Modal title={`Bewertung bearbeiten: ${item.name}`} wide onClose={() => { setEditId(null); setError(''); }}>
+            {error && <p role="alert" className="mb-3 text-sm text-red-800">{error}</p>}
+            <ScoreForm key={JSON.stringify(item)} initial={item} title={item.name} submitLabel="Bewertung speichern" disabled={!online || busy}
+              save={body => save(item.id, body).then(ok => { if (ok) setEditId(null); return ok; })}
+              remove={() => window.confirm(`Bewertung „${item.name}“ löschen? Bisherige Ergebnisse bleiben gespeichert.`) ? save(item.id).then(ok => { if (ok) { setEditId(null); setOpenId(null); } return ok; }) : Promise.resolve(false)}
+              onCancel={() => setEditId(null)}
+              register={(action, node) => { const key = `${action}:${item.id}`; if (node) controls.current.set(key, node); else controls.current.delete(key); }} />
+          </Modal>}
         </div>}
       </li>;
     })}</ul>}
@@ -196,7 +216,7 @@ function CategoryPrompts({ score, categories, online, disabled }: { score: Score
 
 function ScoreForm({ initial, title, submitLabel, disabled, save, remove, onCancel, register }: { initial: ScoreDefinitionInput; title: string; submitLabel: string; disabled: boolean; save: (value: ScoreDefinitionInput) => Promise<boolean>; remove?: () => Promise<boolean>; onCancel?: () => void; register: (action: string, node: HTMLButtonElement | null) => void }) {
   const promptId = useId();
-  const [draft, setDraft] = useState<ScoreDefinitionInput>(() => ({ name: initial.name, description: initial.description, prompt: initial.prompt, active: initial.active, includeTitle: initial.includeTitle, includeContent: initial.includeContent, includeCategory: initial.includeCategory, includeTagWeights: initial.includeTagWeights, includeSourceWeight: initial.includeSourceWeight, includeCategoryWeight: initial.includeCategoryWeight ?? false, autoSummaryMinScore: initial.autoSummaryMinScore ?? null }));
+  const [draft, setDraft] = useState<ScoreDefinitionInput>(() => ({ name: initial.name, description: initial.description, prompt: initial.prompt, active: initial.active, includeTitle: initial.includeTitle, includeContent: initial.includeContent, includeCategory: initial.includeCategory, includeTagWeights: initial.includeTagWeights, includeSourceWeight: initial.includeSourceWeight, includeCategoryWeight: initial.includeCategoryWeight ?? false, autoSummaryMinScore: initial.autoSummaryMinScore ?? null, invertColors: initial.invertColors ?? false }));
   // The threshold is typed as text so it can be cleared while editing; a valid number is copied into the draft.
   const [threshold, setThreshold] = useState(String(initial.autoSummaryMinScore ?? defaultAutoSummaryScore));
   const reset = () => { setDraft(empty); setThreshold(String(defaultAutoSummaryScore)); };
@@ -214,6 +234,10 @@ function ScoreForm({ initial, title, submitLabel, disabled, save, remove, onCanc
         beside={<label className="flex min-h-11 min-w-0 items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-5 shrink-0" checked={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.checked })} />{label}</label>}>
         {help}
       </SettingHelp>)}</div>
+      <SettingHelp topic="Farben umkehren"
+        beside={<label className="flex min-h-11 min-w-0 items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-5 shrink-0" checked={!!draft.invertColors} onChange={e => setDraft({ ...draft, invertColors: e.target.checked })} />Farben umkehren</label>}>
+        Für Bewertungen, bei denen weniger besser ist: niedrige Werte erscheinen grün, hohe rot. Die Stufen selbst legst du unter „Farbcodierung“ fest.
+      </SettingHelp>
       <div className="space-y-2">
         <SettingHelp topic="Automatisch zusammenfassen"
           beside={<label className="flex min-h-11 min-w-0 items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-5 shrink-0" checked={draft.autoSummaryMinScore !== null}

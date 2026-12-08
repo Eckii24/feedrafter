@@ -5,7 +5,7 @@ import { UsageSection } from './UsageSection';
 import { offlineNotice } from './settings-ui';
 
 /**
- * The "KI & Limits" tab: which models run and how much work they may do (the import schedule lives under "Quellen & Import"). One section component per concern, each loading
+ * The "KI & Limits" tab: which models run and how much work they may do (the import schedule lives under "Allgemein"). One section component per concern, each loading
  * and saving on its own. To add a concern (the model roles are one), write a section with its own heading,
  * endpoint and notes, and render it here; only share state between sections when one shows what another saves,
  * as the usage table does with the limits.

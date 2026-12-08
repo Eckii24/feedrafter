@@ -35,7 +35,7 @@ beforeAll(async () => {
 }, 30000);
 
 afterAll(async () => {
-  try { if (database) await database.close(); } finally { if (container) docker('rm', '--force', container); }
+  try { if (database) await database.close(); } finally { if (container) docker('rm', '--force', '--volumes', container); }
 });
 
 async function fixture() {

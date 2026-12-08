@@ -4,6 +4,8 @@ import { HttpError } from './api';
 import { without } from './settings-logic';
 
 export type Note = { tone: 'ok' | 'error'; text: string };
+/** Opens the reader with every article of one source, tag or category ("Artikel anzeigen"). */
+export type ShowArticles = (next: { sources?: string[]; tags?: string[]; categories?: string[] }) => void;
 
 export const field = 'wrap-anywhere flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-700';
 export const input = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-normal text-slate-900 disabled:bg-slate-100 disabled:text-slate-500';
@@ -197,4 +199,19 @@ export function CreateForm({ label, button, trigger, disabled, error, create }: 
       </form>
     </Modal>}
   </>;
+}
+
+/** One read-only value of an opened entry, inside a `<dl>`. */
+export function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="min-w-0"><dt className="text-xs font-medium text-slate-500">{label}</dt><dd className="wrap-anywhere text-slate-900">{children}</dd></div>;
+}
+
+/** Sort choice of a settings list; names ascend, counts and weights descend. */
+export function SortSelect({ id, value, options, onChange, disabled }: { id: string; value: string; options: Record<string, string>; onChange(value: string): void; disabled?: boolean }) {
+  return <div className="flex items-center gap-2">
+    <label htmlFor={id} className="text-sm font-medium text-slate-700">Sortierung</label>
+    <select id={id} value={value} disabled={disabled} onChange={event => onChange(event.target.value)} className="min-h-11 rounded-lg border border-slate-300 bg-surface px-3 text-sm text-slate-900 sm:min-h-9">
+      {Object.entries(options).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+    </select>
+  </div>;
 }

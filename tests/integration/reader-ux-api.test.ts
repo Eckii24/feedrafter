@@ -258,7 +258,8 @@ describe('grouping', () => {
     expect((await groups('by=category')).items.map(g => [g.key, g.count])).toEqual([[`category:${c1}`, 2], [`category:${fallbackCategoryId}`, 2]]);
     // An article with two tags counts in both; articles without tags form the last group. Labels sort alphabetically.
     expect((await groups('by=tag')).items.map(g => [g.key, g.count])).toEqual([[`tag:${t2}`, 1], [`tag:${t1}`, 2], ['tag:none', 2]]);
-    expect((await groups(`by=score&scoreId=${score}`)).items.map(g => [g.key, g.count])).toEqual([[`score:${score}:high`, 2], [`score:${score}:mid`, 0], [`score:${score}:low`, 1], [`score:${score}:none`, 1]]);
+    // Default colour bounds 20/40/60/80: 90 → band 4, 70 → band 3, 39.5 → band 1.
+    expect((await groups(`by=score&scoreId=${score}`)).items.map(g => [g.key, g.count])).toEqual([[`score:${score}:4`, 1], [`score:${score}:3`, 1], [`score:${score}:2`, 0], [`score:${score}:1`, 1], [`score:${score}:0`, 0], [`score:${score}:none`, 1]]);
     expect((await inject('GET', `/api/v1/article-groups?by=source&read=unread&source=${beta}`)).json().items.map((g: { count: number }) => g.count)).toEqual([1]);
     expect(await titles(`tag:${t1}`)).toEqual(['b', 'a']);
     expect(await titles('tag:none')).toEqual(['d', 'c']);
@@ -266,9 +267,14 @@ describe('grouping', () => {
     expect(await titles(`category:${fallbackCategoryId}`)).toEqual(['d', 'b']);
     expect(await titles('category:none')).toEqual([]);
     expect(await titles(`source:${alpha}`)).toEqual(['b', 'a']);
-    expect(await titles(`score:${score}:high`)).toEqual(['b', 'a']);
-    expect(await titles(`score:${score}:low`)).toEqual(['c']);
+    expect(await titles(`score:${score}:4`)).toEqual(['a']);
+    expect(await titles(`score:${score}:1`)).toEqual(['c']);
     expect(await titles(`score:${score}:none`)).toEqual(['d']);
+    // The bands follow the stored colour bounds.
+    expect((await inject('PUT', '/api/v1/settings/score-colors', { thresholds: [10, 30, 50, 70] })).json()).toEqual({ thresholds: [10, 30, 50, 70] });
+    expect((await groups(`by=score&scoreId=${score}`)).items.map(g => g.count)).toEqual([2, 0, 1, 0, 0, 1]);
+    expect(await titles(`score:${score}:4`)).toEqual(['b', 'a']);
+    expect((await inject('PUT', '/api/v1/settings/score-colors', { thresholds: [20, 40, 60, 80] })).statusCode).toBe(200);
   });
 
   it('binds cursors to the group and rejects malformed groupings', async () => {
@@ -277,12 +283,25 @@ describe('grouping', () => {
     expect(first.nextCursor).toBeTruthy();
     expect((await inject('GET', `/api/v1/articles?${scope}&group=source:${alpha}&limit=1&cursor=${first.nextCursor}`)).json().items.map((x: { title: string }) => x.title)).toEqual(['a']);
     expect((await inject('GET', `/api/v1/articles?${scope}&group=source:${beta}&limit=1&cursor=${first.nextCursor}`)).statusCode).toBe(400);
-    for (const query of ['group=source:x', 'group=score:none', `group=score:${alpha}`, `group=kind:${alpha}`]) {
+    for (const query of ['group=source:x', 'group=score:none', `group=score:${alpha}`, `group=score:${alpha}:high`, `group=kind:${alpha}`]) {
       expect((await inject('GET', `/api/v1/articles?${scope}&${query}`)).statusCode, query).toBe(400);
     }
     for (const query of ['by=kind', 'by=score', `by=source&scoreId=${randomUUID()}`, `by=score&scoreId=${randomUUID()}`, '']) {
       expect((await inject('GET', `/api/v1/article-groups?${scope}&${query}`)).statusCode, query).toBe(400);
     }
+  });
+});
+
+describe('score colours', () => {
+  it('stores four ascending bounds and rejects anything else; scores keep an invert switch', async () => {
+    expect((await inject('GET', '/api/v1/settings/score-colors')).json()).toEqual({ thresholds: [20, 40, 60, 80] });
+    for (const thresholds of [[20, 40, 60], [0, 40, 60, 80], [40, 20, 60, 80], [20, 40, 60, 101], [20, 40, 60, 60]]) {
+      expect((await inject('PUT', '/api/v1/settings/score-colors', { thresholds })).statusCode, JSON.stringify(thresholds)).toBe(400);
+    }
+    expect((await inject('GET', '/api/v1/settings/score-colors')).json()).toEqual({ thresholds: [20, 40, 60, 80] });
+    const created = await inject('POST', '/api/v1/scores', { name: `inv-${randomUUID()}`, description: 'd', prompt: 'p', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false });
+    expect(created.json()).toMatchObject({ invertColors: false });
+    expect((await inject('PATCH', `/api/v1/scores/${created.json().id}`, { invertColors: true })).json()).toMatchObject({ invertColors: true });
   });
 });
 

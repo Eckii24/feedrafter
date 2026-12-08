@@ -3,9 +3,9 @@ import { fallbackCategoryId } from '../shared/taxonomy';
 import { HttpError, mutation, request } from './api';
 import { changedSections, choiceOf, clearSaved, overrideOf, parseOffset, without, type Choice, type Draft, type Section } from './settings-logic';
 import { loadPreferences, type Preference } from './preferences';
-import { AddButton, decimal, Modal, SaveBar, SectionHeader, SettingHelp, useFocusRestore } from './settings-ui';
+import { AddButton, decimal, Fact, Modal, SectionHeader, SettingHelp, SortSelect, useFocusRestore, type ShowArticles } from './settings-ui';
 import { createTag, TagChips, TagPicker, type TagRef } from './TagPicker';
-import { OffsetToggle, Votes } from './Weighting';
+import { Votes } from './Weighting';
 
 type SourceRow = { id: string; title: string | null; articleCount: number; unreadCount: number; defaultCategory: TagRef | null; defaultTags: TagRef[]; manualOffset: number };
 type Permissions = { sources: { id: string; contextId: string; externalFeedId: string; title: string | null; override: boolean | null }[]; hostRules: { host: string; allowed: boolean }[] };
@@ -33,15 +33,30 @@ function displayNames(rows: SourceRow[]): Map<string, string> {
   return names;
 }
 
+type SourceSort = 'name' | 'articles' | 'unread' | 'weight' | 'votes';
+const sourceSortText: Record<SourceSort, string> = { name: 'Name', articles: 'Artikel', unread: 'Ungelesene', weight: 'Gewicht', votes: 'Stimmen' };
+const permissionText: Record<Choice, string> = { inherit: 'Standardregel', allow: 'Erlaubt', deny: 'Verboten' };
+const collator = new Intl.Collator('de', { sensitivity: 'base' });
+
+/** Name ascending; every count and the weight descending, ties by name. */
+function sortSources(rows: SourceRow[], sort: SourceSort, names: Map<string, string>, weights: Record<string, Weight>): SourceRow[] {
+  const name = (row: SourceRow) => names.get(row.id) ?? '';
+  const key = (row: SourceRow) => sort === 'articles' ? row.articleCount : sort === 'unread' ? row.unreadCount
+    : sort === 'weight' ? weights[row.id]?.weight ?? 0 : sort === 'votes' ? (weights[row.id]?.positive ?? 0) + (weights[row.id]?.negative ?? 0) : 0;
+  return [...rows].sort((a, b) => (sort === 'name' ? 0 : key(b) - key(a)) || collator.compare(name(a), name(b)));
+}
+
 /**
- * Sources as a compact list: one row per source with its defaults; a row opens one inline editor
- * (category, default tags, manual offset, fallback permission). Each source saves on its own.
+ * Sources as a sortable compact list: a row opens its values read-only with "Bearbeiten" (a dialog for category,
+ * default tags, manual offset and fallback permission), "Artikel anzeigen" (the reader filtered to it) and its votes.
  */
-export function SourceSettings({ online }: { online: boolean }) {
+export function SourceSettings({ online, onShowArticles }: { online: boolean; onShowArticles: ShowArticles }) {
   const [data, setData] = useState<Loaded | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [notes, setNotes] = useState<Record<string, Note>>({});
   const [openId, setOpenId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [sort, setSort] = useState<SourceSort>('name');
   const [loading, setLoading] = useState(false);
   const [stale, setStale] = useState(true);
   const [writing, setWriting] = useState(false);
@@ -118,12 +133,13 @@ export function SourceSettings({ online }: { online: boolean }) {
       catch (e) { failed.push(`${sectionLabel[section]}: ${errorText(e)}`); }
     }
     setDrafts(current => clearSaved(current, row.id, saved));
+    if (!failed.length) setEditId(null);
     setNotes(current => ({ ...current, [row.id]: failed.length
       ? { tone: 'error', text: `${name}: nicht gespeichert – ${failed.join('; ')}. Deine Auswahl bleibt erhalten.` }
       : { tone: 'ok', text: `${name}: gespeichert (${saved.map(section => sectionLabel[section]).join(', ')}).` } }));
     await load();
     writes.current = false; setWriting(false);
-    focus.finish(document.getElementById(`source-panel-${row.id}-category`));
+    focus.finish(document.getElementById(failed.length ? `source-panel-${row.id}-category` : `source-edit-${row.id}`));
   }
 
   async function saveHost(event: FormEvent) {
@@ -140,27 +156,34 @@ export function SourceSettings({ online }: { online: boolean }) {
     await load();
   }
 
+  /** Closing the editor discards its unsaved input. */
+  const close = (row: SourceRow) => {
+    setEditId(null);
+    setDrafts(current => clearSaved(current, row.id, ['defaults', 'weight', 'permission']));
+    setNotes(current => notes[row.id]?.tone === 'error' ? without(current, row.id) : current);
+    requestAnimationFrame(() => document.getElementById(`source-edit-${row.id}`)?.focus());
+  };
+  const secondaryClass = 'min-h-11 rounded-lg border border-slate-300 bg-surface px-4 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50';
   const note = (value: Note | null | undefined) => value && (value.tone === 'error'
     ? <p role="alert" className="text-sm text-red-800">{value.text}</p>
     : <p role="status" className="text-sm text-emerald-800">{value.text}</p>);
   const inputClass = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-surface px-3 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-500';
   const primary = 'min-h-11 rounded-lg border border-primary bg-primary px-4 text-sm font-semibold text-white disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-600';
-  const chip = 'inline-flex max-w-full items-center rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-900 ring-1 ring-brand-100';
 
   const names = data ? displayNames(data.sources) : new Map<string, string>();
-  const openRow = data?.sources.find(row => row.id === openId);
-  const openDirty = data && openRow ? changedSections(openRow, data.permissions.sources.find(source => source.id === openRow.id)?.override ?? null, drafts[openRow.id] ?? {}).length > 0 : false;
+  const sorted = data ? sortSources(data.sources, sort, names, data.weights) : [];
 
   return <>
     <section aria-labelledby="sources-heading" className="space-y-4">
-      <SectionHeader id="sources-heading" title="Quellen" description="Öffne eine Quelle, um ihre Vorgaben, ihr Gewicht und die Abruffreigabe zu bearbeiten. Quellen kommen aus FreshRSS." />
+      <SectionHeader id="sources-heading" title="Quellen" description="Öffne eine Quelle für ihre Vorgaben, ihr Gewicht und die Abruffreigabe. Quellen kommen aus FreshRSS." />
+      <SortSelect id="source-sort" value={sort} options={sourceSortText} onChange={value => setSort(value as SourceSort)} />
       {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Änderungen an Quellen sind nicht möglich.</p>}
       {loading && <p role="status" className="text-sm text-slate-600">Quellen werden geladen…</p>}
       {error && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-red-800">{error}</p>
         <button type="button" disabled={!online || !navigator.onLine || writing || loading} onClick={() => void load()} className="min-h-11 rounded-lg border border-slate-300 bg-surface px-4 text-sm font-medium">Erneut laden</button></div>}
       {data && <>
         {data.sources.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-surface p-6 text-center text-slate-600">Keine Quellen.</p>}
-        <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-sm">{data.sources.map(row => {
+        <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-sm">{sorted.map(row => {
           const name = names.get(row.id) ?? 'Unbenannte Quelle';
           const permission = data.permissions.sources.find(source => source.id === row.id);
           const weight = data.weights[row.id];
@@ -179,19 +202,26 @@ export function SourceSettings({ online }: { online: boolean }) {
           const defaultCategoryText = row.defaultCategory ? `${row.defaultCategory.label}${row.defaultCategory.archivedAt ? ' (archiviert)' : ''}` : 'KI entscheidet';
           return <li key={row.id}>
             <button type="button" aria-expanded={isOpen} aria-controls={panelId} onClick={() => setOpenId(isOpen ? null : row.id)}
-              className="grid min-h-11 w-full gap-1.5 px-4 py-3 text-left hover:bg-slate-50 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.6fr)] sm:items-center sm:gap-4">
-              <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                <span className="min-w-0 wrap-anywhere font-semibold text-slate-900">{name}</span>
-                {dirty && <span className="text-xs font-medium text-amber-800">ungespeichert</span>}
-              </span>
-              <span className="text-sm text-slate-600">{row.articleCount} Artikel · {row.unreadCount} ungelesen · Kategorie: {defaultCategoryText}</span>
-              <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                {tags.length === 0 ? <span className="text-sm text-slate-500">Keine Standard-Schlagwörter</span>
-                  : tags.map(tag => <span key={tag.id} className={chip}><span className="wrap-anywhere">{tag.label}{tag.archivedAt ? ' (archiviert)' : ''}</span></span>)}
-                <span className="basis-full text-sm text-slate-700">{weight ? `Effektives Gewicht ${decimal(weight.weight)} (Stimmen +${weight.positive} / −${weight.negative})` : 'Gewicht nicht verfügbar'}</span>
-              </span>
+              className="grid min-h-11 w-full gap-1 px-4 py-3 text-left hover:bg-slate-50 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] sm:items-center sm:gap-4">
+              <span className="min-w-0 wrap-anywhere font-semibold text-slate-900">{name}</span>
+              <span className="text-sm text-slate-600">{row.articleCount} Artikel · {row.unreadCount} ungelesen{weight ? ` · Gewicht ${decimal(weight.weight)}` : ''}</span>
             </button>
-            {isOpen && <div id={panelId} className="border-t border-slate-200 bg-slate-50 px-4 py-4">
+            {isOpen && <div id={panelId} role="group" aria-label={name} className="space-y-4 border-t border-slate-200 bg-slate-50 px-4 py-4">
+              <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+                <Fact label="Artikel">{row.articleCount} · davon {row.unreadCount} ungelesen</Fact>
+                <Fact label="Kategorie">{defaultCategoryText}</Fact>
+                <Fact label="Standard-Schlagwörter">{row.defaultTags.length ? row.defaultTags.map(tag => `${tag.label}${tag.archivedAt ? ' (archiviert)' : ''}`).join(', ') : 'Keine'}</Fact>
+                <Fact label="Gewicht">{weight ? `${decimal(weight.weight)} · Stimmen +${weight.positive} / −${weight.negative}` : 'Nicht verfügbar'}{row.manualOffset !== 0 ? ` · Ausgleich ${decimal(row.manualOffset)}` : ''}</Fact>
+                <Fact label="Fallback-Freigabe">{permissionText[choiceOf(permission?.override ?? null)]}</Fact>
+              </dl>
+              {notes[row.id]?.tone === 'ok' && note(notes[row.id])}
+              <div className="flex flex-wrap gap-2">
+                <button id={`source-edit-${row.id}`} type="button" disabled={blocked} onClick={() => setEditId(row.id)} className={primary}>Bearbeiten</button>
+                <button type="button" onClick={() => onShowArticles({ sources: [row.id] })} className={secondaryClass}>Artikel anzeigen</button>
+              </div>
+              <div className="border-t border-slate-200 pt-4"><Votes kind="sources" id={row.id} name={name} votes={weight ? weight.positive + weight.negative : 0} online={online} disabled={blocked} onChanged={load} /></div>
+            </div>}
+            {editId === row.id && <Modal wide title={`Quelle bearbeiten: ${name}`} onClose={() => close(row)}>
               <form id={`source-form-${row.id}`} className="space-y-4" onSubmit={event => void save(row, name, event)}>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="flex min-w-0 flex-col gap-1">
@@ -219,20 +249,19 @@ export function SourceSettings({ online }: { online: boolean }) {
                     onPick={async tag => { setDraft(row.id, { tags: [...tags, tag] }); return true; }}
                     onCreate={async label => { const tag = await createTag(label); setDraft(row.id, { tags: [...tags, tag] }); await load(); return true; }} />
                 </fieldset>
-                <OffsetToggle dirty={draft.offset !== undefined && draft.offset !== String(row.manualOffset)}
-                  field={<div className="flex min-w-0 flex-col gap-1">
+                <div className="flex min-w-0 flex-col gap-1 sm:max-w-xs">
                     <SettingHelp topic="Manueller Ausgleich der Quelle" beside={<label htmlFor={`${panelId}-offset`} className="text-sm font-medium text-slate-700">Manueller Ausgleich</label>}>
                       Fester Zuschlag oder Abzug auf das Quellengewicht aus den Stimmen. Der Ausgleich nimmt nicht mit der Zeit ab. Bei 0 zählen nur die Stimmen.
                     </SettingHelp>
                     <input id={`${panelId}-offset`} type="number" step="any" inputMode="decimal" value={offset} disabled={blocked} onChange={event => setDraft(row.id, { offset: event.target.value })} className={inputClass} />
-                  </div>} />
-                <div className="flex flex-wrap items-center gap-3">
+                  </div>
+                {notes[row.id]?.tone === 'error' && note(notes[row.id])}
+                <div className="flex flex-row-reverse flex-wrap justify-start gap-2">
                   <button type="submit" disabled={blocked || !dirty || writing} className={primary}>Speichern</button>
-                  {note(notes[row.id])}
+                  <button type="button" onClick={() => close(row)} className={secondaryClass}>Abbrechen</button>
                 </div>
               </form>
-              <div className="mt-4 border-t border-slate-200 pt-4"><Votes kind="sources" id={row.id} name={name} votes={weight ? weight.positive + weight.negative : 0} online={online} disabled={blocked} onChanged={load} /></div>
-            </div>}
+            </Modal>}
           </li>;
         })}</ul>
 
@@ -258,7 +287,5 @@ export function SourceSettings({ online }: { online: boolean }) {
         </section>
       </>}
     </section>
-  {openRow && openDirty && <SaveBar name={names.get(openRow.id) ?? 'Unbenannte Quelle'} formId={`source-form-${openRow.id}`} canSave={!locked}
-    onDiscard={() => { setDrafts(current => clearSaved(current, openRow.id, ['defaults', 'weight', 'permission'])); setNotes(current => without(current, openRow.id)); }} />}
   </>;
 }

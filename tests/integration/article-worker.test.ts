@@ -50,7 +50,7 @@ beforeAll(async () => {
 }, 30000);
 afterAll(async () => {
   try { if (boss) await boss.stop(); if (database) await database.close(); }
-  finally { if (container) docker('rm', '--force', container); }
+  finally { if (container) docker('rm', '--force', '--volumes', container); }
 });
 
 async function prepared() {

@@ -18,7 +18,7 @@ async function seed(page: Page): Promise<ReaderMock> {
   return state;
 }
 
-async function openTab(page: Page, tab: 'Kategorien & Schlagwörter' | 'Quellen & Import') {
+async function openTab(page: Page, tab: 'Kategorien & Schlagwörter' | 'Quellen') {
   await page.goto('/');
   const menu = page.getByRole('button', { name: 'Menü', exact: true });
   if (await menu.isVisible()) await menu.click();
@@ -47,11 +47,8 @@ async function checkVoteList(page: Page, state: ReaderMock, editor: Locator, tog
   const list = editor.getByRole('list', { name: `Stimmen für ${name}` });
   const items = list.getByRole('listitem');
   await expect(items).toHaveCount(2);
-  // The votes are a block of their own: the editor's form (name, offset, save) does not contain them, so its save button cannot be mistaken for saving votes.
-  await expect(editor.locator('form').getByRole('list')).toHaveCount(0);
-  await expect(editor.locator('form').getByRole('button', { name: /^Stimmen anzeigen|^Entfernen/ })).toHaveCount(0);
-  const save = (await editor.getByRole('button', { name: 'Speichern', exact: true }).boundingBox())!;
-  expect(save.y + save.height).toBeLessThanOrEqual((await list.boundingBox())!.y);
+  // The votes sit with the read-only values: nothing there is a form whose save could be mistaken for saving votes.
+  await expect(editor.locator('form')).toHaveCount(0);
   // Newest first: the +1 vote of today, then the −1 vote of 30 days ago (half a life: −0,50).
   await expect(items.nth(0)).toContainText('Artikel Eins');
   await expect(items.nth(0).getByRole('img', { name: 'Mehr davon' })).toBeVisible();
@@ -88,42 +85,41 @@ test('tags: the vote list is hidden by default, shows contributions and removes 
   await openTab(page, 'Kategorien & Schlagwörter');
   const row = tagsSection(page).getByRole('button', { name: /^Kubernetes/ });
   await row.click();
-  const editor = tagsSection(page).getByRole('group', { name: 'Kubernetes bearbeiten' });
-  await checkVoteList(page, state, editor, 'Stimmen anzeigen (2)', 'Kubernetes', { path: `/api/v1/articles/{article}/feedback/tags/${kubernetes}`, weightBefore: /Gewicht 0,5 · Stimmen \+1 \/ −1/, weightAfter: /Gewicht 1 · Stimmen \+1 \/ −0/, row });
+  const editor = tagsSection(page).getByRole('group', { name: 'Kubernetes', exact: true });
+  await checkVoteList(page, state, editor, 'Stimmen anzeigen (2)', 'Kubernetes', { path: `/api/v1/articles/{article}/feedback/tags/${kubernetes}`, weightBefore: /Gewicht0,5 · Stimmen \+1 \/ −1/, weightAfter: /Gewicht1 · Stimmen \+1 \/ −0/, row: editor });
 });
 
 test('sources: the vote list is hidden by default, shows contributions and removes votes one by one', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const state = await seed(page);
-  await openTab(page, 'Quellen & Import');
+  await openTab(page, 'Quellen');
   const row = sourcesSection(page).getByRole('button', { name: /^Quelle Eins/ });
-  await expect(row).toContainText('Effektives Gewicht 0,5 (Stimmen +1 / −1)');
+  await expect(row).toContainText('Gewicht 0,5');
   await row.click();
-  const editor = sourcesSection(page).locator(`#source-panel-${source}`);
-  await checkVoteList(page, state, editor, 'Stimmen anzeigen (2)', 'Quelle Eins', { path: `/api/v1/articles/{article}/feedback/sources/${source}`, weightBefore: /Effektives Gewicht 0,5/, weightAfter: /Effektives Gewicht 1 \(Stimmen \+1 \/ −0\)/, row });
+  const editor = sourcesSection(page).getByRole('group', { name: 'Quelle Eins', exact: true });
+  await checkVoteList(page, state, editor, 'Stimmen anzeigen (2)', 'Quelle Eins', { path: `/api/v1/articles/{article}/feedback/sources/${source}`, weightBefore: /Gewicht0,5 · Stimmen \+1 \/ −1/, weightAfter: /Gewicht1 · Stimmen \+1 \/ −0/, row: editor });
 });
 
-test('categories: weight, vote list and offset editing live in the category editor', async ({ page }) => {
+test('categories: weight and vote list sit with the values, the offset in the dialog', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const state = await seed(page);
   await openTab(page, 'Kategorien & Schlagwörter');
   const row = categoriesSection(page).getByRole('button', { name: /^Technik/ });
-  await expect(row).toContainText('Gewicht 0,5 · Stimmen +1 / −1');
+  await expect(row).toContainText('Gewicht 0,5');
   await row.click();
-  const editor = categoriesSection(page).getByRole('group', { name: 'Technik bearbeiten' });
-  await checkVoteList(page, state, editor, 'Stimmen anzeigen (2)', 'Technik', { path: `/api/v1/articles/{article}/feedback/categories/${technik}`, weightBefore: /Gewicht 0,5 · Stimmen \+1 \/ −1/, weightAfter: /Gewicht 1 · Stimmen \+1 \/ −0/, row });
+  const editor = categoriesSection(page).getByRole('group', { name: 'Technik', exact: true });
+  await checkVoteList(page, state, editor, 'Stimmen anzeigen (2)', 'Technik', { path: `/api/v1/articles/{article}/feedback/categories/${technik}`, weightBefore: /Gewicht0,5 · Stimmen \+1 \/ −1/, weightAfter: /Gewicht1 · Stimmen \+1 \/ −0/, row: editor });
 
-  // The offset stays behind its button; saving goes through the bottom bar and the category preference endpoint.
-  await editor.getByRole('button', { name: 'Ausgleich bearbeiten' }).click();
-  await editor.getByLabel('Manueller Ausgleich').fill('0.5');
-  const bar = page.getByRole('region', { name: 'Ungespeicherte Änderungen' });
-  await expect(bar).toContainText('Technik: ungespeicherte Änderungen');
-  await bar.getByRole('button', { name: 'Speichern' }).click();
+  // The offset is edited in the dialog and saved through the category preference endpoint.
+  await editor.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Kategorie bearbeiten: Technik' });
+  await dialog.getByLabel('Manueller Ausgleich').fill('0.5');
+  await dialog.getByRole('button', { name: 'Speichern' }).click();
   await expect(categoriesSection(page).getByRole('status').filter({ hasText: 'Kategorie „Technik“ gespeichert.' })).toBeVisible();
   expect(state.calls).toContain(`PATCH /api/v1/categories/${technik}/preference`);
   expect(state.offsets[technik]).toBe(0.5);
-  await expect(row).toContainText('Ausgleich 0,5');
-  await expect(bar).toHaveCount(0);
+  await expect(editor).toContainText('Manueller Ausgleich0,5');
+  await expect(dialog).toHaveCount(0);
 });
 
 test('the fallback category has no weight panel', async ({ page }) => {
@@ -132,8 +128,10 @@ test('the fallback category has no weight panel', async ({ page }) => {
   state.categories.unshift({ id: uuid(1), label: 'Nicht zugeordnet', archivedAt: null });
   await openTab(page, 'Kategorien & Schlagwörter');
   await categoriesSection(page).getByRole('button', { name: /^Nicht zugeordnet/ }).click();
-  const editor = categoriesSection(page).getByRole('group', { name: 'Nicht zugeordnet bearbeiten' });
-  await expect(editor.getByRole('button', { name: /Stimmen anzeigen|Ausgleich bearbeiten/ })).toHaveCount(0);
+  const editor = categoriesSection(page).getByRole('group', { name: 'Nicht zugeordnet', exact: true });
+  await expect(editor.getByRole('button', { name: /Stimmen anzeigen/ })).toHaveCount(0);
+  await editor.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Kategorie bearbeiten: Nicht zugeordnet' }).getByLabel('Manueller Ausgleich')).toHaveCount(0);
 });
 
 test('390px: the weighting area and its vote list fit and have 44px targets', async ({ page }) => {
@@ -142,21 +140,20 @@ test('390px: the weighting area and its vote list fit and have 44px targets', as
   state.articles[1]!.title = 'Ein sehr langer Artikeltitel ohne Trennstellen Donaudampfschifffahrtsgesellschaftskapitänsmütze und noch mehr Text';
   await openTab(page, 'Kategorien & Schlagwörter');
   await tagsSection(page).getByRole('button', { name: /^Kubernetes/ }).click();
-  const editor = tagsSection(page).getByRole('group', { name: 'Kubernetes bearbeiten' });
+  const editor = tagsSection(page).getByRole('group', { name: 'Kubernetes', exact: true });
   await editor.getByRole('button', { name: 'Stimmen anzeigen (2)' }).click();
   await expect(editor.getByRole('listitem')).toHaveCount(2);
   await noOverflow(page, 390);
-  for (const target of [...await editor.getByRole('button', { name: /^Entfernen|Stimmen anzeigen|Ausgleich bearbeiten/ }).all()]) expect((await target.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
-  await editor.getByRole('button', { name: 'Ausgleich bearbeiten' }).click();
-  await expect(editor.getByLabel('Manueller Ausgleich')).toBeVisible();
-  // Name, offset and save stay contiguous; the vote list follows below them.
-  const y = async (target: Locator) => (await target.boundingBox())!.y;
-  expect(await y(editor.getByLabel('Name', { exact: true }))).toBeLessThan(await y(editor.getByLabel('Manueller Ausgleich')));
-  expect(await y(editor.getByLabel('Manueller Ausgleich'))).toBeLessThan(await y(editor.getByRole('button', { name: 'Speichern', exact: true })));
-  expect(await y(editor.getByRole('button', { name: 'Speichern', exact: true }))).toBeLessThan(await y(editor.getByRole('list', { name: 'Stimmen für Kubernetes' })));
-  await noOverflow(page, 390);
+  for (const target of [...await editor.getByRole('button', { name: /^Entfernen|Stimmen anzeigen|Bearbeiten|Artikel anzeigen/ }).all()]) expect((await target.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await editor.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/weights/tag-settings-votes-390.png' });
+  // The dialog keeps name, offset and save in order and fits the screen.
+  await editor.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Schlagwort bearbeiten: Kubernetes' });
+  const y = async (target: Locator) => (await target.boundingBox())!.y;
+  expect(await y(dialog.getByLabel('Name', { exact: true }))).toBeLessThan(await y(dialog.getByLabel('Manueller Ausgleich')));
+  expect(await y(dialog.getByLabel('Manueller Ausgleich'))).toBeLessThan(await y(dialog.getByRole('button', { name: 'Speichern', exact: true })));
+  await noOverflow(page, 390);
 });
 
 test('1280px: tag settings with an open vote list for review', async ({ page }) => {
@@ -164,7 +161,7 @@ test('1280px: tag settings with an open vote list for review', async ({ page }) 
   await seed(page);
   await openTab(page, 'Kategorien & Schlagwörter');
   await tagsSection(page).getByRole('button', { name: /^Kubernetes/ }).click();
-  const editor = tagsSection(page).getByRole('group', { name: 'Kubernetes bearbeiten' });
+  const editor = tagsSection(page).getByRole('group', { name: 'Kubernetes', exact: true });
   await editor.getByRole('button', { name: 'Stimmen anzeigen (2)' }).click();
   await expect(editor.getByRole('listitem')).toHaveCount(2);
   await editor.scrollIntoViewIfNeeded();

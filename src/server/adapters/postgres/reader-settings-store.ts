@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { defaultScoreThresholds, validThresholds, type ScoreThresholds } from '../../../shared/grouping.js';
 
 export type ReaderSettings = { read: 'unread' | 'all' | 'read' | 'favorites'; sort: 'date' | 'title' | 'score'; scoreId: string | null; direction: 'desc' | 'asc' };
 const defaults: ReaderSettings = { read: 'unread', sort: 'date', scoreId: null, direction: 'desc' };
@@ -33,4 +34,15 @@ export class ReaderSettingsStore {
       return { read: settings.read, sort: settings.sort, scoreId, direction: settings.direction };
     } catch (error) { await client.query('rollback').catch(() => undefined); throw error; } finally { client.release(); }
   }
+}
+
+/** Lower bounds of the score colour levels; the defaults when nothing is stored. */
+export async function readScoreThresholds(pool: pg.Pool): Promise<ScoreThresholds> {
+  const { rows } = await pool.query<{ thresholds: number[] }>('select score_color_thresholds as thresholds from app_settings where id = 1');
+  return validThresholds(rows[0]?.thresholds) ?? defaultScoreThresholds;
+}
+
+export async function writeScoreThresholds(pool: pg.Pool, thresholds: ScoreThresholds): Promise<ScoreThresholds> {
+  await pool.query(`insert into app_settings (id, score_color_thresholds) values (1, $1::float8[]) on conflict (id) do update set score_color_thresholds = excluded.score_color_thresholds`, [thresholds]);
+  return thresholds;
 }

@@ -18,7 +18,7 @@ beforeAll(async () => {
   for (let i = 0; i < 100; i++) { try { await database.pool.query('select 1'); break; } catch { await delay(200); } }
   await migrateDatabase(database.pool); await migrateDatabase(database.pool);
 }, 30000);
-afterAll(async () => { try { if (database) await database.close(); } finally { if (container) docker('rm', '--force', container); } });
+afterAll(async () => { try { if (database) await database.close(); } finally { if (container) docker('rm', '--force', '--volumes', container); } });
 
 describe('feedback persistence and API', () => {
   it('validates atomically, preserves detached votes, refreshes and deletes without score or task changes', async () => {

@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { article, defaultViews, mockReader, uuid, viewFilters } from '../helpers/reader-mock';
+import { article, defaultViews, mockReader, scoreDefinitions, uuid, viewFilters } from '../helpers/reader-mock';
 
 const row = (page: Page, n: number) => page.locator(`li[data-article-id="${uuid(n)}"]`);
 const rowButton = (page: Page, title: RegExp) => page.getByRole('button', { name: title });
@@ -190,24 +190,15 @@ test.describe('row chips and active filters', () => {
     expect(queries.at(-1)!.has('category')).toBe(false);
     await expect(chips(page)).toHaveCount(0);
 
-    // Video
-    const video = row(page, 3).getByRole('button', { name: 'Nach Videos filtern', exact: true });
-    await video.click();
-    await expect(page.locator('li[data-article-id]')).toHaveCount(1);
-    expect(queries.at(-1)!.get('kind')).toBe('video');
-    await expect(video).toHaveAttribute('aria-pressed', 'true');
-    await expect(chips(page).getByRole('button', { name: 'Filter entfernen: Art Video', exact: true })).toBeVisible();
-    await expect(row(page, 3).getByRole('button', { name: /Video-Clip/ })).toHaveAttribute('aria-expanded', 'false');
+    // A video has no chip of its own: its favicon says it.
+    await expect(row(page, 3).getByRole('button', { name: 'Nach Videos filtern', exact: true })).toHaveCount(0);
 
-    // Feedback combines with the video filter
-    await row(page, 3).getByRole('button', { name: 'Nach Feedback filtern', exact: true }).click();
+    // Feedback
+    const feedback = row(page, 3).getByRole('button', { name: 'Nach Feedback filtern', exact: true });
+    await feedback.click();
     expect(queries.at(-1)!.get('feedback')).toBe('true');
-    expect(queries.at(-1)!.get('kind')).toBe('video');
-    await expect(chips(page).getByRole('button')).toHaveCount(2);
-    await video.click();
-    await expect(page.locator('li[data-article-id]')).toHaveCount(1);
-    expect(queries.at(-1)!.has('kind')).toBe(false);
-    await row(page, 3).getByRole('button', { name: 'Nach Feedback filtern', exact: true }).click();
+    await expect(chips(page).getByRole('button')).toHaveCount(1);
+    await feedback.click();
     await expect(page.locator('li[data-article-id]')).toHaveCount(4);
 
     // Summary
@@ -327,7 +318,8 @@ test.describe('row chips and active filters', () => {
     for (const name of ['Nach Kategorie filtern: Eine sehr lange Kategorie mit vielen Wörtern darin', 'Nach Videos filtern', 'Nach Zusammenfassung filtern', 'Nach Feedback filtern']) {
       await expect(item.getByRole('button', { name, exact: true })).toHaveCount(0);
     }
-    for (const name of ['Video', 'Mit Zusammenfassung', 'Favorit']) await expect(item.getByRole('img', { name, exact: true })).toBeVisible();
+    for (const name of ['Mit Zusammenfassung', 'Favorit']) await expect(item.getByRole('img', { name, exact: true })).toBeVisible();
+    await expect(item.getByRole('img', { name: 'Video', exact: true })).toHaveCount(0);
     await expect(item.getByText('Eine sehr lange Kategorie mit vielen Wörtern darin', { exact: true })).toBeVisible();
     // Only the read toggle stays in the collapsed row; the other actions open with the detail.
     await expect(item.getByRole('button', { name: 'Als gelesen markieren', exact: true })).toBeVisible();
@@ -337,9 +329,9 @@ test.describe('row chips and active filters', () => {
     await item.getByRole('button', { name: /Video-Clip/ }).click();
     await expect(item.getByRole('group', { name: 'Aktionen' }).getByRole('button', { name: 'Favorit', exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 900 });
-    const small = (await item.getByRole('button', { name: 'Nach Videos filtern', exact: true }).boundingBox())!;
+    const small = (await item.getByRole('button', { name: 'Nach Zusammenfassung filtern', exact: true }).boundingBox())!;
     expect(small.height).toBeLessThan(44);
-    await expect(item.getByRole('img', { name: 'Video', exact: true })).toHaveCount(0);
+    await expect(item.getByRole('img', { name: 'Mit Zusammenfassung', exact: true })).toHaveCount(0);
   });
 });
 
@@ -446,94 +438,89 @@ test.describe('saved views', () => {
     // No seeded view matches any more.
     await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { pressed: true })).toHaveCount(0);
 
-    await panel.getByRole('textbox', { name: 'Als neue Ansicht speichern' }).fill('Technik');
-    await panel.getByRole('button', { name: 'Speichern', exact: true }).click();
+    // The view chosen last stays the one to save into; the filters now differ from it.
+    await expect(panel.getByRole('region', { name: 'Ansicht' })).toContainText('Die Filter weichen von der gespeicherten Ansicht ab');
+    await panel.getByRole('textbox', { name: 'Name der neuen Ansicht' }).fill('Technik');
+    await panel.getByRole('button', { name: 'Als neue Ansicht speichern', exact: true }).click();
     await expect(panel.getByRole('status')).toHaveText('Ansicht „Technik“ gespeichert.');
     await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Technik' })).toHaveAttribute('aria-pressed', 'true');
     expect(state.views.at(-1)!.filters).toMatchObject({ read: 'unread', tags: [uuid(201), uuid(202)] });
 
-    // Removing one tag offers to overwrite the view in use.
+    // Removing one tag lets the view in use take the changed filters.
+    const saveView = panel.getByRole('button', { name: 'Ansicht speichern', exact: true });
+    await expect(saveView).toBeDisabled();
     await page.getByRole('button', { name: 'Filter entfernen: Schlagwort Sicherheit' }).click();
-    await panel.getByRole('button', { name: '„Technik“ überschreiben' }).click();
-    await expect(panel.getByRole('status')).toHaveText('Ansicht „Technik“ aktualisiert.');
+    await expect(panel.getByRole('region', { name: 'Ansicht' })).toContainText('Die Filter weichen von der gespeicherten Ansicht ab');
+    await saveView.click();
+    await expect(panel.getByRole('status')).toHaveText('Ansicht „Technik“ gespeichert.');
     expect(state.views.at(-1)!.filters.tags).toEqual([uuid(201)]);
     await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Technik' })).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
-test.describe('views editor', () => {
+test.describe('view settings in the filter panel', () => {
   const viewNames = (page: Page) => page.getByRole('group', { name: 'Ansichten' }).getByRole('button');
-  const editorNames = (page: Page) => page.getByRole('region', { name: 'Ansichten bearbeiten' }).getByRole('textbox')
-    .evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value));
+  const section = (page: Page) => page.locator('#filter-panel').getByRole('region', { name: 'Ansicht' });
 
-  test('opens next to the view bar, summarizes each view and closes with Escape', async ({ page }) => {
+  test('the pencil opens the panel at the view in use; it describes it and fits 390px', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const state = await mockReader(page, articles());
     state.views[1]!.filters = viewFilters({ read: 'all', tags: [uuid(201), uuid(202)], sort: 'score', scoreId: uuid(102), direction: 'asc' });
     await page.goto('/');
-    const edit = page.getByRole('button', { name: 'Ansichten bearbeiten' });
-    await edit.click();
-    await expect(edit).toHaveAttribute('aria-expanded', 'true');
-    const editor = page.getByRole('region', { name: 'Ansichten bearbeiten' });
-    const items = editor.getByRole('listitem');
-    await expect(items).toHaveCount(4);
-    await expect(items.nth(0)).toContainText('Start · Ungelesen · Datum absteigend');
-    await expect(items.nth(1)).toContainText('Alle · 2 Schlagwörter · Bewertung Signal aufsteigend');
-    await expect(editor.getByRole('button', { name: 'Ungelesen nach oben' })).toBeDisabled();
-    await expect(editor.getByRole('button', { name: '★ Favoriten nach unten' })).toBeDisabled();
-    for (const button of await editor.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await page.getByRole('button', { name: 'Ansicht bearbeiten' }).click();
+    const name = section(page).getByRole('textbox', { name: 'Name der Ansicht' });
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue('Ungelesen');
+    await expect(section(page)).toContainText('Startansicht · Ungelesen · Datum absteigend');
+    await expect(section(page).getByRole('button', { name: 'In der Leiste nach links' })).toBeDisabled();
+    await viewNames(page).nth(1).click();
+    await expect(name).toHaveValue('Alle');
+    await expect(section(page)).toContainText('Alle · 2 Schlagwörter · Bewertung Signal aufsteigend');
+    for (const button of await section(page).getByRole('button').all()) if (await button.isVisible() && await button.textContent() !== 'Als Startansicht') expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    await page.keyboard.press('Escape');
-    await expect(editor).toHaveCount(0);
-    await expect(edit).toBeFocused();
   });
 
-  test('renames, reorders and deletes views; the bar and the start view follow', async ({ page }) => {
+  test('renames, reorders and deletes the view in use; the bar and the start view follow', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const state = await mockReader(page, articles());
     await page.goto('/');
-    await page.getByRole('button', { name: 'Ansichten bearbeiten' }).click();
-    const editor = page.getByRole('region', { name: 'Ansichten bearbeiten' });
-
-    const name = editor.getByRole('textbox', { name: 'Name der Ansicht Gelesen' });
+    await viewNames(page).nth(2).click();
+    await page.getByRole('button', { name: 'Ansicht bearbeiten' }).click();
+    const name = section(page).getByRole('textbox', { name: 'Name der Ansicht' });
     await name.fill('  Archiv ');
     await name.press('Enter');
-    await expect(editor.getByRole('status')).toHaveText('Umbenannt in „Archiv“.');
+    await expect(section(page).getByRole('status')).toHaveText('Ansicht „Archiv“ gespeichert.');
     await expect(viewNames(page)).toHaveText(['Ungelesen', 'Alle', 'Archiv', '★ Favoriten']);
 
-    await editor.getByRole('button', { name: '★ Favoriten nach oben' }).click();
-    await expect(editor.getByRole('status')).toHaveText('Reihenfolge gespeichert.');
-    await editor.getByRole('button', { name: 'Alle nach oben' }).click();
-    await expect(editor.getByRole('status')).toHaveText('„Alle“ ist jetzt die Startansicht.');
-    await expect(viewNames(page)).toHaveText(['Alle', 'Ungelesen', '★ Favoriten', 'Archiv']);
-    await expect.poll(() => editorNames(page)).toEqual(['Alle', 'Ungelesen', '★ Favoriten', 'Archiv']);
+    await section(page).getByRole('button', { name: 'In der Leiste nach rechts' }).click();
+    await expect(section(page).getByRole('status')).toHaveText('Reihenfolge gespeichert.');
+    await expect(viewNames(page)).toHaveText(['Ungelesen', 'Alle', '★ Favoriten', 'Archiv']);
+    await section(page).getByRole('button', { name: 'Als Startansicht' }).click();
+    await expect(section(page).getByRole('status')).toHaveText('„Archiv“ ist jetzt die Startansicht.');
+    await expect(viewNames(page)).toHaveText(['Archiv', 'Ungelesen', 'Alle', '★ Favoriten']);
+    await expect(section(page)).toContainText('Startansicht');
 
-    // A failed write is reported and the stored order shows again.
+    // A failed write is reported and the stored order stays.
     await page.route('**/api/v1/reader-views/order', route => json(route, { error: { code: 'INTERNAL', message: 'boom', requestId: 'r' } }, 500), { times: 1 });
-    await editor.getByRole('button', { name: 'Archiv nach oben' }).click();
-    await expect(editor.getByRole('alert')).toContainText('Nicht gespeichert');
-    await expect.poll(() => editorNames(page)).toEqual(['Alle', 'Ungelesen', '★ Favoriten', 'Archiv']);
+    await section(page).getByRole('button', { name: 'In der Leiste nach rechts' }).click();
+    await expect(section(page).getByRole('alert')).toContainText('Nicht gespeichert');
+    await expect(viewNames(page)).toHaveText(['Archiv', 'Ungelesen', 'Alle', '★ Favoriten']);
 
     page.once('dialog', dialog => dialog.accept());
-    await editor.getByRole('button', { name: 'Ungelesen löschen' }).click();
-    await expect(editor.getByRole('status')).toHaveText('Ansicht „Ungelesen“ gelöscht.');
-    await expect(viewNames(page)).toHaveText(['Alle', '★ Favoriten', 'Archiv']);
-    expect(state.views.map(view => view.name)).toEqual(['Alle', '★ Favoriten', 'Archiv']);
-
-    // A click outside closes the editor.
-    await page.getByRole('heading', { name: 'Artikel', exact: true }).click();
-    await expect(editor).toHaveCount(0);
+    await section(page).getByRole('button', { name: 'Ansicht löschen' }).click();
+    await expect(section(page).getByRole('status')).toHaveText('Ansicht „Archiv“ gelöscht. Die Filter bleiben eingestellt.');
+    await expect(viewNames(page)).toHaveText(['Ungelesen', 'Alle', '★ Favoriten']);
+    expect(state.views.map(view => view.name)).toEqual(['Ungelesen', 'Alle', '★ Favoriten']);
   });
 
-  test('offline the editor is read-only', async ({ page, context }) => {
+  test('offline the view settings are read-only', async ({ page, context }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await mockReader(page, articles());
     await page.goto('/');
-    await page.getByRole('button', { name: 'Ansichten bearbeiten' }).click();
+    await page.getByRole('button', { name: 'Ansicht bearbeiten' }).click();
     await context.setOffline(true);
-    const editor = page.getByRole('region', { name: 'Ansichten bearbeiten' });
-    await expect(editor.getByRole('textbox', { name: 'Name der Ansicht Alle' })).toBeDisabled();
-    await expect(editor.getByRole('button', { name: 'Alle löschen' })).toBeDisabled();
+    await expect(section(page).getByRole('textbox', { name: 'Name der Ansicht' })).toBeDisabled();
+    await expect(section(page).getByRole('button', { name: 'Ansicht löschen' })).toBeDisabled();
     await context.setOffline(false);
   });
 });
@@ -563,7 +550,6 @@ test.describe('summary markdown', () => {
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
     const summary = page.getByRole('region', { name: 'Zusammenfassung' });
-    await summary.getByRole('button', { name: 'Zusammenfassung', exact: true }).click();
     await expect(summary.getByRole('heading', { name: 'Hauptpunkte', level: 5 })).toBeVisible();
     await expect(summary.locator('strong').first()).toHaveText('TL;DR:');
     await expect(summary.locator('em')).toHaveText('klar');
@@ -603,7 +589,6 @@ test.describe('summary markdown', () => {
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
     const region = page.getByRole('region', { name: 'Zusammenfassung' });
-    await region.getByRole('button', { name: 'Zusammenfassung', exact: true }).click();
     const summary = region.locator('div.space-y-2.break-words');
     await expect(summary.locator('p')).toHaveCount(2);
     await expect(summary.locator('p').first().locator('br')).toHaveCount(1);
@@ -672,29 +657,32 @@ test.describe('list actions bar', () => {
   }
 });
 
-test('the theme switch cycles automatic, light and dark and is kept per device', async ({ page }) => {
+test('the appearance is chosen under Einstellungen › Allgemein and kept per device', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ colorScheme: 'dark' });
   await mockReader(page, articles());
   await page.goto('/');
   const html = page.locator('html');
-  const theme = page.getByRole('button', { name: /^Darstellung:/ });
-  await expect(theme).toHaveAccessibleName('Darstellung: Automatisch');
   await expect(html).toHaveClass(/dark/);
-  await theme.click();
-  await expect(theme).toHaveAccessibleName('Darstellung: Hell');
+  // The menu has no theme switch any more.
+  await expect(page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: /Darstellung/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  const theme = page.getByRole('radiogroup', { name: 'Darstellung' });
+  await expect(theme.getByRole('radio', { name: 'Automatisch' })).toBeChecked();
+  await theme.getByText('Hell', { exact: true }).click();
   await expect(html).not.toHaveClass(/dark/);
-  await theme.click();
-  await expect(theme).toHaveAccessibleName('Darstellung: Dunkel');
+  await theme.getByText('Dunkel', { exact: true }).click();
   await page.emulateMedia({ colorScheme: 'light' });
   await page.reload();
   await expect(html).toHaveClass(/dark/);
-  await expect(page.getByRole('button', { name: 'Darstellung: Dunkel' })).toBeVisible();
-  await page.getByRole('button', { name: 'Darstellung: Dunkel' }).click();
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  await expect(theme.getByRole('radio', { name: 'Dunkel' })).toBeChecked();
+  await theme.getByText('Automatisch', { exact: true }).click();
   await expect(html).not.toHaveClass(/dark/);
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(html).toHaveClass(/dark/);
 });
+
 
 test.describe('grouping', () => {
   const groupBy = async (page: Page, label: string) => {
@@ -751,20 +739,106 @@ test.describe('grouping', () => {
 
   test('score bands group by the chosen score, load more on request and are kept in a saved view', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    // Facts is n % 100 in the mock: 1–39 low, 40–69 mid, 70–99 high.
-    const state = await mockReader(page, Array.from({ length: 20 }, (_, i) => article(i + 75, { title: `Hoch ${i + 75}` })).concat([article(10, { title: 'Niedrig' })]));
+    // Facts is n % 100 in the mock; the default colour bounds are 20/40/60/80.
+    const state = await mockReader(page, Array.from({ length: 20 }, (_, i) => article(i + 80, { title: `Hoch ${i + 80}` })).concat([article(75, { title: 'Gut' }), article(10, { title: 'Niedrig' })]));
     await page.goto('/');
     await groupBy(page, 'Bewertung: Facts');
-    await expect(page.getByRole('heading', { level: 3 })).toHaveText([/Hoch · ab 70\s*,?\s*20/, /Niedrig · unter 40\s*,?\s*1/]);
-    const high = group(page, /^Hoch/);
+    await expect(page.getByRole('heading', { level: 3 })).toHaveText([/^ab 80\s*,?\s*20/, /^60 bis unter 80\s*,?\s*1/, /^unter 20\s*,?\s*1/]);
+    const high = group(page, /^ab 80/);
     await expect(high.locator('li[data-article-id]')).toHaveCount(15);
     await high.getByRole('button', { name: 'Weitere laden (5)' }).click();
     await expect(high.locator('li[data-article-id]')).toHaveCount(20);
     await expect(high.getByRole('button', { name: /Weitere laden/ })).toHaveCount(0);
     await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
-    await page.getByRole('textbox', { name: /Als neue Ansicht speichern/ }).fill('Nach Facts');
-    await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Name der neuen Ansicht' }).fill('Nach Facts');
+    await page.getByRole('button', { name: 'Als neue Ansicht speichern', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Nach Facts' })).toBeVisible();
     expect(state.views.at(-1)!.filters).toMatchObject({ group: 'score', groupScoreId: uuid(101) });
   });
+});
+
+test.describe('article actions', () => {
+  test('"Kategorie & Schlagwörter neu berechnen" asks the server once and says what follows', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    await rowButton(page, /Erster Artikel/).click();
+    await page.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
+    const menu = page.getByRole('menu', { name: 'Weitere Aktionen' });
+    // Without a saved summary the request is the button in the detail, not a menu item.
+    await expect(menu.getByRole('menuitem')).toHaveText([/Kategorie & Schlagwörter neu berechnen/, /Bewertungen neu berechnen/, /Kategorie & Schlagwörter bearbeiten/]);
+    // Arrow keys move inside the menu.
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(menu.getByRole('menuitem', { name: 'Bewertungen neu berechnen' })).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(menu.getByRole('menuitem', { name: 'Kategorie & Schlagwörter neu berechnen' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('status').filter({ hasText: 'Kategorie und Schlagwörter werden neu berechnet, danach die Bewertungen.' })).toBeVisible();
+    expect(state.calls.filter(call => call === `POST /api/v1/articles/${uuid(1)}/reclassify`)).toHaveLength(1);
+  });
+
+  test('scrolling past an open article brings its actions to the bottom edge', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    const state = await mockReader(page, articles());
+    state.summaries[uuid(1)] = { status: 'current', text: Array.from({ length: 30 }, (_, i) => `Absatz ${i + 1} mit etwas Text, damit die Zusammenfassung lang wird.`).join('\n\n'), contentRevision: 1, limitation: null, completedAt: '2026-12-05T10:00:00Z' };
+    await page.goto('/');
+    await rowButton(page, /Erster Artikel/).click();
+    const bar = page.getByRole('toolbar', { name: 'Aktionen für den geöffneten Artikel' });
+    await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toContainText('Absatz 30');
+    await expect(bar).toHaveCount(0);
+    await page.mouse.wheel(0, 900);
+    await expect(bar).toBeVisible();
+    const box = (await bar.boundingBox())!;
+    expect(Math.round(box.y + box.height)).toBe(700);
+    await bar.getByRole('button', { name: 'Favorit', exact: true }).click();
+    await expect(bar.getByRole('button', { name: 'Favorit', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await bar.getByRole('button', { name: 'Artikel einklappen' }).click();
+    await expect(row(page, 1).locator('button[aria-expanded]')).toHaveAttribute('aria-expanded', 'false');
+    await expect(bar).toHaveCount(0);
+  });
+});
+
+test('filters in the URL open the reader filtered; changes follow in the URL, the start view needs none', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const state = await mockReader(page, articles());
+  state.attached[uuid(2)] = [uuid(201)];
+  const queries = await recordLists(page);
+  await page.goto(`/?read=all&tag=${uuid(201)}`);
+  await expect(page.locator('li[data-article-id]')).toHaveCount(1);
+  expect(Object.fromEntries(queries[0]!)).toMatchObject({ read: 'all', tag: uuid(201) });
+  await expect(page.getByRole('list', { name: 'Aktive Filter' })).toContainText('Schlagwort: Kubernetes');
+  await page.getByRole('button', { name: 'Filter entfernen: Schlagwort Kubernetes' }).click();
+  await expect.poll(() => new URL(page.url()).search).toBe('?read=all');
+  await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Alle' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Ungelesen' }).click();
+  await expect.poll(() => new URL(page.url()).search).toBe('');
+});
+
+test('score colours: five levels from the settings, inverted per score', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const state = await mockReader(page, [article(85, { title: 'Hoher Wert' }), article(10, { title: 'Niedriger Wert' })]);
+  await page.goto('/');
+  // Facts is n % 100 in the mock.
+  const facts = (title: RegExp) => rowButton(page, title).locator('span.ring-1', { hasText: /^Facts:/ });
+  await expect(facts(/Hoher Wert/)).toHaveClass(/bg-emerald-50/);
+  await expect(facts(/Niedriger Wert/)).toHaveClass(/bg-red-50/);
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  await page.getByRole('tab', { name: 'Bewertungen & Zusammenfassung' }).click();
+  const colours = page.getByRole('region', { name: 'Farbcodierung' });
+  await expect(colours.getByRole('list', { name: 'Vorschau der Stufen' })).toContainText('Grün: ab 80');
+  await colours.getByLabel('Hellgrün ab', { exact: true }).fill('90');
+  await expect(colours.getByRole('alert')).toContainText('aufsteigen');
+  await expect(colours.getByRole('button', { name: 'Farbcodierung speichern' })).toBeDisabled();
+  await colours.getByLabel('Grün ab', { exact: true }).fill('95');
+  await colours.getByRole('button', { name: 'Farbcodierung speichern' }).click();
+  await expect(colours.getByRole('status')).toContainText('Farbcodierung gespeichert');
+  expect(state.scoreThresholds).toEqual([20, 40, 90, 95]);
+  await page.getByRole('button', { name: /Zurück zur Liste/ }).click();
+  await expect(facts(/Hoher Wert/)).toHaveClass(/bg-amber-50/);
+  // A score where less is better turns the scale around.
+  await page.route('**/api/v1/scores', route => route.fulfill({ json: { items: scoreDefinitions.map(score => score.id === uuid(101) ? { ...score, invertColors: true } : score) } }));
+  await page.reload();
+  await expect(facts(/Niedriger Wert/)).toHaveClass(/bg-emerald-50/);
+  await expect(facts(/Hoher Wert/)).toHaveClass(/bg-amber-50/);
 });

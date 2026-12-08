@@ -53,7 +53,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   try { if (boss) await boss.stop(); if (database) await database.close(); }
-  finally { if (container) docker('rm', '--force', container); }
+  finally { if (container) docker('rm', '--force', '--volumes', container); }
 });
 
 beforeEach(async () => {
@@ -1158,4 +1158,22 @@ it('rolls back retry and descendant retirement when transactional enqueue fails'
   expect((await database.pool.query('select * from processing_tasks where article_id=$1 order by id', [article])).rows).toEqual(before);
   expect((await database.pool.query('select * from pgboss.job order by id')).rows).toEqual(jobsBefore);
   expect((await database.pool.query('select * from usage_ledger order by id')).rows).toEqual(usageBefore);
+});
+
+it('reclassifies from the latest successful preparation with a forced category step and supersedes the unfinished chain', async () => {
+  await database.pool.query('update score_definitions set active=true where id = any($1)', [targets]);
+  const first = await admission.admitPreparedArticle(article, prepare, at);
+  if (first.kind !== 'admitted') throw new Error('admission failed');
+  const again = await admission.reclassify(article, at);
+  if (again.kind !== 'admitted') throw new Error('reclassify failed');
+  const rows = (await database.pool.query('select id,action,state,generation,result from processing_tasks where article_id=$1 order by action,generation', [article])).rows as Array<{ id: string; action: string; state: string; generation: number; result: Record<string, unknown> | null }>;
+  expect(rows.find(row => row.id === first.categoryTaskId)!.state).toBe('superseded');
+  const category = rows.find(row => row.id === again.categoryTaskId)!;
+  expect(category).toMatchObject({ action: 'category', state: 'queued', generation: 2 });
+  expect(category.result).toMatchObject({ forceClassification: true });
+  expect(rows.find(row => row.id === first.categoryTaskId)!.result).not.toHaveProperty('forceClassification');
+  expect(again.scoreTaskIds).toHaveLength(targets.length);
+  expect(await admission.reclassify(randomUUID(), at)).toEqual({ kind: 'needs_input' });
+  const unprepared = (await database.pool.query("insert into articles(context_id,freshrss_id,imported_at,title) select context_id,$2,now(),'raw' from articles where id=$1 returning id", [article, randomUUID()])).rows[0].id as string;
+  expect(await admission.reclassify(unprepared, at)).toEqual({ kind: 'needs_input' });
 });

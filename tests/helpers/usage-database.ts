@@ -13,11 +13,11 @@ export async function createUsageDatabase() {
     if (!port) throw new Error('Unexpected PostgreSQL port');
     database = createDatabase(`postgresql://postgres:disposable-test-only@127.0.0.1:${port[1]}/feedrafter_test`);
     for (let i = 0; i < 100; i++) {
-      try { await database.pool.query('select 1'); return { ...database, async dispose() { try { await database!.close(); } finally { docker('rm', '--force', container); } } }; } catch { await delay(200); }
+      try { await database.pool.query('select 1'); return { ...database, async dispose() { try { await database!.close(); } finally { docker('rm', '--force', '--volumes', container); } } }; } catch { await delay(200); }
     }
     throw new Error('Disposable PostgreSQL did not become ready');
   } catch (error) {
-    try { if (database) await database.close(); } finally { docker('rm', '--force', container); }
+    try { if (database) await database.close(); } finally { docker('rm', '--force', '--volumes', container); }
     throw error;
   }
 }

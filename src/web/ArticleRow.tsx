@@ -1,18 +1,19 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { safeLink, type Article } from './api';
 import { ArticleScores, type ListScoreResult } from './ArticleScores';
 import { dateText } from './format';
 import type { Filters, OnFilter, ScoreOption } from './data';
-import { BookmarkIcon, ExternalLinkIcon, MailCheckIcon, MailIcon, MailOpenIcon, PlayIcon, SendIcon, SparklesIcon, StarIcon } from './icons';
+import { BookmarkIcon, ChevronIcon, ExternalLinkIcon, MailCheckIcon, MailIcon, MailOpenIcon, SendIcon, SparklesIcon, StarIcon } from './icons';
 import type { KarakeepState } from './api';
 import { SourceIcon } from './SourceIcon';
+import type { ScoreThresholds } from '../shared/grouping';
 import { useWide } from './media';
 
 type Props = {
   article: Article; expanded: boolean;
   /** Prefix for element IDs when the same article is shown more than once (grouped by tag). */
   domId?: string; online: boolean; busy: boolean; sourceName: string; sourceIcon: string | null; filters: Filters; onFilter: OnFilter;
-  scores: ListScoreResult[] | undefined; scoresFailed: boolean; definitions: ScoreOption[];
+  scores: ListScoreResult[] | undefined; scoresFailed: boolean; definitions: ScoreOption[]; thresholds: ScoreThresholds;
   onToggle(id: string): void; onRead(article: Article): void; onFavorite(article: Article): void; onMail(article: Article): void;
   selected: boolean; onSelect(article: Article, selected: boolean): void;
   /** Absent while Karakeep is not configured: the row then shows no Karakeep action. */
@@ -35,6 +36,27 @@ function FilterChip({ label, aria, pressed, disabled, tone, ring, onClick }: { l
   </button>;
 }
 
+/** Height of the sticky app header: the row header counts as gone once it slides under it. */
+const appHeader = 60;
+
+/**
+ * True while an expanded article is being read past its header: the header is above the viewport (under the app header)
+ * and the article itself still on screen. Then the row actions float at the bottom edge.
+ */
+function useScrolledPast(active: boolean, header: RefObject<HTMLElement | null>, item: RefObject<HTMLElement | null>) {
+  const [past, setPast] = useState(false);
+  useEffect(() => {
+    const top = header.current; const body = item.current;
+    if (!active || !top || !body || typeof IntersectionObserver === 'undefined') { setPast(false); return; }
+    let gone = false; let shown = true;
+    const watchHeader = new IntersectionObserver(([entry]) => { if (entry) gone = !entry.isIntersecting && entry.boundingClientRect.top < appHeader; setPast(gone && shown); }, { rootMargin: `-${appHeader}px 0px 0px 0px` });
+    const watchItem = new IntersectionObserver(([entry]) => { if (entry) shown = entry.isIntersecting; setPast(gone && shown); }, { rootMargin: `-${appHeader}px 0px -96px 0px` });
+    watchHeader.observe(top); watchItem.observe(body);
+    return () => { watchHeader.disconnect(); watchItem.disconnect(); setPast(false); };
+  }, [active, header, item]);
+  return past;
+}
+
 /** Small state icon for the compact meta line on narrow screens, where the action buttons sit in the detail. */
 function Status({ label, tone, children }: { label: string; tone: string; children: ReactNode }) {
   return <span role="img" aria-label={label} className={`inline-flex shrink-0 [&_svg]:size-3.5 ${tone}`}>{children}</span>;
@@ -45,8 +67,9 @@ function Status({ label, tone, children }: { label: string; tone: string; childr
  * the original. When expanded, the detail follows below a divider; the accent stripe spans title and detail.
  * Narrow screens get a compact row: one plain meta line with state icons, scores as dots behind the title and only the
  * read toggle beside it; the other actions open with the detail, the filters live there and in the filter panel.
+ * While an expanded article is scrolled past its header, its actions float at the bottom edge of the screen.
  */
-export function ArticleRow({ article, domId = article.id, expanded, online, busy, sourceName, sourceIcon, filters, onFilter, scores, scoresFailed, definitions, onToggle, onRead, onFavorite, onMail, selected, onSelect, karakeep, children }: Props) {
+export function ArticleRow({ article, domId = article.id, expanded, online, busy, sourceName, sourceIcon, filters, onFilter, scores, scoresFailed, definitions, thresholds, onToggle, onRead, onFavorite, onMail, selected, onSelect, karakeep, children }: Props) {
   const panelId = `article-panel-${domId}`;
   const titleId = `article-title-${domId}`;
   const link = safeLink(article.url);
@@ -56,6 +79,14 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
   const date = dateText(article.publishedAt || article.importedAt);
   const scoresUnavailable = !scores && (!online || scoresFailed);
   const wide = useWide();
+  const header = useRef<HTMLDivElement>(null);
+  const item = useRef<HTMLLIElement>(null);
+  const floating = useScrolledPast(expanded, header, item);
+  const readButton = <button type="button" aria-label="Als gelesen markieren" aria-describedby={titleId} aria-pressed={article.isRead} disabled={disabled} onClick={() => onRead(article)}
+    title={article.isRead ? 'Gelesen – als ungelesen markieren' : 'Ungelesen – als gelesen markieren'}
+    className={`${quiet} ${article.isRead ? 'text-slate-500' : 'text-orange-600'}`}>
+    {article.isRead ? <MailOpenIcon /> : <MailIcon />}
+  </button>;
   const actions = <>
     <button type="button" aria-label="Favorit" aria-describedby={titleId} aria-pressed={article.isFavorite} disabled={disabled} onClick={() => onFavorite(article)}
       title={article.isFavorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}
@@ -82,8 +113,8 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
       ? <a href={link} target="_blank" rel="noopener noreferrer" aria-label={`Original öffnen: ${title}`} title="Original öffnen (neuer Tab)" className={`${quiet} text-brand-700`}><ExternalLinkIcon /></a>
       : <span aria-hidden="true" className="size-11 shrink-0 sm:size-9" />}
   </>;
-  return <li className={`border-b border-l-4 border-b-slate-200 last:border-b-0 ${expanded ? 'border-l-brand-600 bg-brand-50/40' : selected ? 'border-l-transparent bg-brand-50/30' : 'border-l-transparent bg-surface'}`} data-article-id={article.id}>
-    <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start sm:items-center">
+  return <li className={`border-b border-l-4 border-b-slate-200 last:border-b-0 ${expanded ? 'border-l-brand-600 bg-brand-50/40' : selected ? 'border-l-transparent bg-brand-50/30' : 'border-l-transparent bg-surface'}`} ref={item} data-article-id={article.id}>
+    <div ref={header} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start sm:items-center">
       <label title={selected ? 'Auswahl aufheben' : 'Auswählen'} className="flex w-11 cursor-pointer items-start justify-center self-stretch pt-3 sm:items-center sm:pt-0">
         <input type="checkbox" checked={selected} onChange={event => onSelect(article, event.target.checked)} aria-describedby={titleId}
           aria-label="Auswählen" className="size-5 cursor-pointer accent-brand-700" />
@@ -97,7 +128,6 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
           </button> : <span className="inline-flex min-h-7 items-center gap-1.5 font-medium"><SourceIcon src={null} />{sourceName}</span>}
           <span aria-hidden="true">·</span><span>{date}</span>
           {article.category && <FilterChip label={article.category.label} aria={`Nach Kategorie filtern: ${article.category.label}`} pressed={filters.categories.includes(article.category.id)} disabled={!online} tone="bg-brand-50 text-brand-800" ring="ring-brand-100" onClick={() => onFilter({ categories: [article.category!.id] })} />}
-          {article.kind === 'video' && <FilterChip label="Video" aria="Nach Videos filtern" pressed={filters.kind === 'video'} disabled={!online} tone="bg-violet-50 text-violet-800" ring="ring-violet-200" onClick={() => onFilter({ kind: 'video' })} />}
           {article.hasSummary && <FilterChip label="Zusammenfassung" aria="Nach Zusammenfassung filtern" pressed={filters.summary === 'with'} disabled={!online} tone="bg-sky-50 text-sky-800" ring="ring-sky-200" onClick={() => onFilter({ summary: 'with' })} />}
           {article.hasFeedback && <FilterChip label="Feedback" aria="Nach Feedback filtern" pressed={filters.feedback === 'with'} disabled={!online} tone="bg-emerald-50 text-emerald-900" ring="ring-emerald-200" onClick={() => onFilter({ feedback: 'with' })} />}
         </div> : <div className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
@@ -106,7 +136,6 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
           <span aria-hidden="true">·</span><span className="shrink-0">{date}</span>
           {article.category && <><span aria-hidden="true">·</span><span className="min-w-0 shrink-[3] truncate text-brand-800">{article.category.label}</span></>}
           <span className="ml-auto flex shrink-0 items-center gap-1 pl-1">
-            {article.kind === 'video' && <Status label="Video" tone="text-violet-700"><PlayIcon /></Status>}
             {article.hasSummary && <Status label="Mit Zusammenfassung" tone="text-sky-700"><SparklesIcon /></Status>}
             {article.isFavorite && <Status label="Favorit" tone="text-amber-600"><StarIcon filled /></Status>}
             {article.mailState === 'selected' && <Status label="Für Mail vorgemerkt" tone="text-brand-700"><SendIcon /></Status>}
@@ -118,24 +147,30 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
           className="block min-h-11 w-full min-w-0 cursor-pointer pb-2 text-left sm:min-h-8 sm:pb-0">
           <span className={`mt-0.5 block break-words text-[0.98rem] leading-snug sm:mt-1 ${article.isRead ? 'font-normal text-slate-500' : 'font-semibold text-slate-900'}`}>
             <span id={titleId}>{title}</span>
-            {!wide && <>{' '}<ArticleScores dots scores={scores} definitions={definitions} unavailable={scoresUnavailable} /></>}
+            {!wide && <>{' '}<ArticleScores dots scores={scores} definitions={definitions} thresholds={thresholds} unavailable={scoresUnavailable} /></>}
           </span>
           {wide && <span className="mt-2 flex flex-wrap items-center gap-1.5">
-            <ArticleScores scores={scores} definitions={definitions} unavailable={scoresUnavailable} />
+            <ArticleScores scores={scores} definitions={definitions} thresholds={thresholds} unavailable={scoresUnavailable} />
           </span>}
         </button>
       </div>
       <div className="flex items-center gap-0.5 pt-1 pr-1 sm:pt-0 sm:pr-3">
-        <button type="button" aria-label="Als gelesen markieren" aria-describedby={titleId} aria-pressed={article.isRead} disabled={disabled} onClick={() => onRead(article)}
-          title={article.isRead ? 'Gelesen – als ungelesen markieren' : 'Ungelesen – als gelesen markieren'}
-          className={`${quiet} ${article.isRead ? 'text-slate-500' : 'text-orange-600'}`}>
-          {article.isRead ? <MailOpenIcon /> : <MailIcon />}
-        </button>
+        {readButton}
         {wide && actions}
       </div>
     </div>
     {expanded && <section id={panelId} aria-labelledby={titleId} className="mr-4 ml-3 border-t border-slate-300 pt-4 pb-5 sm:mr-5 sm:ml-11">
       {children?.(wide ? null : <div role="group" aria-label="Aktionen" className="-my-1 flex items-center gap-1">{actions}</div>)}
     </section>}
+    {floating && <div role="toolbar" aria-label="Aktionen für den geöffneten Artikel"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-surface/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_12px_rgba(15,23,42,0.12)] backdrop-blur">
+      <div className="mx-auto flex max-w-5xl items-center gap-0.5 px-3 py-2 sm:px-6">
+        <button type="button" onClick={() => header.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })} title="Zum Anfang des Artikels"
+          className="min-h-11 min-w-0 flex-1 truncate rounded-lg px-1 text-left text-sm font-medium text-slate-900 hover:bg-slate-100 sm:min-h-9">{title}</button>
+        {readButton}{actions}
+        <button type="button" aria-label="Artikel einklappen" title="Einklappen" onClick={() => { onToggle(article.id); header.current?.scrollIntoView({ block: 'nearest' }); }}
+          className={`${quiet} text-slate-600`}><span className="-rotate-90"><ChevronIcon /></span></button>
+      </div>
+    </div>}
   </li>;
 }

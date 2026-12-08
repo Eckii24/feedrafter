@@ -19,7 +19,7 @@ beforeAll(async () => {
   for (let i = 0; i < 100; i++) { try { await database.pool.query('select 1'); break; } catch { await delay(200); } }
   await migrateDatabase(database.pool);
 }, 30000);
-afterAll(async () => { try { if (database) await database.close(); } finally { if (container) docker('rm', '--force', container); } });
+afterAll(async () => { try { if (database) await database.close(); } finally { if (container) docker('rm', '--force', '--volumes', container); } });
 
 it('assigns manually with revision fencing, serialized changes, archived history and no side effects', async () => {
   const imports = new ImportStore(database.db);

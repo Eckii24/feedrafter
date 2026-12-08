@@ -15,7 +15,7 @@ function harness(overrides: Record<string, unknown> = {}, publish: unknown = { a
   const input = {
     basis: { taskId: 'task', executionToken: 'token', articleId: 'a', generation: 1, prerequisiteId: null, contentRevision: 1, contentText: 'body', assignmentRevision: 0, catalogEpoch: 1 },
     title: 'title', content: 'body', categories: [{ id: 'one', label: 'One' }, { id: fallback, label: 'Fallback' }],
-    currentCategoryId: fallback, sourceDefault: { categoryId: sourceCategory, tagIds: [tag] }, classifier: model, signal, ...overrides,
+    currentCategoryId: fallback, forced: false, sourceDefault: { categoryId: sourceCategory, tagIds: [tag] }, classifier: model, signal, ...overrides,
   };
   const run = () => categorize('task', 'token', { ai, inputs: { loadResult: async () => ({ kind: 'loaded', input }) } as never, catalog: { publishCategoryCandidate } as never, tasks: { updateOwnedTask } as never, model, signal });
   return { ai, publishCategoryCandidate, updateOwnedTask, run };
@@ -48,4 +48,15 @@ it('reports a superseded default when the publication fence rejects the basis', 
   expect(await f.run()).toEqual({ kind: 'superseded' });
   expect(f.ai.classify).not.toHaveBeenCalled();
   expect(f.updateOwnedTask).toHaveBeenCalledWith('task', 'token', expect.objectContaining({ state: 'superseded', errorCode: 'stale_basis' }));
+});
+
+it('asks again on an explicit recalculation, but keeps the assigned category when the answer is unsure', async () => {
+  const sure = harness({ currentCategoryId: 'one', forced: true, sourceDefault: { categoryId: null, tagIds: [] }, categories: [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }, { id: fallback, label: 'Fallback' }] });
+  sure.ai.classify.mockResolvedValue({ kind: 'completed', value: { answers: { category: { type: 'choice', choice: 'two', confidence: 1, probabilities: { one: 0, two: 1, [fallback]: 0 } } }, usage: null } } as never);
+  expect(await sure.run()).toEqual({ kind: 'published' });
+  expect(sure.publishCategoryCandidate).toHaveBeenCalledWith(expect.objectContaining({ categoryId: 'two', categoryOrigin: 'classifier' }), expect.any(Date));
+  const unsure = harness({ currentCategoryId: 'one', forced: true, sourceDefault: { categoryId: null, tagIds: [] } });
+  unsure.ai.classify.mockResolvedValue({ kind: 'completed', value: { answers: { category: { type: 'choice', choice: 'one', confidence: 0.2, probabilities: { one: 0.4, [fallback]: 0.6 } } }, usage: null } } as never);
+  expect(await unsure.run()).toEqual({ kind: 'published' });
+  expect(unsure.publishCategoryCandidate).toHaveBeenCalledWith(expect.objectContaining({ categoryId: 'one', categoryOrigin: 'existing_assignment' }), expect.any(Date));
 });

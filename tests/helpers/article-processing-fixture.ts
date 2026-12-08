@@ -41,7 +41,7 @@ export async function articleProcessingFixture(importArticle?: (database: Return
         try { await app?.close(); }
         finally {
           try { await boss?.stop(); }
-          finally { try { await database?.close(); } finally { if (container) { docker('rm', '--force', container); container = ''; } } }
+          finally { try { await database?.close(); } finally { if (container) { docker('rm', '--force', '--volumes', container); container = ''; } } }
         }
       }
     }

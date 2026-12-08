@@ -1,10 +1,10 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { article, mockReader, scoreDefinitions, uuid } from '../helpers/reader-mock';
+import { menuAction, openHistory, toggleRaw } from '../helpers/reader-ui';
 
 const first = uuid(1);
 const row = (page: Page, n: number) => page.locator(`li[data-article-id="${uuid(n)}"]`);
 const open = (page: Page, title: RegExp) => page.getByRole('button', { name: title }).click();
-const raw = (page: Page) => page.getByRole('button', { name: 'Rohtext anzeigen' }).click();
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body });
 const articles = () => [article(1, { title: 'Erster Artikel' }), article(2, { title: 'Zweiter Artikel' })];
 const processingTask = (id: number, action: string, state: string, errorCode: string | null = null, generation = 1) =>
@@ -21,36 +21,41 @@ test.describe('reader behaviour', () => {
     expect(state.calls.filter(call => call.endsWith('/summary'))).toHaveLength(0);
     await open(page, /Erster Artikel/);
     const summary = page.getByRole('region', { name: 'Zusammenfassung' });
-    const disclosure = summary.getByRole('button', { name: 'Zusammenfassung', exact: true });
+    // A saved summary is open at once and can be collapsed with the keyboard or a click.
+    const disclosure = summary.locator('summary');
     const text = summary.getByText('Gespeicherte Zusammenfassung', { exact: true });
-    await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
-    await expect(text).toBeHidden();
-    await disclosure.press('Enter');
     await expect(text).toBeVisible();
+    await disclosure.press('Enter');
+    await expect(text).toBeHidden();
     await disclosure.press('Space');
-    await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    await expect(text).toBeVisible();
+    await disclosure.click();
     await expect(text).toBeHidden();
     await disclosure.click();
     await expect(summary).toContainText('Erstellt');
     await expect(summary.getByRole('button', { name: /Zusammenfassung (neu )?anfordern/ })).toHaveCount(0);
-    const more = page.locator('details').filter({ has: page.getByText('Weitere Aktionen', { exact: true }) });
-    const retry = more.getByRole('button', { name: 'Zusammenfassung neu anfordern' });
-    await expect(retry).toBeHidden();
-    await more.getByText('Weitere Aktionen', { exact: true }).click();
+    const menu = page.getByRole('button', { name: 'Weitere Aktionen', exact: true });
+    const retry = page.getByRole('menuitem', { name: 'Zusammenfassung neu anfordern' });
+    await expect(retry).toHaveCount(0);
+    await menu.click();
     await expect(retry).toBeEnabled();
+    await expect(retry).toHaveAccessibleDescription(/erneut an die KI-Dienste/);
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeFocused();
     state.summaries[first] = { status: 'outdated', text: 'Gespeicherte Zusammenfassung', contentRevision: 1, limitation: null, completedAt: '2026-01-02T03:04:05.000Z' };
     await page.evaluate(id => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), first);
-    await expect(summary).toContainText('Veraltet');
+    await expect(summary).toContainText('veraltet');
     state.summaries[first] = { status: 'limited', text: 'Gespeicherte Zusammenfassung', contentRevision: 1, limitation: 'Ersatzquelle', completedAt: '2026-01-02T03:04:05.000Z' };
     await page.evaluate(id => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), first);
     await expect(summary).toContainText('Grundlage: Ersatzquelle');
     await context.setOffline(true);
-    await expect(summary).toContainText('Nur online verfügbar.');
+    await expect(summary).toContainText('Zusammenfassung nur online verfügbar.');
+    await menu.click();
     await expect(retry).toBeDisabled();
     await context.setOffline(false);
   });
 
-  test('summary retry confirmation stays next to the retry action', async ({ page }) => {
+  test('summary retry confirmation appears with the summary it repeats', async ({ page }) => {
     const state = await mockReader(page, articles());
     const saved = { status: 'current' as const, text: 'Gespeicherte Zusammenfassung', contentRevision: 1, limitation: null, completedAt: '2026-01-02T03:04:05.000Z' };
     state.summaries[first] = saved;
@@ -65,15 +70,16 @@ test.describe('reader behaviour', () => {
     });
     await page.goto('/');
     await open(page, /Erster Artikel/);
-    const more = page.locator('details').filter({ has: page.getByText('Weitere Aktionen', { exact: true }) });
-    await more.getByText('Weitere Aktionen', { exact: true }).click();
-    await more.getByRole('button', { name: 'Zusammenfassung neu anfordern' }).click();
-    const confirm = more.getByRole('alertdialog', { name: 'Wiederholung bestätigen' });
+    await menuAction(page, 'Zusammenfassung neu anfordern');
+    const summary = page.getByRole('region', { name: 'Zusammenfassung' });
+    const confirm = summary.getByRole('alertdialog', { name: 'Wiederholung bestätigen' });
     await expect(confirm).toBeVisible();
     expect(requests).toEqual([{}]);
     await confirm.getByRole('button', { name: 'Trotzdem erneut anfordern' }).click();
     await expect(confirm).toBeHidden();
-    await expect(more.getByRole('button', { name: 'Zusammenfassung läuft…' })).toBeDisabled();
+    await expect(summary).toContainText('Zusammenfassung wird erstellt');
+    await page.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: 'Zusammenfassung läuft…' })).toBeDisabled();
     expect(requests).toEqual([{}, { confirmRetry: true }]);
   });
 
@@ -205,14 +211,14 @@ test.describe('reader behaviour', () => {
     for (const [content, expectation] of contents) {
       current = content;
       await page.evaluate(id => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), first);
-      await raw(page);
+      await toggleRaw(page);
       await expect(page.getByRole('region', { name: 'Rohtext' })).toContainText(expectation);
-      await page.getByRole('button', { name: 'Rohtext ausblenden' }).click();
+      await toggleRaw(page);
     }
     await expect(page.getByRole('region', { name: 'Rohtext' })).toBeHidden();
     current = { status: 'available', text: 'Absatz 120', revision: 0, quality: 'uncertain', limitation: null, capturedAt: '2026-12-05T10:00:00Z' };
     await page.evaluate(id => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), first);
-    await raw(page);
+    await toggleRaw(page);
     await expect(page.getByRole('region', { name: 'Rohtext' })).toContainText('Absatz 120');
     await expect(page.getByRole('region', { name: 'Rohtext' })).toContainText('Qualität unsicher');
   });
@@ -227,6 +233,7 @@ test.describe('reader behaviour', () => {
     });
     await page.goto('/');
     await open(page, /Erster Artikel/);
+    await openHistory(page);
     await page.getByRole('button', { name: 'Artikel verarbeiten' }).click();
     await expect(page.getByText('Verarbeitung angenommen. Das Ergebnis erscheint, sobald sie fertig ist.')).toBeVisible();
     fail = true;
@@ -243,12 +250,16 @@ test.describe('reader behaviour', () => {
     await page.route(`**/api/v1/articles/${first}/pipeline/retry`, route => { posts.push(route.request().postDataJSON()); return json(route, { kind: 'admitted' }, 202); });
     await page.goto('/');
     await open(page, /Erster Artikel/);
+    // Something failed: the collapsed history says so in its summary line.
+    await expect(page.getByRole('region', { name: 'Verlauf' }).locator('summary')).toContainText('Teilweise fehlgeschlagen');
+    await openHistory(page);
     const retry = page.getByRole('button', { name: 'Kategorie und Bewertung wiederholen' });
     await retry.click();
     await expect(page.getByText('Wiederholung angenommen.')).toBeVisible();
     expect(posts).toEqual([{ failedTaskId: uuid(611) }]);
     await page.reload();
     await open(page, /Erster Artikel/);
+    await openHistory(page);
     await expect(page.getByRole('button', { name: 'Kategorie und Bewertung wiederholen' })).toBeDisabled();
     await expect(page.getByText('Gesperrt, bis ein neuer Versuch im Verlauf erscheint.').first()).toBeVisible();
     expect(posts).toHaveLength(1);
@@ -263,7 +274,7 @@ test.describe('reader behaviour', () => {
     await page.route(`**/api/v1/articles/${first}/scores/retry`, route => { posts.push(route.request().postDataJSON()); return json(route, { result: 'ok' }, 202); });
     await page.goto('/');
     await open(page, /Erster Artikel/);
-    await page.getByRole('region', { name: 'Verarbeitung' }).getByText('Alle Schritte', { exact: true }).click();
+    await openHistory(page);
     await page.getByRole('button', { name: 'Bewertung wiederholen' }).click();
     await expect(page.getByText('Neue Bewertung angenommen.')).toBeVisible();
     expect(posts).toEqual([{ failedTaskId: uuid(621) }]);
@@ -275,6 +286,7 @@ test.describe('reader behaviour', () => {
     await page.route(`**/api/v1/articles/${first}/processing`, route => json(route, { eligibility: 'ineligible', tasks: [] }));
     await page.goto('/');
     await open(page, /Ohne Adresse/);
+    await openHistory(page);
     await expect(page.getByText('Nur Artikel und Videos mit Adresse können verarbeitet werden.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Artikel verarbeiten' })).toHaveCount(0);
   });
@@ -326,11 +338,10 @@ test.describe('reader behaviour', () => {
     await page.route(`**/api/v1/articles/${first}/reevaluations`, route => json(route, { error: { code: 'INVALID_REQUEST', message: 'Keine Konfiguration', requestId: 'r' } }, 400));
     await page.goto('/');
     await open(page, /Erster Artikel/);
-    await page.getByText('Weitere Aktionen').click();
-    const region = page.getByRole('region', { name: 'Score reevaluation' });
-    await region.getByRole('button', { name: 'Neu bewerten' }).click();
-    await expect(region).toContainText('Neubewertung abgelehnt: Keine Konfiguration');
-    await expect(region).not.toContainText('angenommen');
+    await menuAction(page, 'Bewertungen neu berechnen');
+    const notice = page.getByRole('status').filter({ hasText: 'Abgelehnt: Keine Konfiguration' });
+    await expect(notice).toBeVisible();
+    await expect(notice).not.toContainText('neu berechnet');
   });
 
   test('a late reevaluation answer cannot appear after switching articles', async ({ page }) => {
@@ -344,15 +355,11 @@ test.describe('reader behaviour', () => {
     });
     await page.goto('/');
     await open(page, /Erster Artikel/);
-    await page.getByText('Weitere Aktionen').click();
-    await page.getByRole('region', { name: 'Score reevaluation' }).getByRole('button', { name: 'Neu bewerten' }).click();
+    await menuAction(page, 'Bewertungen neu berechnen');
     await open(page, /Zweiter Artikel/);
-    await page.getByText('Weitere Aktionen', { exact: true }).click();
     release();
     await page.waitForTimeout(300);
-    await expect(page.getByRole('region', { name: 'Score reevaluation' })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Score reevaluation' })).not.toContainText('Generation 2');
-    await expect(page.getByRole('region', { name: 'Score reevaluation' })).not.toContainText(uuid(701));
+    await expect(page.getByRole('region', { name: 'Zweiter Artikel' })).not.toContainText('neu berechnet');
   });
 
   test('a failed content retry is sent once and stays fenced after reload', async ({ page }) => {
@@ -364,11 +371,13 @@ test.describe('reader behaviour', () => {
     await page.route(`**/api/v1/articles/${first}/processing/retry`, route => { posts.push(route.request().postDataJSON()); return json(route, { kind: 'queued', prepareTaskId: uuid(632) }, 202); });
     await page.goto('/');
     await open(page, /Erster Artikel/);
+    await openHistory(page);
     await page.getByRole('button', { name: 'Inhalt erneut abrufen' }).click();
     await expect(page.getByText('Neuer Abruf angenommen.')).toBeVisible();
     expect(posts).toEqual([{ failedTaskId: uuid(631) }]);
     await page.reload();
     await open(page, /Erster Artikel/);
+    await openHistory(page);
     await expect(page.getByRole('button', { name: 'Inhalt erneut abrufen' })).toBeDisabled();
     expect(posts).toHaveLength(1);
   });
@@ -381,6 +390,7 @@ test.describe('reader behaviour', () => {
     await page.route(`**/api/v1/articles/${first}/processing`, route => json(route, { eligibility: 'already_started', tasks: [old, newer] }));
     await page.goto('/');
     await open(page, /Erster Artikel/);
+    await openHistory(page);
     await expect(page.getByRole('button', { name: 'Kategorie und Bewertung wiederholen' })).toHaveCount(0);
   });
 
@@ -390,12 +400,11 @@ test.describe('reader behaviour', () => {
     await page.route(`**/api/v1/articles/${first}/reevaluations`, route => route.abort());
     await page.goto('/');
     await open(page, /Erster Artikel/);
-    await page.getByText('Weitere Aktionen').click();
-    const region = page.getByRole('region', { name: 'Score reevaluation' });
-    await region.getByRole('button', { name: 'Neu bewerten' }).click();
-    await expect(region).toContainText('Neubewertung nicht bestätigt.');
+    await menuAction(page, 'Bewertungen neu berechnen');
+    await expect(page.getByRole('status').filter({ hasText: 'Nicht bestätigt. Die Anfrage kam eventuell an' })).toBeVisible();
     await context.setOffline(true);
-    await expect(region.getByRole('button', { name: 'Neu bewerten' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: 'Bewertungen neu berechnen' })).toBeDisabled();
     await context.setOffline(false);
   });
 
@@ -414,7 +423,7 @@ test.describe('reader behaviour', () => {
     await page.route(`**/api/v1/articles/${first}/category`, route => json(route, { error: { code: 'INTERNAL', message: 'boom', requestId: 'r' } }, 500));
     await page.goto('/');
     await open(page, /Erster Artikel/);
-    await page.getByRole('button', { name: 'Kategorie & Schlagwörter bearbeiten' }).click();
+    await menuAction(page, 'Kategorie & Schlagwörter bearbeiten');
     await page.getByRole('combobox', { name: 'Kategorie' }).selectOption(uuid(302));
     await expect(page.getByRole('alert')).toContainText('Kategorie nicht gespeichert');
     await expect(page.getByRole('combobox', { name: 'Kategorie' })).toHaveValue(uuid(301));

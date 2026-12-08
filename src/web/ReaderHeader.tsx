@@ -2,13 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityButton, ActivityPanel } from './ActivityControl';
 import type { Tone } from './activity';
 import type { Activity } from './api';
-import { DownloadIcon, MenuIcon, MonitorIcon, MoonIcon, RefreshIcon, SettingsIcon, SunIcon } from './icons';
-import { nextTheme, themeText, type ThemeMode } from './theme';
+import { DownloadIcon, MenuIcon, RefreshIcon, SettingsIcon } from './icons';
 
 type Props = {
   summary: { tone: Tone; label: string }; activity: Activity | null; activityFailed: boolean;
   online: boolean; importing: boolean; listStale: boolean; refreshing: boolean;
-  theme: ThemeMode; onTheme(mode: ThemeMode): void;
   onImport(): void; onSettings(): void; onRefresh(): void;
 };
 
@@ -16,11 +14,10 @@ const iconButton = 'relative grid size-11 shrink-0 place-items-center rounded-lg
 /** Icon and label in the mobile menu; icon only (label for assistive technology and as tooltip) in the desktop bar. */
 const headerButton = 'relative inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium hover:bg-white/10 disabled:opacity-50 sm:min-w-11 sm:justify-center sm:px-0';
 const desktopHidden = 'sm:sr-only';
-const themeIcon = { system: <MonitorIcon />, light: <SunIcon />, dark: <MoonIcon /> };
 /** Amber dot: the list changed since it was loaded. */
 const StaleDot = () => <span aria-hidden="true" className="absolute top-2 right-2 size-2.5 rounded-full bg-amber-300 ring-2 ring-header" />;
 
-export function ReaderHeader({ summary, activity, activityFailed, online, importing, listStale, refreshing, theme, onTheme, onImport, onSettings, onRefresh }: Props) {
+export function ReaderHeader({ summary, activity, activityFailed, online, importing, listStale, refreshing, onImport, onSettings, onRefresh }: Props) {
   const [panel, setPanel] = useState<'menu' | 'activity' | null>(null);
   const header = useRef<HTMLElement>(null);
   const menu = useRef<HTMLButtonElement>(null);
@@ -57,19 +54,15 @@ export function ReaderHeader({ summary, activity, activityFailed, online, import
       <nav id="reader-navigation" aria-label="Hauptnavigation"
         className={`${menuOpen ? 'flex' : 'hidden'} absolute inset-x-2 top-full z-40 mt-2 min-w-0 flex-col gap-1 rounded-xl bg-header p-2 shadow-xl sm:static sm:mt-0 sm:flex sm:flex-row sm:items-center sm:gap-2 sm:p-0 sm:shadow-none`}>
         <ActivityButton summary={summary} open={panel === 'activity'} onToggle={() => panel === 'activity' ? closeActivity() : setPanel('activity')} />
-        <button type="button" className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg bg-header-accent px-3 text-sm font-semibold text-header hover:bg-header-accent-hover disabled:opacity-50"
-          disabled={!online || importing} onClick={() => { if (menuOpen) { setPanel(null); menu.current?.focus(); } onImport(); }}><DownloadIcon />Importieren</button>
         <button type="button" className={headerButton} aria-label={refreshLabel} title={`${refreshLabel} (ab Seite 1)`} disabled={!online || refreshing}
           onClick={() => { if (menuOpen) { setPanel(null); menu.current?.focus(); } onRefresh(); }}>
           <RefreshIcon /><span aria-hidden="true" className={desktopHidden}>Aktualisieren</span>{listStale && <StaleDot />}
         </button>
-        <button type="button" className={headerButton} aria-label={`Darstellung: ${themeText[theme]}`} title={`Darstellung: ${themeText[theme]} – wechseln zu ${themeText[nextTheme[theme]]}`}
-          onClick={() => onTheme(nextTheme[theme])}>
-          {themeIcon[theme]}<span aria-hidden="true" className={desktopHidden}>Darstellung: {themeText[theme]}</span>
-        </button>
         <button id="nav-settings" type="button" className={headerButton} title="Einstellungen" onClick={onSettings}>
           <SettingsIcon /><span className={desktopHidden}>Einstellungen</span>
         </button>
+        <button type="button" className="order-last inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg bg-header-accent px-3 text-sm font-semibold text-header hover:bg-header-accent-hover disabled:opacity-50"
+          disabled={!online || importing} onClick={() => { if (menuOpen) { setPanel(null); menu.current?.focus(); } onImport(); }}><DownloadIcon />Importieren</button>
       </nav>
       {panel === 'activity' && <ActivityPanel activity={activity} failed={activityFailed} onClose={closeActivity} />}
     </div>

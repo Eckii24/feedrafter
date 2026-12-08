@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Article } from './api';
-import type { ScoreBand } from '../shared/grouping';
+import type { ScoreBand, ScoreLevel, ScoreThresholds } from '../shared/grouping';
 import type { Filters } from './filters';
 import type { Group, GroupEntry } from './grouped';
 import { ChevronIcon } from './icons';
+import { levelDot, levelRange } from './score-colors';
 
 const noneText: Record<'category' | 'source' | 'tag', string> = { category: 'Ohne Kategorie', source: 'Ohne Quelle', tag: 'Ohne Schlagwörter' };
-const bandText: Record<ScoreBand, string> = { high: 'Hoch · ab 70', mid: 'Mittel · 40 bis unter 70', low: 'Niedrig · unter 40', none: 'Ohne Wert' };
 // The same colours as the score dots and badges of the rows.
-const bandDot: Record<ScoreBand, string> = { high: 'bg-emerald-500', mid: 'bg-amber-400', low: 'bg-slate-400', none: 'ring-1 ring-inset ring-slate-400' };
+const bandDot = (band: ScoreBand, invert: boolean) => band === 'none' ? 'ring-1 ring-inset ring-slate-400' : levelDot(Number(band) as ScoreLevel, invert);
 
-export function groupLabel(by: Filters['group'], group: Group): string {
-  if (by === 'score') return bandText[group.id as ScoreBand];
+export function groupLabel(by: Filters['group'], group: Group, thresholds: ScoreThresholds): string {
+  if (by === 'score') return group.id === 'none' ? 'Ohne Wert' : levelRange(Number(group.id) as ScoreLevel, thresholds);
   if (group.id === null) return noneText[by as keyof typeof noneText];
   return group.label?.trim() || (by === 'source' ? 'Unbenannte Quelle' : 'Ohne Namen');
 }
@@ -43,21 +43,21 @@ export function useCollapsedGroups(filters: Filters) {
 }
 
 type Props = {
-  filters: Filters; groups: Group[]; entries: Record<string, GroupEntry>; collapsed: Set<string>; online: boolean;
+  filters: Filters; thresholds: ScoreThresholds; invert: boolean; groups: Group[]; entries: Record<string, GroupEntry>; collapsed: Set<string>; online: boolean;
   onToggle(key: string): void; onLoad(key: string, more?: boolean): void;
   renderRow(article: Article, groupKey: string): ReactNode;
 };
 
 /** The grouped reader list: one collapsible card per group, its header sticky below the app header. */
-export function GroupedList({ filters, groups, entries, collapsed, online, onToggle, onLoad, renderRow }: Props) {
+export function GroupedList({ filters, thresholds, invert, groups, entries, collapsed, online, onToggle, onLoad, renderRow }: Props) {
   return <div className="mt-2 space-y-3">
-    {groups.filter(group => group.count > 0).map(group => <GroupSection key={group.key} group={group} label={groupLabel(filters.group, group)} band={filters.group === 'score' ? group.id as ScoreBand : null}
+    {groups.filter(group => group.count > 0).map(group => <GroupSection key={group.key} group={group} label={groupLabel(filters.group, group, thresholds)} band={filters.group === 'score' ? bandDot(group.id as ScoreBand, invert) : null}
       entry={entries[group.key]} open={!collapsed.has(group.key)} online={online} onToggle={() => onToggle(group.key)} onLoad={onLoad} renderRow={renderRow} />)}
   </div>;
 }
 
 function GroupSection({ group, label, band, entry, open, online, onToggle, onLoad, renderRow }: {
-  group: Group; label: string; band: ScoreBand | null; entry: GroupEntry | undefined; open: boolean; online: boolean;
+  group: Group; label: string; band: string | null; entry: GroupEntry | undefined; open: boolean; online: boolean;
   onToggle(): void; onLoad(key: string, more?: boolean): void; renderRow(article: Article, groupKey: string): ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
@@ -81,7 +81,7 @@ function GroupSection({ group, label, band, entry, open, online, onToggle, onLoa
       <button type="button" aria-expanded={open} aria-controls={id} onClick={onToggle}
         className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-50">
         <span aria-hidden="true" className={`text-slate-500 transition-transform ${open ? 'rotate-90' : ''}`}><ChevronIcon /></span>
-        {band && <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${bandDot[band]}`} />}
+        {band && <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${band}`} />}
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium tabular-nums text-slate-600"><span className="sr-only">, </span>{group.count}<span className="sr-only"> Artikel</span></span>
       </button>

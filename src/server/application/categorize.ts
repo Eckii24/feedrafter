@@ -33,7 +33,7 @@ export async function categorize(taskId: string, executionToken: string, { input
   if (loaded.kind === 'not_owned') return { kind: 'ownership_lost' };
   if (loaded.kind === 'stale_basis') return settle('superseded', 'stale_basis');
   if (loaded.kind === 'configuration_required' || loaded.kind === 'prerequisite_required' || loaded.kind === 'missing_selected_content' || loaded.kind === 'content_not_usable' || loaded.kind === 'invalid_handoff') return settle('needs_input', loaded.kind);
-  const { basis, title, content, categories, classifier, currentCategoryId, sourceDefault } = loaded.input;
+  const { basis, title, content, categories, classifier, currentCategoryId, sourceDefault, forced } = loaded.input;
   if (!content?.trim() || basis.contentRevision === 0) return settle('needs_input', 'missing_selected_content');
   const categoryIds = categories.map(c => c.id);
   const allowed = new Set(categoryIds);
@@ -47,7 +47,9 @@ export async function categorize(taskId: string, executionToken: string, { input
     return published ? { kind: 'published' } : settle('superseded', 'stale_basis');
   };
   // An assigned category (manual or earlier) is authoritative: keep it without the source default or classifier.
-  if (currentCategoryId !== fallbackCategoryId && allowed.has(currentCategoryId)) return publish(currentCategoryId, 'existing_assignment');
+  // An explicit recalculation (`forced`) asks again, but an unsure answer below keeps the assigned category.
+  const assigned = currentCategoryId !== fallbackCategoryId && allowed.has(currentCategoryId);
+  if (assigned && !forced) return publish(currentCategoryId, 'existing_assignment');
   if (sourceDefault.categoryId !== null) return publish(sourceDefault.categoryId, 'source_default');
   const criteria = Object.fromEntries(categories.map(c => [c.id, c.label]));
   let request: ClassificationRequest | null;
@@ -79,5 +81,6 @@ export async function categorize(taskId: string, executionToken: string, { input
   const probability = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
   if (!answers || typeof answers !== 'object' || Array.isArray(answers) || Object.keys(answers).length !== 1 || !Object.hasOwn(answers, 'category') || !answer || answer.type !== 'choice' || typeof answer.choice !== 'string' || !allowed.has(answer.choice) || !probability(answer.confidence) || !answer.probabilities || typeof answer.probabilities !== 'object' || Array.isArray(answer.probabilities) || Object.keys(answer.probabilities).length !== categoryIds.length || categoryIds.some(id => !Object.hasOwn(answer.probabilities, id)) || !Object.values(answer.probabilities).every(probability)) return settle('failed', 'invalid_category_answer');
   const categoryId = answer.probabilities[answer.choice]! >= 0.7 && answer.confidence >= 0.7 ? answer.choice : fallbackCategoryId;
+  if (assigned && categoryId === fallbackCategoryId) return publish(currentCategoryId, 'existing_assignment');
   return publish(categoryId, 'classifier');
 }

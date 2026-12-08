@@ -46,6 +46,8 @@ function createState(articles: MockArticle[]) {
     sources: [{ id: uuid(401), title: 'Quelle Eins', iconUrl: `/api/v1/sources/${uuid(401)}/icon` as string | null }],
     /** Saved reader views (GET/POST/PATCH/DELETE /api/v1/reader-views); the first is the start view. Seeded like migration 0022. */
     views: defaultViews(),
+    /** Lower bounds of the score colour levels (GET/PUT /api/v1/settings/score-colors). */
+    scoreThresholds: [20, 40, 60, 80] as number[],
     tags: [{ id: uuid(201), label: 'Kubernetes', archivedAt: null }, { id: uuid(202), label: 'Sicherheit', archivedAt: null }, { id: uuid(203), label: 'Altlast', archivedAt: '2026-01-01T00:00:00Z' }],
     categories: [{ id: uuid(301), label: 'Technik', archivedAt: null }, { id: uuid(302), label: 'Politik', archivedAt: null }],
     attached: {} as Record<string, string[]>,
@@ -150,7 +152,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       if (by === 'source') return [`source:${item.sourceId ?? 'none'}`];
       if (by === 'tag') { const ids = state.attached[item.id] ?? []; return ids.length ? ids.map(id => `tag:${id}`) : ['tag:none']; }
       const value = scoreRows(state, item.id).find(row => row.scoreTargetId === scoreId)?.value ?? null;
-      return [`score:${scoreId}:${value === null ? 'none' : value >= 70 ? 'high' : value >= 40 ? 'mid' : 'low'}`];
+      return [`score:${scoreId}:${value === null ? 'none' : [20, 40, 60, 80].filter(bound => value >= bound).length}`];
     };
     if (method === 'GET' && path === '/api/v1/articles') {
       const limit = Number(url.searchParams.get('limit') ?? 50);
@@ -162,6 +164,10 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       const all = matching().filter(item => !group || groupKeys(item, by, scoreId).includes(group));
       const items = all.slice(offset, offset + limit);
       return json({ items: items.map(withSummaryFlag), nextCursor: group && offset + limit < all.length ? String(offset + limit) : null });
+    }
+    if (path === '/api/v1/settings/score-colors') {
+      if (method === 'PUT') state.scoreThresholds = (body as { thresholds: number[] }).thresholds;
+      return json({ thresholds: state.scoreThresholds });
     }
     if (method === 'GET' && path === '/api/v1/article-groups') {
       const by = url.searchParams.get('by') ?? '';
@@ -176,7 +182,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
         return null;
       };
       const items = by === 'score'
-        ? ['high', 'mid', 'low', 'none'].map(band => ({ key: `score:${scoreId}:${band}`, id: band, label: null, count: counts.get(`score:${scoreId}:${band}`) ?? 0 }))
+        ? ['4', '3', '2', '1', '0', 'none'].map(band => ({ key: `score:${scoreId}:${band}`, id: band, label: null, count: counts.get(`score:${scoreId}:${band}`) ?? 0 }))
         : [...counts].map(([key, count]) => ({ key, id: key.endsWith(':none') ? null : key.split(':')[1]!, label: label(key), count }))
           .sort((a, b) => Number(a.id === null) - Number(b.id === null) || (a.label ?? '').localeCompare(b.label ?? ''));
       return json({ items, truncated: false });
@@ -211,7 +217,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       const sort = url.searchParams.get('sort') ?? 'name';
       const direction = url.searchParams.get('direction') === 'desc' ? -1 : 1;
       const rows = items().filter(entry => entry.label.toLowerCase().includes(query) && (url.searchParams.get('includeArchived') !== 'false' || !entry.archivedAt))
-        .map(entry => ({ id: entry.id, label: entry.label, archivedAt: entry.archivedAt, manualOffset: state.offsets[entry.id] ?? 0, weight: weightOf(type, entry.id), positive: votesOf(type, entry.id).filter(v => v.value === 1).length, negative: votesOf(type, entry.id).filter(v => v.value === -1).length }));
+        .map(entry => ({ id: entry.id, label: entry.label, archivedAt: entry.archivedAt, manualOffset: state.offsets[entry.id] ?? 0, weight: weightOf(type, entry.id), positive: votesOf(type, entry.id).filter(v => v.value === 1).length, negative: votesOf(type, entry.id).filter(v => v.value === -1).length , articleCount: type === 'tag' ? state.articles.filter(article => (state.attached[article.id] ?? []).includes(entry.id)).length : type === 'source' ? state.articles.filter(article => article.sourceId === entry.id).length : state.articles.filter(article => article.category?.id === entry.id).length}));
       rows.sort((a, b) => direction * (sort === 'name' ? a.label.localeCompare(b.label) : (a[sort as 'weight' | 'positive' | 'negative'] - b[sort as 'weight' | 'positive' | 'negative'])) || a.id.localeCompare(b.id));
       return json({ asOf: new Date(now).toISOString(), halfLifeDays: state.halfLifeDays, items: rows.slice(0, Number(url.searchParams.get('limit') ?? 50)), nextCursor: null });
     }
@@ -351,6 +357,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
         return json({ ok: true });
       }
       if (method === 'POST' && rest === 'reevaluations') return json({ tasks: [] }, 202);
+      if (method === 'POST' && rest === 'reclassify') return json({ kind: 'admitted', categoryTaskId: uuid(9001), tagsTaskId: uuid(9002), scoreTaskIds: [] }, 202);
     }
     return json({ error: { code: 'NOT_FOUND', message: `Unmocked ${method} ${path}`, requestId: 'r' } }, 404);
   });

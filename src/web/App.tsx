@@ -11,9 +11,10 @@ import { CheckIcon, RefreshIcon } from './icons';
 import { pullThreshold, usePullToRefresh } from './pull';
 import { ReaderHeader } from './ReaderHeader';
 import { SettingsPage } from './SettingsPage';
+import { filtersFromSearch, filtersToSearch } from './filters';
 import { useTheme } from './theme';
 import { Toolbar } from './Toolbar';
-import { defaultFilters, message, toggleFilters, useActivity, useArticleList, useCatalogOptions, useListScores, useReaderViews, useScoreOptions, useSources, type Filters, type OnFilter, type ReaderView } from './data';
+import { defaultFilters, message, sameFilters, toggleFilters, useActivity, useArticleList, useCatalogOptions, useListScores, useReaderViews, useScoreOptions, useScoreThresholds, useSources, type Filters, type OnFilter, type ReaderView } from './data';
 import { useLiveUpdates, useOnline, type Changes } from './live';
 import { useKarakeep } from './useKarakeep';
 
@@ -23,7 +24,8 @@ export default function App() {
   const online = useOnline();
   const [theme, setTheme] = useTheme();
   const [view, setView] = useState<View>('reader');
-  const [filters, setFilters] = useState<Filters>(defaultFilters);
+  // Filters in the URL (a bookmark, a reload, "Artikel anzeigen" in the settings) win over the start view.
+  const [filters, setFilters] = useState<Filters>(() => filtersFromSearch(window.location.search) ?? defaultFilters);
   // The first saved view is the start view. The list waits until the views arrived or failed.
   const views = useReaderViews(online);
   // The view last chosen; it can be overwritten with the current filters.
@@ -34,7 +36,15 @@ export default function App() {
     setDefaultsApplied(true);
     const start = views.views[0];
     if (start && filters === defaultFilters) { setFilters(start.filters); setViewId(start.id); }
+    else setViewId(views.views.find(view => sameFilters(view.filters, filters))?.id ?? null);
   }
+  // The URL follows the filters (replacing, not adding history entries); the start view needs no parameters.
+  useEffect(() => {
+    if (!defaultsApplied) return;
+    const start = views.views[0];
+    const search = start && sameFilters(start.filters, filters) ? '' : filtersToSearch(filters);
+    if (search !== window.location.search.replace(/^\?/, '')) window.history.replaceState(window.history.state, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`);
+  }, [filters, defaultsApplied, views.views]);
   const [cursors, setCursors] = useState<string[]>([]);
   // In-place reloads: bump these instead of clearing state, so page and scroll stay put.
   const [reload, setReload] = useState(0);
@@ -70,6 +80,7 @@ export default function App() {
   const { activity, failed: activityFailed } = useActivity(online && reader, pulse);
   const sources = useSources(online && reader, optionsVersion);
   const scoreOptions = useScoreOptions(online && reader, optionsVersion);
+  const thresholds = useScoreThresholds(online && reader, optionsVersion);
   const catalog = useCatalogOptions(online && reader, optionsVersion);
   // The server marks an article read when it accepts a Karakeep request; mirror that in the row.
   const karakeep = useKarakeep(online, id => patchArticle(id, { isRead: true }));
@@ -142,6 +153,15 @@ export default function App() {
   const sourceIcon = (id: string | null) => sources.find(source => source.id === id)?.iconUrl ?? null;
   const summary = activitySummary(activity, activityFailed, online, live);
 
+  /** From the settings: the reader with every article (read or not) matching `next`, e.g. one source. */
+  function showArticles(next: Partial<Filters>) {
+    const target = { ...defaultFilters, read: 'all' as const, ...next };
+    setFilters(target);
+    setViewId(views.views.find(view => sameFilters(view.filters, target))?.id ?? null);
+    setCursors([]); setNotice('');
+    backToReader();
+    window.scrollTo(0, 0);
+  }
   function selectView(view: ReaderView) {
     setFilters(view.filters);
     setViewId(view.id);
@@ -265,7 +285,7 @@ export default function App() {
     }
   }
 
-  if (view === 'settings') return <div className="min-h-screen bg-slate-100 text-slate-900"><SettingsPage online={online} onBack={backToReader} /></div>;
+  if (view === 'settings') return <div className="min-h-screen bg-slate-100 text-slate-900"><SettingsPage online={online} onBack={backToReader} onShowArticles={showArticles} theme={theme} onTheme={setTheme} /></div>;
 
   const visibleGroups = (grouped.groups ?? []).filter(group => group.count > 0);
   const allCollapsed = visibleGroups.length > 0 && visibleGroups.every(group => collapsedGroups.collapsed.has(group.key));
@@ -278,7 +298,7 @@ export default function App() {
     return <ArticleRow key={group === null ? item.id : `${group}:${item.id}`} domId={group === null ? item.id : `${group.replace(/[^a-zA-Z0-9-]/g, '-')}-${item.id}`}
       article={item} expanded={expanded} online={online} busy={!!busy[item.id]}
       sourceName={sourceName(item.sourceId)} sourceIcon={sourceIcon(item.sourceId)} filters={filters} onFilter={onFilter}
-      scores={scores} scoresFailed={group === null ? listScores.failed : grouped.scoresFailed} definitions={scoreOptions.active}
+      scores={scores} scoresFailed={group === null ? listScores.failed : grouped.scoresFailed} definitions={scoreOptions.active} thresholds={thresholds}
       onToggle={id => toggleExpanded(id, group)} onRead={article => void toggleRead(article)} onFavorite={article => void toggleFavorite(article)} onMail={article => void toggleMail(article)}
       selected={selected.has(item.id)} onSelect={selectArticle}
       karakeep={karakeep.available || karakeep.stateOf(item) !== 'none' ? { state: karakeep.stateOf(item), canSave: karakeep.canSave(item), busy: !!karakeep.submitting[item.id], onSave: article => void karakeep.save(article.id) } : undefined}>
@@ -292,7 +312,7 @@ export default function App() {
   const pager = 'inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 bg-surface px-3 font-medium disabled:opacity-50';
   return <div className="min-h-screen bg-slate-100 text-slate-900">
     <ReaderHeader summary={summary} activity={activity} activityFailed={activityFailed} online={online} importing={importing}
-      listStale={listStale} refreshing={listLoading || !defaultsApplied} onRefresh={refreshList} theme={theme} onTheme={setTheme}
+      listStale={listStale} refreshing={listLoading || !defaultsApplied} onRefresh={refreshList}
       onImport={() => void startImport()} onSettings={() => setView('settings')} />
     {pull > 0 && <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 z-20 flex justify-center" style={{ top: `${3.5 + pull / 16}rem` }}>
       <span className={`grid size-10 place-items-center rounded-full bg-surface shadow-md ring-1 ring-slate-200 ${pull >= pullThreshold ? 'text-brand-700' : 'text-slate-400'}`}
@@ -322,7 +342,7 @@ export default function App() {
         {grouping ? <>
           {grouped.error && <p role="alert" className="mt-2 text-sm text-red-800">{grouped.error}</p>}
           {grouped.groups && visibleGroups.length === 0 && emptyList}
-          {grouped.groups && <GroupedList filters={filters} groups={grouped.groups} entries={grouped.entries} collapsed={collapsedGroups.collapsed} online={online}
+          {grouped.groups && <GroupedList filters={filters} thresholds={thresholds} invert={!!scoreOptions.active.find(score => score.id === filters.groupScoreId)?.invertColors} groups={grouped.groups} entries={grouped.entries} collapsed={collapsedGroups.collapsed} online={online}
             onToggle={collapsedGroups.toggle} onLoad={grouped.load} renderRow={(item, group) => row(item, group)} />}
           {grouped.truncated && <p className="mt-2 text-sm text-slate-600">Es gibt mehr Gruppen; angezeigt werden die größten. Grenze die Liste mit Filtern weiter ein, um die übrigen zu sehen.</p>}
         </> : <>

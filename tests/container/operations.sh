@@ -11,7 +11,7 @@ data_dump=$(mktemp)
 data="$prefix-data"
 restored_data="$prefix-restored-data"
 cleanup() {
-  docker rm -f "$app" "$db" >/dev/null 2>&1 || true
+  docker rm -f -v "$app" "$db" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   docker volume rm "$data" "$restored_data" >/dev/null 2>&1 || true
   rm -f "$dump" "$data_dump"
@@ -58,14 +58,14 @@ docker exec "$app" sh -c 'printf fixture-data > /data/fixture'
 docker exec "$app" node -e 'const q=require("node:http").request({host:"127.0.0.1",port:3000,path:"/api/v1/articles/00000000-0000-4000-8000-000000000002",method:"PATCH",headers:{host:"localhost:3000",origin:"http://localhost:3000","content-type":"application/json"}},r=>{r.resume();if(r.statusCode!==200)process.exitCode=1});q.on("error",()=>process.exitCode=1);q.end(JSON.stringify({isRead:true}))'
 docker stop -t 40 "$app" >/dev/null
 [ "$(docker inspect -f '{{.State.ExitCode}}' "$app")" = 0 ]
-docker rm "$app" >/dev/null
+docker rm -v "$app" >/dev/null
 start
 wait_http
 request /api/v1/articles/00000000-0000-4000-8000-000000000002 | grep '"isRead":true' >/dev/null
 docker exec "$app" sh -c 'test "$(cat /data/fixture)" = fixture-data'
 docker stop -t 40 "$app" >/dev/null
 [ "$(docker inspect -f '{{.State.ExitCode}}' "$app")" = 0 ]
-docker rm "$app" >/dev/null
+docker rm -v "$app" >/dev/null
 # Quiescent database dump and restore into a new empty database.
 docker exec "$db" pg_dump -U postgres -d feedrafter_test -Fc > "$dump"
 docker run --rm "${common[@]}" --entrypoint tar "$image" -C /data -cf - . > "$data_dump"

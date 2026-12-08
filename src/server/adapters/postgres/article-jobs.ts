@@ -250,12 +250,24 @@ export class ArticleJobs extends CatalogStore {
     return this.admitPreparedArticleInternal(articleId, prepareTaskId, at, true);
   }
 
+  /**
+   * Explicit "Kategorie & Schlagwörter neu berechnen": a new category → tags → scores chain from the latest
+   * successful preparation. The category step asks again instead of keeping the assigned category; tags are added.
+   */
+  async reclassify(articleId: string, at: Date) {
+    if (!uuid.test(articleId)) return { kind: 'not_found' as const };
+    const [latest] = await this.db.select({ id: processingTasks.id, state: processingTasks.state }).from(processingTasks)
+      .where(and(eq(processingTasks.articleId, articleId), eq(processingTasks.action, 'prepare'))).orderBy(sql`${processingTasks.generation} desc`).limit(1);
+    if (!latest || latest.state !== 'succeeded') return { kind: 'needs_input' as const };
+    return this.admitPreparedArticleInternal(articleId, latest.id, at, false, undefined, true);
+  }
+
   async retryFailedPipeline(articleId: string, failedTaskId: string, at: Date) {
     if (!uuid.test(failedTaskId)) return { kind: 'not_eligible' as const };
     return this.admitPreparedArticleInternal(articleId, '', at, false, failedTaskId.toLowerCase());
   }
 
-  private async admitPreparedArticleInternal(articleId: string, prepareTaskId: string, at: Date, firstTimeOnly: boolean, failedTaskId?: string) {
+  private async admitPreparedArticleInternal(articleId: string, prepareTaskId: string, at: Date, firstTimeOnly: boolean, failedTaskId?: string, forceClassification = false) {
     if (!(at instanceof Date) || !Number.isFinite(at.getTime())) throw new Error('Invalid admission timestamp');
     if (!uuid.test(articleId)) return { kind: 'not_found' as const };
     if (!failedTaskId && !uuid.test(prepareTaskId)) return { kind: 'needs_input' as const };
@@ -378,7 +390,7 @@ export class ArticleJobs extends CatalogStore {
         requiredHandoff: { taskId: tagsTaskId, generation: tagsGeneration, action: 'tags' }, requiredBasis: null }, 'scores');
       if (!root || !tags || !score) throw new Error('Invalid chain metadata');
       await tx.insert(processingTasks).values({ id: categoryTaskId, articleId: article.id, action: 'category', generation: categoryGeneration,
-        state: 'queued', prerequisiteId: prepare.id, result: { articleChain: root, ...(failedTaskId ? { explicitPipelineRetry: { version: 1, previousTaskId: failedTaskId } } : {}) }, createdAt: at, updatedAt: at });
+        state: 'queued', prerequisiteId: prepare.id, result: { articleChain: root, ...(failedTaskId ? { explicitPipelineRetry: { version: 1, previousTaskId: failedTaskId } } : {}), ...(forceClassification ? { forceClassification: true } : {}) }, createdAt: at, updatedAt: at });
       await tx.insert(processingTasks).values({ id: tagsTaskId, articleId: article.id, action: 'tags', generation: tagsGeneration,
         state: 'waiting_dependency', prerequisiteId: categoryTaskId, result: { articleChain: tags }, createdAt: at, updatedAt: at });
       const scoreTaskIds = targets.map(() => randomUUID());

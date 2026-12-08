@@ -48,7 +48,7 @@ beforeAll(async () => {
   ids = await store.importPage(context.id, Array.from({ length: 6 }, (_, i) => ({ ...entry, id: `mail-${i}` })), new Date());
   app = await buildHttpApp({ db: database.db, pool: database.pool, origin: 'http://localhost:3000', trustedProxies: [] });
 }, 30000);
-afterAll(async () => { try { if (app) await app.close(); if (database) await database.close(); } finally { if (container) docker('rm', '--force', container); } });
+afterAll(async () => { try { if (app) await app.close(); if (database) await database.close(); } finally { if (container) docker('rm', '--force', '--volumes', container); } });
 
 describe('mail queue contract', () => {
   it('validates API, preserves read state, exposes bounded ordered content, and acknowledges mixed input idempotently', async () => {

@@ -1,40 +1,43 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { createPortal } from 'react-dom';
 import { fallbackCategoryId } from '../shared/taxonomy';
 import { mutation, request } from './api';
 import { loadPreferences, type Preference } from './preferences';
 import { changedParts, clearParts, parseOffset, type CatalogDraft } from './settings-logic';
-import { archivedBadge, catalogError, CreateForm, decimal, field, input, NoteText, offlineNotice, offsetError, primary, protectedBadge, SaveBar, SectionHeader, secondary, useCatalogWrites } from './settings-ui';
+import { archivedBadge, catalogError, CreateForm, decimal, Fact, field, input, Modal, NoteText, offlineNotice, offsetError, primary, protectedBadge, SectionHeader, secondary, SortSelect, useCatalogWrites, type ShowArticles } from './settings-ui';
 import { TagPolicySettings, useTagPolicy } from './TagPolicySettings';
 import { TagSettings } from './TagSettings';
-import { OffsetToggle, Votes } from './Weighting';
+import { Votes } from './Weighting';
 
 type Category = { id: string; label: string; archivedAt: string | null };
-/** Props shared by both sections: only one editor is open on the whole tab, so one save bar suffices. */
-export type SectionProps = { online: boolean; openId: string | null; onOpen: (id: string | null) => void; barSlot: HTMLElement | null };
+/** Props shared by both sections: one entry is open on the whole tab; editing happens in a dialog. */
+export type SectionProps = { online: boolean; openId: string | null; onOpen: (id: string | null) => void; onShowArticles: ShowArticles };
 
-/** Categories and tags as compact lists; a click opens one inline editor with every setting of the entry. */
-export function CatalogSettings({ online, revision }: { online: boolean; revision: number }) {
+/** Categories and tags as sortable lists; a row opens its values read-only, "Bearbeiten" opens a dialog. */
+export function CatalogSettings({ online, revision, onShowArticles }: { online: boolean; revision: number; onShowArticles: ShowArticles }) {
   const [open, setOpen] = useState<{ kind: 'category' | 'tag'; id: string } | null>(null);
-  const [barSlot, setBarSlot] = useState<HTMLElement | null>(null);
   const [activeTags, setActiveTags] = useState<number | null>(null);
   const tagPolicy = useTagPolicy(online);
   const openIn = (kind: 'category' | 'tag') => open?.kind === kind ? open.id : null;
   const onOpen = (kind: 'category' | 'tag') => (id: string | null) => setOpen(id ? { kind, id } : null);
   return <div className="space-y-10">
     {!online && <p role="status" className={offlineNotice}>Offline. Änderungen am Katalog sind nicht möglich.</p>}
-    <CategorySection online={online} revision={revision} openId={openIn('category')} onOpen={onOpen('category')} barSlot={barSlot} />
-    <TagSettings online={online} revision={revision} openId={openIn('tag')} onOpen={onOpen('tag')} barSlot={barSlot} policy={tagPolicy.policy} onActiveTags={setActiveTags} />
+    <CategorySection online={online} revision={revision} openId={openIn('category')} onOpen={onOpen('category')} onShowArticles={onShowArticles} />
+    <TagSettings online={online} revision={revision} openId={openIn('tag')} onOpen={onOpen('tag')} onShowArticles={onShowArticles} policy={tagPolicy.policy} onActiveTags={setActiveTags} />
     <TagPolicySettings online={online} activeTags={activeTags} state={tagPolicy} />
-    <div ref={setBarSlot} />
   </div>;
 }
 
-function CategorySection({ online, revision, openId, onOpen, barSlot }: SectionProps & { revision: number }) {
+type CategorySort = 'name' | 'articles' | 'votes' | 'weight';
+const categorySortText: Record<CategorySort, string> = { name: 'Name', articles: 'Artikel', votes: 'Stimmen', weight: 'Gewicht' };
+const collator = new Intl.Collator('de', { sensitivity: 'base' });
+
+function CategorySection({ online, revision, openId, onOpen, onShowArticles }: SectionProps & { revision: number }) {
   const [items, setItems] = useState<Category[]>([]);
   const [prefs, setPrefs] = useState<Record<string, Preference>>({});
   const [loadError, setLoadError] = useState('');
   const [drafts, setDrafts] = useState<Record<string, CatalogDraft>>({});
+  const [editId, setEditId] = useState<string | null>(null);
+  const [sort, setSort] = useState<CategorySort>('name');
   const sequence = useRef(0);
   const load = useCallback(async () => {
     const current = ++sequence.current;
@@ -62,8 +65,12 @@ function CategorySection({ online, revision, openId, onOpen, barSlot }: SectionP
   const path = (id: string) => `/api/v1/categories/${encodeURIComponent(id)}`;
   const savedOf = (item: Category) => ({ label: item.label, manualOffset: prefs[item.id]?.manualOffset });
   const nameField = (id: string) => `category-panel-${id}-label`;
-  const focusName = (id: string) => () => document.getElementById(nameField(id));
+  const editButton = (id: string) => `category-edit-${id}`;
   const create = (label: string) => write(async () => { await request('/api/v1/categories', mutation('POST', { label })); return 'Kategorie angelegt.'; }, { id: 'create' });
+  const close = (id: string) => {
+    setEditId(null); setDrafts(current => clearParts(current, id, ['label', 'offset']));
+    requestAnimationFrame(() => document.getElementById(editButton(id))?.focus());
+  };
   function save(item: Category, event: FormEvent) {
     event.preventDefault();
     const draft = drafts[item.id] ?? {};
@@ -95,64 +102,77 @@ function CategorySection({ online, revision, openId, onOpen, barSlot }: SectionP
         if (savedAny) await load();
         throw new Error(`${item.label}: nicht gespeichert – ${failed.join('; ')}. Deine Eingabe bleibt erhalten.`);
       }
+      setEditId(null);
       return `Kategorie „${label}“ gespeichert.`;
-    }, { id: item.id, focus: focusName(item.id) });
+    }, { id: item.id, focus: ok => document.getElementById(ok ? editButton(item.id) : nameField(item.id)) });
   }
-  const archive = (item: Category) => write(async () => { await request(path(item.id), mutation('PATCH', { archived: true })); return `Kategorie „${item.label}“ archiviert.`; }, { id: `${item.id}:actions`, focus: focusName(item.id) });
+  const archive = (item: Category) => {
+    if (!window.confirm(`Kategorie „${item.label}“ archivieren? Sie wird dann nicht mehr vergeben; bisherige Zuordnungen bleiben.`)) return;
+    void write(async () => { await request(path(item.id), mutation('PATCH', { archived: true })); setEditId(null); return `Kategorie „${item.label}“ archiviert.`; },
+      { id: `${item.id}:actions`, focus: () => document.getElementById(editButton(item.id)) });
+  };
 
-  const openItem = items.find(item => item.id === openId);
-  const openDirty = openItem ? changedParts(savedOf(openItem), drafts[openItem.id] ?? {}).length > 0 : false;
+  const stats = (pref: Preference | undefined) => pref ? { articles: pref.articleCount, votes: pref.positive + pref.negative, weight: pref.weight } : { articles: 0, votes: 0, weight: 0 };
+  const sorted = [...items].sort((a, b) => (sort === 'name' ? 0 : stats(prefs[b.id])[sort] - stats(prefs[a.id])[sort]) || collator.compare(a.label, b.label));
 
   return <section aria-labelledby="categories-heading" className="space-y-3">
-    <SectionHeader id="categories-heading" title="Kategorien" description="Öffne eine Kategorie, um Name, Gewicht und Stimmen zu bearbeiten."
+    <SectionHeader id="categories-heading" title="Kategorien" description="Öffne eine Kategorie für Gewicht, Stimmen und ihre Artikel."
       help="Jeder Artikel hat genau eine Kategorie. Archivieren verhindert neue Zuordnungen; bisherige bleiben erhalten. „Nicht zugeordnet“ dient als Auffangkategorie und kann nicht archiviert werden."
       action={<CreateForm label="Neue Kategorie" trigger="Kategorie" button="Kategorie anlegen" disabled={locked} error={notes.create?.text} create={create} />} />
+    {items.length > 1 && <SortSelect id="category-sort" value={sort} options={categorySortText} onChange={value => setSort(value as CategorySort)} />}
     <NoteText note={status} />
     {loadError && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-red-800">{loadError}</p>
       <button type="button" disabled={!online} onClick={() => void load()} className={secondary}>Erneut laden</button></div>}
     {items.length === 0 && !loadError && <p className="text-sm text-slate-500">Noch keine Kategorien.</p>}
-    {items.length > 0 && <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-sm">{items.map(item => {
+    {items.length > 0 && <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-sm">{sorted.map(item => {
       const isOpen = openId === item.id;
       const panelId = `category-panel-${item.id}`;
       const draft = drafts[item.id] ?? {};
       const dirty = changedParts(savedOf(item), draft).length > 0;
       const pref = prefs[item.id];
+      const fallback = item.id === fallbackCategoryId;
       return <li key={item.id}>
         <button type="button" aria-expanded={isOpen} aria-controls={panelId} onClick={() => onOpen(isOpen ? null : item.id)}
           className="flex min-h-11 w-full flex-wrap items-center gap-x-2 gap-y-1 px-4 py-3 text-left hover:bg-slate-50">
           <span className="min-w-0 wrap-anywhere font-semibold text-slate-900">{item.label}</span>
-          {item.id === fallbackCategoryId && <span className={protectedBadge}>Geschützt</span>}
+          {fallback && <span className={protectedBadge}>Geschützt</span>}
           {item.archivedAt && <span className={archivedBadge}>Archiviert</span>}
-          {dirty && <span className="text-xs font-medium text-amber-800">ungespeichert</span>}
-          {pref && item.id !== fallbackCategoryId && <span className="basis-full text-sm text-slate-600 sm:ml-auto sm:basis-auto">Gewicht {decimal(pref.weight)} · Stimmen +{pref.positive} / −{pref.negative}{pref.manualOffset !== 0 ? ` · Ausgleich ${decimal(pref.manualOffset)}` : ''}</span>}
+          {pref && !fallback && <span className="basis-full text-sm text-slate-600 sm:ml-auto sm:basis-auto">{pref.articleCount} Artikel · Gewicht {decimal(pref.weight)}</span>}
         </button>
-        {isOpen && <div id={panelId} role="group" aria-label={`${item.label} bearbeiten`} className="space-y-4 border-t border-slate-200 bg-slate-50 px-4 py-4">
-          <form id={`category-form-${item.id}`} className="space-y-4" onSubmit={event => save(item, event)}>
-            <label className={`${field} max-w-md`}>Name
-              <input id={nameField(item.id)} required maxLength={200} value={draft.label ?? item.label} disabled={locked}
-                onChange={event => setDrafts(current => ({ ...current, [item.id]: { ...current[item.id], label: event.target.value } }))} className={input} /></label>
-            {pref && item.id !== fallbackCategoryId && <OffsetToggle dirty={draft.offset !== undefined && draft.offset !== String(pref.manualOffset)}
-              field={<div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-offset`} className="text-sm font-medium text-slate-700">Manueller Ausgleich</label>
+        {isOpen && <div id={panelId} role="group" aria-label={item.label} className="space-y-4 border-t border-slate-200 bg-slate-50 px-4 py-4">
+          {pref && !fallback && <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
+            <Fact label="Artikel">{pref.articleCount}</Fact>
+            <Fact label="Gewicht">{decimal(pref.weight)} · Stimmen +{pref.positive} / −{pref.negative}</Fact>
+            <Fact label="Manueller Ausgleich">{decimal(pref.manualOffset)}</Fact>
+          </dl>}
+          {fallback && <p className="text-sm text-slate-700">Geschützt: Standardkategorie für nicht zugeordnete Artikel; sie kann nicht archiviert werden und hat kein Gewicht.</p>}
+          {item.archivedAt && <p className="text-sm text-slate-700">Archiviert: wird nicht mehr vergeben.</p>}
+          <NoteText note={notes[`${item.id}:actions`]} />
+          <div className="flex flex-wrap gap-2">
+            <button id={editButton(item.id)} type="button" disabled={locked} onClick={() => setEditId(item.id)} className={primary}>Bearbeiten</button>
+            <button type="button" onClick={() => onShowArticles({ categories: [item.id] })} className={secondary}>Artikel anzeigen</button>
+          </div>
+          {pref && !fallback && <div className="border-t border-slate-200 pt-4"><Votes kind="categories" id={item.id} name={item.label} votes={pref.positive + pref.negative} online={online} disabled={locked} onChanged={load} /></div>}
+          {editId === item.id && <Modal title={`Kategorie bearbeiten: ${item.label}`} onClose={() => close(item.id)}>
+            <form id={`category-form-${item.id}`} className="space-y-4" onSubmit={event => save(item, event)}>
+              <label className={field}>Name
+                <input id={nameField(item.id)} required maxLength={200} value={draft.label ?? item.label} disabled={locked}
+                  onChange={event => setDrafts(current => ({ ...current, [item.id]: { ...current[item.id], label: event.target.value } }))} className={input} /></label>
+              {pref && !fallback && <div className="flex min-w-0 flex-col gap-1"><label htmlFor={`${panelId}-offset`} className="text-sm font-medium text-slate-700">Manueller Ausgleich</label>
                 <input id={`${panelId}-offset`} type="number" step="any" inputMode="decimal" aria-describedby={`${panelId}-offset-hint`} required value={draft.offset ?? String(pref.manualOffset)} disabled={locked}
                   onChange={event => setDrafts(current => ({ ...current, [item.id]: { ...current[item.id], offset: event.target.value } }))} className={input} />
-                <span id={`${panelId}-offset-hint`} className="text-xs text-slate-600">Wird zu den abklingenden Stimmen addiert.</span></div>} />}
-            <div className="flex flex-wrap items-center gap-3">
-              <button type="submit" disabled={locked || !dirty} className={primary}>Speichern</button>
-              <NoteText note={notes[item.id]} />
-            </div>
-          </form>
-          {pref && item.id !== fallbackCategoryId && <div className="border-t border-slate-200 pt-4"><Votes kind="categories" id={item.id} name={item.label} votes={pref.positive + pref.negative} online={online} disabled={locked} onChanged={load} /></div>}
-          <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4 text-sm text-slate-700">
-            {item.id === fallbackCategoryId ? <span>Geschützt: Standardkategorie für nicht zugeordnete Artikel; sie kann nicht archiviert werden.</span>
-              : item.archivedAt ? <span>Archiviert: wird nicht mehr vergeben.</span>
-              : <><button type="button" disabled={locked} onClick={() => void archive(item)} className={secondary}>Archivieren</button>
-                <span>Archivierte Kategorien werden nicht mehr vergeben.</span></>}
-            <NoteText note={notes[`${item.id}:actions`]} />
-          </div>
+                <span id={`${panelId}-offset-hint`} className="text-xs text-slate-600">Wird zu den abklingenden Stimmen addiert.</span></div>}
+              {notes[item.id]?.tone === 'error' && <NoteText note={notes[item.id]} />}
+              {notes[`${item.id}:actions`]?.tone === 'error' && <NoteText note={notes[`${item.id}:actions`]} />}
+              <div className="flex flex-row-reverse flex-wrap justify-start gap-2">
+                <button type="submit" disabled={locked || !dirty} className={primary}>Speichern</button>
+                <button type="button" onClick={() => close(item.id)} className={secondary}>Abbrechen</button>
+                {!fallback && !item.archivedAt && <button type="button" disabled={locked} onClick={() => archive(item)} className={`${secondary} mr-auto text-red-800`}>Archivieren</button>}
+              </div>
+            </form>
+          </Modal>}
         </div>}
       </li>;
     })}</ul>}
-    {barSlot && openItem && openDirty && createPortal(
-      <SaveBar name={openItem.label} formId={`category-form-${openItem.id}`} canSave={!locked} onDiscard={() => setDrafts(current => clearParts(current, openItem.id, ['label', 'offset']))} />, barSlot)}
   </section>;
 }

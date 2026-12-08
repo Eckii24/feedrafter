@@ -115,7 +115,10 @@ export const appSettings = pgTable("app_settings", {
   tagCatalogLimit: integer("tag_catalog_limit").notNull().default(100),
   tagNewPerArticle: integer("tag_new_per_article").notNull().default(3),
   tagCleanupTarget: integer("tag_cleanup_target").notNull().default(80),
+  /** Lower bounds of the score colour levels 2–5 (level 1 starts at 0); see src/shared/grouping.ts. */
+  scoreColorThresholds: doublePrecision("score_color_thresholds").array().notNull().default(sql`'{20,40,60,80}'::float8[]`),
 }, (t) => [
+  check("settings_score_color_thresholds", sql`cardinality(${t.scoreColorThresholds}) = 4 and ${t.scoreColorThresholds}[1] > 0 and ${t.scoreColorThresholds}[1] < ${t.scoreColorThresholds}[2] and ${t.scoreColorThresholds}[2] < ${t.scoreColorThresholds}[3] and ${t.scoreColorThresholds}[3] < ${t.scoreColorThresholds}[4] and ${t.scoreColorThresholds}[4] <= 100`),
   check("settings_default_read_filter", sql`${t.defaultReadFilter} in ('unread', 'all', 'read', 'favorites')`),
   check("settings_default_sort", sql`${t.defaultSort} in ('date', 'title', 'score') and (${t.defaultSort} = 'score') = (${t.defaultScoreId} is not null)`),
   check("settings_default_direction", sql`${t.defaultDirection} in ('asc', 'desc')`),

@@ -115,3 +115,25 @@ it('filters archived tags on the server so pages stay full and cursors stay boun
     expect((await get('/preferences/sources?includeArchived=false')).statusCode).toBe(200);
   } finally { await app.close(); }
 }, 30000);
+
+it('counts the articles of each entry and sorts by articles or votes with working cursors', async () => {
+  const app = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [] });
+  const get = (url: string) => app.inject({ method: 'GET', url: `/api/v1${url}`, headers: { host: 'localhost:3000' } });
+  try {
+    const context = (await db.pool.query("insert into import_contexts(instance,account) values ('counts','account') returning id")).rows[0].id;
+    const [one, two, three] = (await db.pool.query("insert into articles(context_id,freshrss_id,imported_at) values ($1,'c1',now()),($1,'c2',now()),($1,'c3',now()) returning id", [context])).rows.map(row => row.id as string);
+    const tags = (await db.pool.query("insert into tags(label,key) values ('Count Few',''),('Count Many',''),('Count None','') returning id,label")).rows;
+    const id = (label: string) => tags.find(row => row.label === label)!.id as string;
+    await db.pool.query('insert into article_tags(article_id,tag_id) values ($1,$4),($2,$4),($3,$4),($1,$5)', [one, two, three, id('Count Many'), id('Count Few')]);
+    await db.pool.query('insert into tag_votes values ($1,$3,1,now()),($2,$3,-1,now()),($1,$4,1,now())', [one, two, id('Count None'), id('Count Few')]);
+    const byArticles = (await get('/preferences/tags?query=count&sort=articles&direction=desc')).json();
+    expect(byArticles.items.map((item: { label: string; articleCount: number }) => [item.label, item.articleCount])).toEqual([['Count Many', 3], ['Count Few', 1], ['Count None', 0]]);
+    const byVotes = (await get('/preferences/tags?query=count&sort=votes&direction=desc')).json();
+    expect(byVotes.items.map((item: { label: string }) => item.label)).toEqual(['Count None', 'Count Few', 'Count Many']);
+    const first = (await get('/preferences/tags?query=count&sort=articles&direction=desc&limit=1')).json();
+    const next = (await get(`/preferences/tags?query=count&sort=articles&direction=desc&limit=1&cursor=${first.nextCursor}`)).json();
+    expect([first.items[0].label, next.items[0].label]).toEqual(['Count Many', 'Count Few']);
+    expect((await get('/preferences/sources?sort=articles')).statusCode).toBe(200);
+    expect((await get('/preferences/categories?sort=votes')).statusCode).toBe(200);
+  } finally { await app.close(); }
+});

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { article, mockReader, uuid, type ReaderMock } from '../helpers/reader-mock';
+import { menuAction, toggleRaw } from '../helpers/reader-ui';
 
 const articles = () => [
   article(1, { title: 'Erster Artikel', mailState: 'not_selected' }),
@@ -27,7 +28,8 @@ test.describe('reader screening core paths', () => {
     await expect(rowButton(page, /Zweiter Artikel/)).toContainText('Signal: 55 (veraltet)');
     await expect(first).toContainText('Persönliche Relevanz: fehlgeschlagen');
     await expect(rowButton(page, /Schon gelesen/)).toBeHidden();
-    await expect(row(page, 3).getByRole('button', { name: 'Nach Videos filtern', exact: true })).toBeVisible();
+    // A video needs no mark of its own: its source (favicon) says it.
+    await expect(row(page, 3).getByText('Video', { exact: true })).toHaveCount(0);
   });
 
   test('read and mail toggles work in the list without opening the article', async ({ page }) => {
@@ -63,15 +65,15 @@ test.describe('reader screening core paths', () => {
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
     await expect(rowButton(page, /Erster Artikel/)).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.getByRole('region', { name: 'Bewertungen' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toBeVisible();
     // Editing is collapsed; the category chip shows the current assignment meanwhile.
     await expect(page.getByRole('combobox', { name: 'Kategorie' })).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Stimmen und Gewichte' }).getByRole('button', { name: /^Kategorie: Technik/ })).toBeVisible();
-    await page.getByRole('button', { name: 'Kategorie & Schlagwörter bearbeiten' }).click();
+    await menuAction(page, 'Kategorie & Schlagwörter bearbeiten');
     await expect(page.getByRole('combobox', { name: 'Kategorie' })).toHaveValue(uuid(301));
     // Raw text is not requested until the reader opens it.
     expect(state.calls.some(call => call.endsWith('/content'))).toBe(false);
-    await page.getByRole('button', { name: 'Rohtext anzeigen' }).click();
+    await toggleRaw(page);
     await expect(page.getByText('Rohtext Zeile eins')).toBeVisible();
     await rowButton(page, /Zweiter Artikel/).click();
     await expect(rowButton(page, /Erster Artikel/)).toHaveAttribute('aria-expanded', 'false');
@@ -85,7 +87,7 @@ test.describe('reader screening core paths', () => {
     state.attached[uuid(1)] = [uuid(201)];
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
-    await page.getByRole('button', { name: 'Kategorie & Schlagwörter bearbeiten' }).click();
+    await menuAction(page, 'Kategorie & Schlagwörter bearbeiten');
     const tags = page.getByRole('region', { name: 'Kategorie und Schlagwörter' });
     await expect(tags.getByRole('listitem').filter({ hasText: 'Kubernetes' })).toBeVisible();
     await tags.getByRole('button', { name: 'Schlagwort Kubernetes entfernen' }).click();
@@ -108,7 +110,7 @@ test.describe('reader screening core paths', () => {
     const state = await mockReader(page, articles());
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
-    await page.getByRole('button', { name: 'Kategorie & Schlagwörter bearbeiten' }).click();
+    await menuAction(page, 'Kategorie & Schlagwörter bearbeiten');
     await page.getByRole('combobox', { name: 'Kategorie' }).selectOption(uuid(302));
     await expect(page.getByRole('status').filter({ hasText: 'Kategorie gespeichert.' })).toBeVisible();
     await expect(row(page, 1).getByRole('button', { name: 'Nach Kategorie filtern: Politik', exact: true })).toBeVisible();
@@ -141,13 +143,14 @@ test.describe('reader screening core paths', () => {
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
     const summary = page.getByRole('region', { name: 'Zusammenfassung' });
-    await expect(summary).toContainText('Noch keine Zusammenfassung');
+    // Without a summary only the request button shows.
     await expect(summary.getByRole('button', { name: 'Zusammenfassung anfordern', exact: true })).toBeEnabled();
+    await expect(summary).not.toContainText('Noch keine Zusammenfassung');
     state.summaries[uuid(1)] = { status: 'current', text: 'Kurzfassung vom Worker', contentRevision: 1, limitation: null, completedAt: '2026-12-05T10:00:00Z' };
     await page.evaluate((id) => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), uuid(1));
     await expect(page.locator(`li[data-article-id="${uuid(1)}"] > div`).first().getByText('Zusammenfassung', { exact: true })).toBeVisible();
     await expect(summary.getByRole('button', { name: /Zusammenfassung (neu )?anfordern/ })).toHaveCount(0);
-    await summary.getByRole('button', { name: 'Zusammenfassung', exact: true }).click();
+    // It arrives open.
     await expect(summary.getByText('Kurzfassung vom Worker', { exact: true })).toBeVisible();
   });
 
@@ -169,7 +172,7 @@ test.describe('reader screening core paths', () => {
     const state = await mockReader(page, articles());
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
-    await expect(page.getByRole('region', { name: 'Bewertungen' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toBeVisible();
     await expect.poll(() => count(state, 'GET /api/v1/article-scores')).toBeGreaterThan(0);
     state.calls.length = 0;
     // 300 task changes in one tick, spread over all visible articles and the open one.
@@ -192,7 +195,7 @@ test.describe('reader screening core paths', () => {
     await page.goto('/');
     const open = rowButton(page, /Langer Feed 16/);
     await open.click();
-    await expect(page.getByRole('region', { name: 'Bewertungen' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toBeVisible();
     await open.evaluate(element => element.scrollIntoView({ block: 'center' }));
     const scrollBefore = await page.evaluate(() => scrollY);
     expect(scrollBefore).toBeGreaterThan(300);
@@ -267,7 +270,7 @@ test.describe('reader screening core paths', () => {
       await mockReader(page, [...articles(), article(5, { title: 'Ein sehr langer Titel ohne Leerzeichen und mit vielen Wörtern, damit der Umbruch geprüft wird', url: null, category: { id: uuid(301), label: 'Eine besonders lange Kategorie-Bezeichnung' } })]);
       await page.goto('/');
       await rowButton(page, /Erster Artikel/).click();
-      await expect(page.getByRole('region', { name: 'Bewertungen' })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       for (const target of [row(page, 1).getByRole('button', { name: 'Als gelesen markieren', exact: true }), row(page, 1).getByRole('button', { name: 'Favorit', exact: true }),
         row(page, 1).getByRole('button', { name: 'Für Mail', exact: true }), row(page, 1).getByRole('link', { name: /^Original öffnen/ })]) {
@@ -285,7 +288,7 @@ test.describe('reader screening core paths', () => {
     const state = await mockReader(page, articles());
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
-    await page.getByRole('button', { name: 'Kategorie & Schlagwörter bearbeiten' }).click();
+    await menuAction(page, 'Kategorie & Schlagwörter bearbeiten');
     const tags = page.getByRole('region', { name: 'Kategorie und Schlagwörter' });
     const picker = tags.getByRole('textbox', { name: 'Schlagwort hinzufügen' });
     await picker.fill('Sicher');
@@ -340,7 +343,7 @@ test.describe('reader screening core paths', () => {
       await expect(rowButton(page, /Erster Artikel/)).toBeVisible();
       await page.screenshot({ path: `test-results/c1/list-${width}.png`, fullPage: true });
       await rowButton(page, /Erster Artikel/).click();
-      await expect(page.getByRole('region', { name: 'Bewertungen' })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toBeVisible();
       await page.screenshot({ path: `test-results/c1/expanded-${width}.png`, fullPage: true });
     }
   });

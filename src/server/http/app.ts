@@ -9,7 +9,7 @@ import { SummarySettings, type SummaryRequests } from '../adapters/postgres/summ
 import { readActivity } from '../adapters/postgres/activity-store.js';
 import { MAX_SUMMARY_PROMPT } from '../../shared/summaries.js';
 import { listReaderArticles, listReaderGroups, InvalidCursor, MAX_READER_GROUPS, type ReaderQuery } from '../adapters/postgres/reader-query.js';
-import { groupByValues, groupKeyPattern, type GroupBy } from '../../shared/grouping.js';
+import { groupByValues, groupKeyPattern, validThresholds, type GroupBy, type ScoreThresholds } from '../../shared/grouping.js';
 import { ReaderStore } from '../adapters/postgres/reader-store.js';
 import { SummaryStore } from '../adapters/postgres/summary-store.js';
 import { ScoreReaderStore } from '../adapters/postgres/score-reader-store.js';
@@ -22,7 +22,7 @@ import { TagMergeStore } from '../adapters/postgres/tag-merge-store.js';
 import { TagPolicyStore } from '../adapters/postgres/tag-policy-store.js';
 import { TAG_POLICY_BOUNDS, type TagPolicy } from '../../shared/tag-policy.js';
 import { PreferenceAdminStore, type PreferenceKind, type PreferenceQuery } from '../adapters/postgres/preference-admin-store.js';
-import { ReaderSettingsStore, type ReaderSettings } from '../adapters/postgres/reader-settings-store.js';
+import { ReaderSettingsStore, readScoreThresholds, writeScoreThresholds, type ReaderSettings } from '../adapters/postgres/reader-settings-store.js';
 import { ReaderViewStore, MAX_READER_VIEWS, type ReaderViewFilters } from '../adapters/postgres/reader-view-store.js';
 import { sourceIconUrl, type SourceIcons } from '../adapters/postgres/source-icon-store.js';
 import { SourcePermissionStore } from '../adapters/postgres/source-permission-store.js';
@@ -42,7 +42,7 @@ import type { ArticleJobs } from '../adapters/postgres/article-jobs.js';
 import type { ExplicitEnqueueResult } from '../adapters/postgres/explicit-article-processing.js';
 import type pg from 'pg';
 
-export interface HttpDependencies { db: Database; pool: pg.Pool; origin: string; trustedProxies: string[]; /** Emergency ceilings from the server environment, shown read-only next to the saved budgets. */ serverCeilings?: BucketCeilings; /** False when the worker runs no local processing, so no model role is used; absent means true. */ localProcessingEnabled?: boolean; imports?: { jobs: ImportJobs; contextId: string }; karakeep?: KarakeepJobs; scoreAdmission?: ScoreAdmission; retryScore?: ScoreAdmission['retryFailed']; retryPipeline?: (articleId: string, failedTaskId: string) => ReturnType<ArticleJobs['retryFailedPipeline']>; processArticles?: (ids: readonly string[]) => Promise<ExplicitEnqueueResult[]>; retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => Promise<ExplicitEnqueueResult[]>; summaries?: Pick<SummaryRequests, 'request'>; icons?: Pick<SourceIcons, 'get'> }
+export interface HttpDependencies { db: Database; pool: pg.Pool; origin: string; trustedProxies: string[]; /** Emergency ceilings from the server environment, shown read-only next to the saved budgets. */ serverCeilings?: BucketCeilings; /** False when the worker runs no local processing, so no model role is used; absent means true. */ localProcessingEnabled?: boolean; imports?: { jobs: ImportJobs; contextId: string }; karakeep?: KarakeepJobs; scoreAdmission?: ScoreAdmission; retryScore?: ScoreAdmission['retryFailed']; retryPipeline?: (articleId: string, failedTaskId: string) => ReturnType<ArticleJobs['retryFailedPipeline']>; reclassify?: (articleId: string) => ReturnType<ArticleJobs['reclassify']>; processArticles?: (ids: readonly string[]) => Promise<ExplicitEnqueueResult[]>; retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => Promise<ExplicitEnqueueResult[]>; summaries?: Pick<SummaryRequests, 'request'>; icons?: Pick<SourceIcons, 'get'> }
 const uuid = { type: 'string', format: 'uuid' } as const;
 const uuidPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 /** Comma-separated list of up to 50 UUIDs; a single UUID is the one-element list. */
@@ -55,10 +55,10 @@ const catalogLabel = { type: 'string', description: 'After normalization, 1–20
 const catalogCreateBody = { type: 'object', additionalProperties: false, required: ['label'], properties: { label: catalogLabel } } as const;
 const catalogPatchBody = { oneOf: [catalogCreateBody, { type: 'object', additionalProperties: false, required: ['archived'], properties: { archived: { const: true } } }] } as const;
 const scoreTextFields = { name: 200, description: 2000, prompt: 10000 } as const;
-const scoreBooleanFields = ['active', 'includeTitle', 'includeContent', 'includeCategory', 'includeTagWeights', 'includeSourceWeight', 'includeCategoryWeight'] as const;
+const scoreBooleanFields = ['active', 'includeTitle', 'includeContent', 'includeCategory', 'includeTagWeights', 'includeSourceWeight', 'includeCategoryWeight', 'invertColors'] as const;
 const scoreProperties = { name: { type: 'string', minLength: 1, maxLength: 200, pattern: '\\S' }, description: { type: 'string', minLength: 1, maxLength: 2000, pattern: '\\S' }, prompt: { type: 'string', minLength: 1, maxLength: 10000, pattern: '\\S' }, autoSummaryMinScore: { type: ['number', 'null'], minimum: 0, maximum: 100 }, ...Object.fromEntries(scoreBooleanFields.map(key => [key, { type: 'boolean' }])) };
-// autoSummaryMinScore (null) and includeCategoryWeight (false) are optional on creation so clients written before them keep working.
-const scoreBody = { type: 'object', additionalProperties: false, required: Object.keys(scoreProperties).filter(key => key !== 'autoSummaryMinScore' && key !== 'includeCategoryWeight'), properties: scoreProperties };
+// autoSummaryMinScore (null), includeCategoryWeight and invertColors (false) are optional on creation so clients written before them keep working.
+const scoreBody = { type: 'object', additionalProperties: false, required: Object.keys(scoreProperties).filter(key => !['autoSummaryMinScore', 'includeCategoryWeight', 'invertColors'].includes(key)), properties: scoreProperties };
 const scorePatchBody = { type: 'object', additionalProperties: false, minProperties: 1, properties: scoreProperties };
 const scoreRecord = { type: 'object', required: ['id', ...Object.keys(scoreProperties), 'deletedAt'], properties: { id: uuid, ...scoreProperties, name: { type: 'string' }, description: { type: 'string' }, prompt: { type: 'string' }, deletedAt: nullableString } };
 const catalogRecord = (kind: 'categories' | 'tags') => ({ type: 'object', required: kind === 'tags' ? ['id', 'label', 'key', 'archivedAt'] : ['id', 'label', 'archivedAt'], properties: { id: uuid, label: { type: 'string' }, ...(kind === 'tags' ? { key: { type: 'string' } } : {}), archivedAt: nullableString } });
@@ -82,7 +82,7 @@ const summarySchema = { oneOf: [
 const mailContentSchema = { type: 'object', required: ['status', 'text', 'quality', 'limitation', 'failureCode', 'sourceUrl', 'capturedAt'], properties: { status: { enum: ['missing', 'limited', 'available'] }, text: nullableString, quality: nullableString, limitation: nullableString, failureCode: nullableString, sourceUrl: nullableString, capturedAt: nullableString } } as const;
 const missingContentSchema = { type: 'object', required: ['status', 'text'], properties: { status: { const: 'missing' }, text: { type: 'null' } } } as const;
 // Bump with every new migration (drizzle/meta/_journal.json "when").
-const LATEST_MIGRATION_VERSION = '1796652751238';
+const LATEST_MIGRATION_VERSION = '1796673515429';
 const mailItemSchema = { type: 'object', required: ['id', 'url', 'title', 'sourceId', 'sourceTitle', 'author', 'publishedAt', 'importedAt', 'kind', 'selectedAt', 'content', 'transcript', 'summary'], properties: { id: uuid, url: nullableString, title: nullableString, sourceId: nullableString, sourceTitle: nullableString, author: nullableString, publishedAt: nullableString, importedAt: { type: 'string' }, kind: { enum: ['article', 'video'] }, selectedAt: { type: 'string' }, content: mailContentSchema, transcript: missingContentSchema, summary: { oneOf: [missingContentSchema, { type: 'object', required: ['status', 'text'], properties: { status: { enum: ['available', 'limited'] }, text: { type: 'string' } } }] } } } as const;
 const runSchema = { type: 'object', required: ['id', 'contextId', 'status', 'phase', 'fetchedCount', 'confirmedCount', 'pendingCount', 'startedAt', 'endedAt', 'errorCode'], properties: {
   id: uuid, contextId: uuid, status: { type: 'string' }, phase: { type: 'string' }, fetchedCount: { type: 'integer' }, confirmedCount: { type: 'integer' }, pendingCount: { type: 'integer' }, startedAt: { type: 'string' }, endedAt: nullableString, errorCode: nullableString,
@@ -246,7 +246,7 @@ export async function buildHttpApp(deps: HttpDependencies) {
   }
   const scoreErrors = { 400: errorSchema, 403: errorSchema, 404: errorSchema, 409: errorSchema, 500: errorSchema };
   app.get('/api/v1/scores', { schema: { response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: scoreRecord } } }, ...scoreErrors } } }, async () => ({ items: await catalog.listScoreDefinitions() }));
-  app.post<{ Body: Omit<ScoreDefinitionInput, 'autoSummaryMinScore' | 'includeCategoryWeight'> & { autoSummaryMinScore?: number | null; includeCategoryWeight?: boolean } }>('/api/v1/scores', { schema: { body: scoreBody, response: { 201: scoreRecord, ...scoreErrors } } }, async (request, reply) => reply.code(201).send(await catalog.createScoreDefinition({ ...request.body, autoSummaryMinScore: request.body.autoSummaryMinScore ?? null, includeCategoryWeight: request.body.includeCategoryWeight ?? false })));
+  app.post<{ Body: Omit<ScoreDefinitionInput, 'autoSummaryMinScore' | 'includeCategoryWeight'> & { autoSummaryMinScore?: number | null; includeCategoryWeight?: boolean } }>('/api/v1/scores', { schema: { body: scoreBody, response: { 201: scoreRecord, ...scoreErrors } } }, async (request, reply) => reply.code(201).send(await catalog.createScoreDefinition({ ...request.body, autoSummaryMinScore: request.body.autoSummaryMinScore ?? null, includeCategoryWeight: request.body.includeCategoryWeight ?? false, invertColors: request.body.invertColors ?? false })));
   app.patch<{ Params: { id: string }; Body: Partial<ScoreDefinitionInput> }>('/api/v1/scores/:id', { schema: { params: idParams, body: scorePatchBody, response: { 200: scoreRecord, ...scoreErrors } } }, async (request, reply) => {
     const row = await catalog.updateScoreDefinition(request.params.id, request.body);
     if (row) return row;
@@ -366,6 +366,13 @@ export async function buildHttpApp(deps: HttpDependencies) {
     const result = await deps.retryPipeline(request.params.id, request.body.failedTaskId);
     return reply.code(202).send(result);
   });
+  // Explicit recalculation of category and tags (and the scores after them) from the latest successful preparation.
+  app.post<{ Params: { id: string } }>('/api/v1/articles/:id/reclassify', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, maxProperties: 0 }, response: { 202: { type: 'object', required: ['kind'], properties: { kind: { enum: ['admitted', 'not_found', 'needs_input', 'already_started', 'not_eligible'] }, categoryTaskId: uuid, tagsTaskId: uuid, scoreTaskIds: { type: 'array', items: uuid } } }, ...commonResponses } } }, async (request, reply) => {
+    if (!deps.reclassify) return reply.code(503).send({ error: { code: 'PROCESSING_UNAVAILABLE', message: 'Article processing unavailable', requestId: request.id } });
+    const result = await deps.reclassify(request.params.id);
+    if (result.kind === 'not_found') return reply.code(404).send(notFound(request.id));
+    return reply.code(202).send(result);
+  });
   app.post<{ Params: { id: string }; Body: { failedTaskId: string } }>('/api/v1/articles/:id/scores/retry', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['failedTaskId'], properties: { failedTaskId: uuid } }, response: { 202: { type: 'object', required: ['result'], properties: { result: { enum: ['ok', 'not_eligible'] }, task: { type: 'object', required: ['taskId', 'scoreTargetId', 'generation', 'state'], properties: { taskId: uuid, scoreTargetId: uuid, generation: { type: 'integer' }, state: { type: 'string' } } } } }, ...commonResponses } } }, async (request, reply) => {
     if (!deps.retryScore) return reply.code(503).send({ error: { code: 'SCORE_UNAVAILABLE', message: 'Score retry unavailable', requestId: request.id } });
     const result = await deps.retryScore(request.params.id, request.body.failedTaskId);
@@ -483,6 +490,14 @@ export async function buildHttpApp(deps: HttpDependencies) {
   });
   const readerSettingsSchema = { type: 'object', additionalProperties: false, required: ['read', 'sort', 'scoreId', 'direction'], properties: { read: { enum: ['unread', 'all', 'read', 'favorites'] }, sort: { enum: ['date', 'title', 'score'] }, scoreId: { type: ['string', 'null'], format: 'uuid' }, direction: { enum: ['desc', 'asc'] } } } as const;
   const readerSettings = new ReaderSettingsStore(deps.pool);
+  // Score colours: four ascending lower bounds (0 < a < b < c < d <= 100) of the colour levels 1–4; also the score bands of grouping.
+  const scoreColors = { type: 'object', additionalProperties: false, required: ['thresholds'], properties: { thresholds: { type: 'array', minItems: 4, maxItems: 4, items: { type: 'number', minimum: 0, maximum: 100 } } } } as const;
+  app.get('/api/v1/settings/score-colors', { schema: { response: { 200: scoreColors, ...commonResponses } } }, async () => ({ thresholds: await readScoreThresholds(deps.pool) }));
+  app.put<{ Body: { thresholds: number[] } }>('/api/v1/settings/score-colors', { schema: { body: scoreColors, response: { 200: scoreColors, ...commonResponses } } }, async (request, reply) => {
+    const thresholds = validThresholds(request.body.thresholds);
+    if (!thresholds) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Thresholds must ascend strictly, the first above 0 and the last at most 100', requestId: request.id } });
+    return { thresholds: await writeScoreThresholds(deps.pool, thresholds as ScoreThresholds) };
+  });
   app.get('/api/v1/settings/reader', { schema: { response: { 200: readerSettingsSchema, ...commonResponses } } }, async () => readerSettings.get());
   app.put<{ Body: ReaderSettings }>('/api/v1/settings/reader', { schema: { body: readerSettingsSchema, response: { 200: readerSettingsSchema, ...commonResponses } } }, async (request, reply) => {
     const saved = await readerSettings.set(request.body);
@@ -522,13 +537,13 @@ export async function buildHttpApp(deps: HttpDependencies) {
     (await readerViews.remove(request.params.id)) ? { removed: true } : reply.code(404).send(notFound(request.id)));
   const offsetBody = { type: 'object', additionalProperties: false, required: ['manualOffset'], properties: { manualOffset: { type: 'number' } } } as const;
   const offsetResponse = { type: 'object', required: ['id', 'manualOffset'], properties: { id: uuid, manualOffset: { type: 'number' } } } as const;
-  const preferenceItem = { type: 'object', required: ['id', 'label', 'archivedAt', 'manualOffset', 'weight', 'positive', 'negative'], properties: { id: uuid, label: { type: 'string' }, archivedAt: nullableString, manualOffset: { type: 'number' }, weight: { type: 'number' }, positive: { type: 'integer' }, negative: { type: 'integer' } } } as const;
+  const preferenceItem = { type: 'object', required: ['id', 'label', 'archivedAt', 'manualOffset', 'weight', 'positive', 'negative', 'articleCount'], properties: { id: uuid, label: { type: 'string' }, archivedAt: nullableString, manualOffset: { type: 'number' }, weight: { type: 'number' }, positive: { type: 'integer' }, negative: { type: 'integer' }, articleCount: { type: 'integer', description: 'Articles carrying it (tags) or in it (sources, categories)' } } } as const;
   const preferencePage = { type: 'object', required: ['asOf', 'halfLifeDays', 'items', 'nextCursor'], properties: { asOf: { type: 'string' }, halfLifeDays: { type: 'number' }, items: { type: 'array', items: preferenceItem }, nextCursor: nullableString } } as const;
   const preferenceVotes = { type: 'object', required: ['asOf', 'halfLifeDays', 'truncated', 'items'], properties: { asOf: { type: 'string' }, halfLifeDays: { type: 'number' }, truncated: { type: 'boolean' }, items: { type: 'array', items: { type: 'object', required: ['articleId', 'title', 'value', 'votedAt', 'contribution'], properties: { articleId: uuid, title: nullableString, value: { enum: [-1, 0, 1] }, votedAt: { type: 'string' }, contribution: { type: 'number' } } } } } } as const;
   for (const kind of ['tags', 'sources', 'categories'] as const satisfies readonly PreferenceKind[]) {
     app.get<{ Params: { id: string } }>(`/api/v1/preferences/${kind}/:id/votes`, { schema: { params: idParams, response: { 200: preferenceVotes, ...commonResponses } } }, async (request, reply) => (await preferenceAdmin.listVotes(kind, request.params.id)) ?? reply.code(404).send(notFound(request.id)));
     app.patch<{ Params: { id: string }; Body: { manualOffset: number } }>(`/api/v1/${kind}/:id/preference`, { schema: { params: idParams, body: offsetBody, response: { 200: offsetResponse, ...commonResponses } } }, async (request, reply) => (await preferenceAdmin.setOffset(kind, request.params.id, request.body.manualOffset)) ?? reply.code(404).send(notFound(request.id)));
-    app.get<{ Querystring: PreferenceQuery }>(`/api/v1/preferences/${kind}`, { schema: { querystring: { type: 'object', additionalProperties: false, properties: { query: { type: 'string', maxLength: 200, pattern: '^[^\\u0000]*$' }, sort: { enum: ['name', 'weight', 'positive', 'negative'], default: 'name' }, direction: { enum: ['asc', 'desc'], default: 'asc' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, cursor: { type: 'string', minLength: 1, maxLength: 2048 }, includeArchived: { type: 'boolean', default: true } } }, response: { 200: preferencePage, ...commonResponses } } }, async request => preferenceAdmin.list(kind, request.query));
+    app.get<{ Querystring: PreferenceQuery }>(`/api/v1/preferences/${kind}`, { schema: { querystring: { type: 'object', additionalProperties: false, properties: { query: { type: 'string', maxLength: 200, pattern: '^[^\\u0000]*$' }, sort: { enum: ['name', 'weight', 'positive', 'negative', 'votes', 'articles'], default: 'name' }, direction: { enum: ['asc', 'desc'], default: 'asc' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, cursor: { type: 'string', minLength: 1, maxLength: 2048 }, includeArchived: { type: 'boolean', default: true } } }, response: { 200: preferencePage, ...commonResponses } } }, async request => preferenceAdmin.list(kind, request.query));
   }
   const feedbackTarget = { type: 'object', additionalProperties: false, required: ['type', 'id'], properties: { type: { enum: ['tag', 'source', 'category'] }, id: uuid } } as const;
   const feedbackResponse = { type: 'object', required: ['targets'], properties: { targets: { type: 'array', items: { type: 'object', required: ['type', 'id', 'label', 'detached', 'value', 'votedAt', 'weight'], properties: { type: { enum: ['tag', 'source', 'category'] }, id: uuid, label: { type: 'string' }, detached: { type: 'boolean' }, value: { enum: [-1, 0, 1, null] }, votedAt: nullableString, weight: { type: 'number' } } } } } } as const;

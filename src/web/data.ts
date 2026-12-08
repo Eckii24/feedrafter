@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { HttpError, isAbort, request, type Activity, type Page } from './api';
 import type { ListScoreResult } from './ArticleScores';
+import { defaultScoreThresholds, validThresholds, type ScoreThresholds } from '../shared/grouping';
 import { filterQuery, normalizeFilters, type Filters, type ReaderView } from './filters';
 import type { TagRef } from './TagPicker';
 
 export { defaultFilters, filterApplied, sameFilters, toggleFilters, type Filters, type OnFilter, type ReaderView } from './filters';
 
 export type Source = { id: string; title: string | null; iconUrl: string | null };
-export type ScoreOption = { id: string; name: string; active: boolean; deletedAt: string | null };
+export type ScoreOption = { id: string; name: string; active: boolean; deletedAt: string | null; invertColors?: boolean };
 export const pageSize = 30;
 
 /**
@@ -138,6 +139,20 @@ export function useScoreOptions(online: boolean, reload: number) {
   }, [online, reload]);
   const active = useMemo(() => (items ?? []).filter(score => score.active && !score.deletedAt), [items]);
   return { active, loaded: items !== null };
+}
+
+/** The score colour bounds (settings); the defaults until they arrived or when they cannot be read. */
+export function useScoreThresholds(online: boolean, reload: number): ScoreThresholds {
+  const [thresholds, setThresholds] = useState<ScoreThresholds>(defaultScoreThresholds);
+  useEffect(() => {
+    if (!online) return;
+    const controller = new AbortController();
+    request<{ thresholds: number[] }>('/api/v1/settings/score-colors', { signal: controller.signal })
+      .then(result => { const valid = validThresholds(result.thresholds); if (valid) setThresholds(valid); })
+      .catch(() => { /* keep the defaults */ });
+    return () => controller.abort();
+  }, [online, reload]);
+  return thresholds;
 }
 
 /** Tags and categories for the filter selects; archived ones are included so a selected one keeps its label. */

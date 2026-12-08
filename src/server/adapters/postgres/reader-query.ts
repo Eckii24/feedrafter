@@ -3,8 +3,8 @@ import { sql, type SQL } from 'drizzle-orm';
 import type { Database } from './client.js';
 import { articleHasFeedback, articleKarakeepState } from './reader-store.js';
 import { fallbackCategoryId } from '../../../shared/taxonomy.js';
-import { parseGroupKey, scoreBandMin, type GroupBy } from '../../../shared/grouping.js';
-import { articles, articleScores, articleSummaries, articleTags, categories, scoreDefinitions, sources as sourceTable, tags as tagTable } from './schema/index.js';
+import { bandRange, defaultScoreThresholds, parseGroupKey, scoreBands, validThresholds, type GroupBy, type ScoreBand, type ScoreThresholds } from '../../../shared/grouping.js';
+import { appSettings, articles, articleScores, articleSummaries, articleTags, categories, scoreDefinitions, sources as sourceTable, tags as tagTable } from './schema/index.js';
 
 export interface ReaderQuery {
   read: 'unread' | 'read' | 'all'; sort: 'date' | 'title' | 'score'; direction: 'asc' | 'desc'; limit: number;
@@ -60,7 +60,7 @@ async function listReaderArticlesInTransaction(db: Pick<Database, 'execute'>, qu
     const definition = await db.execute(sql`select 1 from ${scoreDefinitions} where ${scoreDefinitions.id} = ${query.scoreId}::uuid and ${scoreDefinitions.active} and ${scoreDefinitions.deletedAt} is null for share`);
     if (!definition.rows.length) throw new InvalidCursor('Invalid score ID');
   } else if (query.scoreId) throw new InvalidCursor('Score ID requires score sort');
-  const predicates = filterPredicates(query);
+  const predicates = filterPredicates(query, query.group?.startsWith('score:') ? await thresholdsOf(db) : defaultScoreThresholds);
   if (query.cursor) {
     const c = decode(query.cursor, query);
     const tie = sql`(${dateKey} < ${c.date}::timestamptz or (${dateKey} = ${c.date}::timestamptz and ${articles.id} < ${c.id}::uuid))`;
@@ -113,7 +113,7 @@ async function listReaderArticlesInTransaction(db: Pick<Database, 'execute'>, qu
 
 /** Filter conditions shared by the list and the group counts (everything except sort, cursor and limit). */
 type FilterQuery = Pick<ReaderQuery, 'read' | 'favorite' | 'feedback' | 'summary' | 'tag' | 'category' | 'source' | 'kind' | 'title' | 'group'>;
-function filterPredicates(query: FilterQuery): SQL[] {
+function filterPredicates(query: FilterQuery, thresholds: ScoreThresholds): SQL[] {
   const predicates: SQL[] = [];
   if (query.read !== 'all') predicates.push(sql`${articles.isRead} = ${query.read === 'read'}`);
   if (query.favorite) predicates.push(sql`${articles.isFavorite}`);
@@ -126,23 +126,30 @@ function filterPredicates(query: FilterQuery): SQL[] {
   if (sources.length) predicates.push(sql`${articles.sourceId} in ${uuids(sources)}`);
   if (query.kind) predicates.push(sql`${articles.kind} = ${query.kind}`);
   if (query.title) predicates.push(sql`${articles.title} ilike ${'%' + query.title.replace(/[\\%_]/g, '\\$&') + '%'} escape '\\'`);
-  if (query.group) predicates.push(groupPredicate(query.group));
+  if (query.group) predicates.push(groupPredicate(query.group, thresholds));
   return predicates;
 }
 
 /** Score value of one score for the current article, or null when it has none. */
 const scoreOf = (scoreId: string) => sql`(select ${articleScores.value} from ${articleScores} where ${articleScores.articleId} = ${articles.id} and ${articleScores.scoreId} = ${scoreId}::uuid)`;
 
-function groupPredicate(value: string): SQL {
+/** Values in one colour band of a score (see `bandRange`), or without a value. */
+function bandCondition(score: SQL, band: ScoreBand, thresholds: ScoreThresholds): SQL {
+  if (band === 'none') return sql`${score} is null`;
+  const [min, max] = bandRange(band, thresholds);
+  return sql.join([sql`${score} is not null`, ...(min === null ? [] : [sql`${score} >= ${min}`]), ...(max === null ? [] : [sql`${score} < ${max}`])], sql` and `);
+}
+
+/** The stored colour bounds; the score bands of grouping follow them. */
+async function thresholdsOf(db: Pick<Database, 'execute'>): Promise<ScoreThresholds> {
+  const result = await db.execute(sql`select ${appSettings.scoreColorThresholds} as thresholds from ${appSettings} where ${appSettings.id} = 1`);
+  return validThresholds((result.rows[0] as { thresholds?: unknown } | undefined)?.thresholds) ?? defaultScoreThresholds;
+}
+
+function groupPredicate(value: string, thresholds: ScoreThresholds): SQL {
   const key = parseGroupKey(value);
   if (!key) throw new InvalidCursor('Invalid group');
-  if (key.by === 'score') {
-    const score = scoreOf(key.scoreId);
-    if (key.band === 'none') return sql`${score} is null`;
-    if (key.band === 'high') return sql`${score} >= ${scoreBandMin.high}`;
-    if (key.band === 'mid') return sql`${score} >= ${scoreBandMin.mid} and ${score} < ${scoreBandMin.high}`;
-    return sql`${score} < ${scoreBandMin.mid}`;
-  }
+  if (key.by === 'score') return bandCondition(scoreOf(key.scoreId), key.band, thresholds);
   if (key.by === 'tag') {
     const tagged = sql`exists (select 1 from ${articleTags} where ${articleTags.articleId} = ${articles.id}${key.id ? sql` and ${articleTags.tagId} = ${key.id}::uuid` : sql``})`;
     return key.id ? tagged : sql`not ${tagged}`;
@@ -158,19 +165,22 @@ export const MAX_READER_GROUPS = 200;
 /**
  * Groups of the filtered list with their article counts, over the whole result (not one page). Category, source and
  * tag groups are ordered by label with the group without one (and the fallback category) last; an article with several tags counts in each.
- * Score groups are the bands high, mid, low and none, in that order, and always all four.
+ * Score groups are the five colour bands (4 = highest) and none, in that order, always all six; their bounds are the
+ * stored score colour thresholds.
  */
 export async function listReaderGroups(db: Pick<Database, 'execute'>, query: FilterQuery & { by: GroupBy; scoreId?: string }): Promise<{ items: ReaderGroup[]; truncated: boolean }> {
-  const predicates = filterPredicates(query);
+  const thresholds = await thresholdsOf(db);
+  const predicates = filterPredicates(query, thresholds);
   const where = predicates.length ? sql`where ${sql.join(predicates, sql` and `)}` : sql``;
   if (query.by === 'score') {
     if (!query.scoreId) throw new InvalidCursor('Score ID required');
     const definition = await db.execute(sql`select 1 from ${scoreDefinitions} where ${scoreDefinitions.id} = ${query.scoreId}::uuid and ${scoreDefinitions.active} and ${scoreDefinitions.deletedAt} is null`);
     if (!definition.rows.length) throw new InvalidCursor('Invalid score ID');
     const score = scoreOf(query.scoreId);
-    const result = await db.execute(sql`select count(*) filter (where ${score} >= ${scoreBandMin.high})::int as high, count(*) filter (where ${score} >= ${scoreBandMin.mid} and ${score} < ${scoreBandMin.high})::int as mid, count(*) filter (where ${score} < ${scoreBandMin.mid})::int as low, count(*) filter (where ${score} is null)::int as none from ${articles} ${where}`);
-    const row = result.rows[0] as Record<'high' | 'mid' | 'low' | 'none', number>;
-    return { items: (['high', 'mid', 'low', 'none'] as const).map(band => ({ key: `score:${query.scoreId!.toLowerCase()}:${band}`, id: band, label: null, count: row[band] })), truncated: false };
+    const counts = sql.join(scoreBands.map(band => sql`count(*) filter (where ${bandCondition(score, band, thresholds)})::int as ${sql.raw(`b_${band}`)}`), sql`, `);
+    const result = await db.execute(sql`select ${counts} from ${articles} ${where}`);
+    const row = result.rows[0] as Record<string, number>;
+    return { items: scoreBands.map(band => ({ key: `score:${query.scoreId!.toLowerCase()}:${band}`, id: band, label: null, count: row[`b_${band}`] ?? 0 })), truncated: false };
   }
   const limit = MAX_READER_GROUPS + 1;
   const result = query.by === 'tag'
