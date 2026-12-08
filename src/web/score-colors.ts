@@ -1,17 +1,25 @@
-import { scoreLevel, type ScoreLevel, type ScoreThresholds } from '../shared/grouping';
+import { defaultScoreColors, scoreLevel, type ScoreColors, type ScoreLevel, type ScoreThresholds } from '../shared/grouping';
 
 /**
- * The five colour levels of a score value, red (0) to green (4), as Tailwind classes. A score with inverted colours
- * (less is better) turns level k into colour 4 − k. Both themes mirror these scales (style.css).
+ * The five colour levels of a score value, 0 to 4 (red to green by default), as CSS classes. The colours themselves
+ * are chosen in the settings and live in the custom properties `--score-0` … `--score-4` on the root element
+ * (style.css holds the defaults, `applyScoreColors` the chosen ones). Badges mix the colour with the surface and the
+ * text colour, so they stay readable in both themes. A score with inverted colours turns level k into colour 4 − k.
  */
-const badges = ['bg-red-50 text-red-800 ring-red-200', 'bg-orange-50 text-orange-800 ring-orange-200', 'bg-amber-50 text-amber-900 ring-amber-200', 'bg-lime-50 text-lime-900 ring-lime-200', 'bg-emerald-50 text-emerald-800 ring-emerald-200'] as const;
-const dots = ['bg-red-500', 'bg-orange-400', 'bg-amber-400', 'bg-lime-500', 'bg-emerald-500'] as const;
+const badges = ['score-badge score-level-0', 'score-badge score-level-1', 'score-badge score-level-2', 'score-badge score-level-3', 'score-badge score-level-4'] as const;
+const dots = ['score-dot score-level-0', 'score-dot score-level-1', 'score-dot score-level-2', 'score-dot score-level-3', 'score-dot score-level-4'] as const;
+/** Names of the default colours; the levels keep them as names when other colours are chosen. */
 export const colorNames = ['Rot', 'Orange', 'Gelb', 'Hellgrün', 'Grün'] as const;
 
 export function colorOf(level: ScoreLevel, invert = false): ScoreLevel { return (invert ? 4 - level : level) as ScoreLevel; }
 export const badgeTone = (value: number, thresholds: ScoreThresholds, invert = false) => badges[colorOf(scoreLevel(value, thresholds), invert)];
 export const dotTone = (value: number, thresholds: ScoreThresholds, invert = false) => dots[colorOf(scoreLevel(value, thresholds), invert)];
 export const levelDot = (level: ScoreLevel, invert = false) => dots[colorOf(level, invert)];
+
+/** Sets the chosen colours on the root element; every badge and dot follows at once. */
+export function applyScoreColors(colors: ScoreColors = defaultScoreColors) {
+  colors.forEach((color, level) => document.documentElement.style.setProperty(`--score-${level}`, color));
+}
 
 /** "ab 80", "60 bis unter 80", …, "unter 20" for the levels 4..0. */
 export function levelRange(level: ScoreLevel, thresholds: ScoreThresholds): string {

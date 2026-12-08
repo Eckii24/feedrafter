@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ScoreDefinitionInput } from '../shared/scores';
 import { fallbackCategoryId } from '../shared/taxonomy';
-import { request } from './api';
+import { mutation, request } from './api';
 import { AddButton, archivedBadge, badge, Modal, SectionHeader, SettingHelp } from './settings-ui';
 
 type Score = ScoreDefinitionInput & { id: string; deletedAt: string | null };
@@ -22,6 +22,7 @@ const input = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-sur
 const area = 'min-h-24 w-full min-w-0 rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm font-normal text-slate-900 disabled:bg-slate-100';
 const primary = 'min-h-11 rounded-lg border border-primary bg-primary px-4 text-sm font-semibold text-white disabled:opacity-40';
 const secondary = 'min-h-11 rounded-lg border border-slate-300 bg-surface px-4 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50';
+const icon = 'grid size-11 shrink-0 place-items-center rounded-lg border border-slate-300 bg-surface text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 sm:size-9';
 
 /** Score definitions (create, edit, soft-delete) and per-category prompt overrides. */
 export function ScoreSettings({ online }: { online: boolean }) {
@@ -63,6 +64,25 @@ export function ScoreSettings({ online }: { online: boolean }) {
       setBusy(false);
     }
   }
+  /** Moves a score one place up or down; the list, its badges and the sort and group choices follow this order. */
+  async function move(id: string, by: -1 | 1) {
+    const ids = items.filter(item => !item.deletedAt).map(item => item.id);
+    const from = ids.indexOf(id);
+    const to = from + by;
+    if (!online || !navigator.onLine || busy || from < 0 || to < 0 || to >= ids.length) return;
+    ids.splice(from, 1); ids.splice(to, 0, id);
+    setBusy(true); setError(''); setStatus('');
+    try {
+      const result = await request<{ items: Score[] }>('/api/v1/scores/order', mutation('PUT', { ids }));
+      ++sequence.current; setItems(result.items); setStatus('Reihenfolge gespeichert.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Reihenfolge konnte nicht gespeichert werden.'); }
+    finally {
+      // Keep the focus on the arrow that was pressed; at the edge, where it is disabled, on the other one.
+      const edge = by < 0 ? to === 0 : to === ids.length - 1;
+      setFocusTarget({ key: `${(by < 0) !== edge ? 'up' : 'down'}:${id}` });
+      setBusy(false);
+    }
+  }
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
@@ -81,12 +101,15 @@ export function ScoreSettings({ online }: { online: boolean }) {
         register={() => {}} />
     </Modal>}
     {visible.length === 0 && <p className="text-sm text-slate-500">Noch keine Bewertungen.</p>}
-    {visible.length > 0 && <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-sm">{visible.map(item => {
+    {visible.length > 1 && <p className="text-sm text-slate-500">In dieser Reihenfolge erscheinen die Bewertungen in der Liste und in der Auswahl für Sortierung und Gruppierung; die Pfeile verschieben sie.</p>}
+    {visible.length > 0 && <ul aria-label="Bewertungen" className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-sm">{visible.map((item, index) => {
       const isOpen = openId === item.id;
       const panelId = `score-panel-${item.id}`;
+      const arrow = (key: 'up' | 'down') => (node: HTMLButtonElement | null) => { const ref = `${key}:${item.id}`; if (node) controls.current.set(ref, node); else controls.current.delete(ref); };
       return <li key={item.id}>
+        <div className="flex items-center">
         <button type="button" aria-expanded={isOpen} aria-controls={panelId} onClick={() => setOpenId(isOpen ? null : item.id)}
-          className="grid min-h-11 w-full gap-1.5 px-4 py-3 text-left hover:bg-slate-50 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] sm:items-center sm:gap-4">
+          className="grid min-h-11 min-w-0 flex-1 gap-1.5 px-4 py-3 text-left hover:bg-slate-50 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] sm:items-center sm:gap-4">
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className="min-w-0 wrap-anywhere font-semibold text-slate-900">{item.name}</span>
             <span className={`${badge} ${item.active ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-slate-100 text-slate-600 ring-slate-200'}`}>{item.active ? 'Aktiv' : 'Inaktiv'}</span>
@@ -94,6 +117,11 @@ export function ScoreSettings({ online }: { online: boolean }) {
           <span className="min-w-0 text-sm text-slate-600"><span className="line-clamp-1 wrap-anywhere">{item.description}</span>
             {item.autoSummaryMinScore !== null && <span className="block text-xs text-slate-500">Automatisch zusammenfassen ab {item.autoSummaryMinScore}</span>}</span>
         </button>
+        {visible.length > 1 && <div className="flex shrink-0 gap-1 pr-3">
+          <button ref={arrow('up')} type="button" aria-label={`Nach oben: ${item.name}`} title="Nach oben" disabled={!online || busy || index === 0} onClick={() => void move(item.id, -1)} className={icon}>↑</button>
+          <button ref={arrow('down')} type="button" aria-label={`Nach unten: ${item.name}`} title="Nach unten" disabled={!online || busy || index === visible.length - 1} onClick={() => void move(item.id, 1)} className={icon}>↓</button>
+        </div>}
+        </div>
         {isOpen && <div id={panelId} role="group" aria-label={`Bewertung: ${item.name}`} className="space-y-4 border-t border-slate-200 bg-slate-50 px-4 py-4">
           <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
             <div className="sm:col-span-2"><dt className="text-xs font-medium text-slate-500">Beschreibung</dt><dd className="wrap-anywhere whitespace-pre-wrap text-slate-900">{item.description}</dd></div>

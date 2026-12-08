@@ -32,7 +32,7 @@ export class ScoreReaderStore {
       left join article_scores s on s.article_id = a.id and s.score_id = d.id
       left join latest_tasks t on t.article_id = a.id and t.score_target_id = d.id
       where a.id = any($1::uuid[])
-      order by a.id, d.name, d.id`, [articleIds]);
+      order by a.id, d.position, d.name, d.id`, [articleIds]);
     const grouped = new Map<string, Row[]>();
     for (const row of rows) {
       const group = grouped.get(row.article_id) ?? [];

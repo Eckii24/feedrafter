@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { mutation, request, type Article } from './api';
+import { ArticleScores } from './ArticleScores';
 import { ActionBar } from './ActionBar';
 import { activitySummary } from './activity';
 import { ArticleRow } from './ArticleRow';
@@ -303,6 +304,7 @@ export default function App() {
       selected={selected.has(item.id)} onSelect={selectArticle}
       karakeep={karakeep.available || karakeep.stateOf(item) !== 'none' ? { state: karakeep.stateOf(item), canSave: karakeep.canSave(item), busy: !!karakeep.submitting[item.id], onSave: article => void karakeep.save(article.id) } : undefined}>
       {actions => expanded && <ExpandedArticle article={item} actions={actions} online={online} token={token} scores={scoreOptions.active}
+        scoreBadges={<ArticleScores scores={scores} definitions={scoreOptions.active} thresholds={thresholds} unavailable={!scores && (!online || (group === null ? listScores.failed : grouped.scoresFailed))} />}
         karakeep={karakeep} filters={filters} sourceIcon={sourceIcon(item.sourceId)} onFilter={onFilter}
         onCategoryChanged={category => { patchArticle(item.id, { category }); if (filters.categories.length || filters.group === 'category') setListStale(true); }}
         onFeedbackChanged={() => { void refreshRows([item.id]); if (filters.feedback) setListStale(true); }} />}

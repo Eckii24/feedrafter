@@ -1,6 +1,6 @@
 import { automaticTagSlots, DEFAULT_TAG_POLICY } from '../../../shared/tag-policy.js';
 import { isProcessableContentQuality } from "../../domain/content-quality.js";
-import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { validateModelRoleSettings, type ModelRoleSettings } from "../../../shared/settings.js";
 import { validateScoreDefinition, type ScoreDefinitionInput } from "../../../shared/scores.js";
 import { fallbackCategoryId, normalizeTagLabel } from "../../../shared/taxonomy.js";
@@ -370,7 +370,23 @@ export class CatalogStore {
   async attachTag(articleId: string, tagId: string): Promise<boolean> {
     return await this.changeTag(articleId, tagId, true) === 'ok';
   }
-  listScoreDefinitions() { return this.db.select().from(scoreDefinitions); }
+  /** In display order: position, then name. */
+  listScoreDefinitions() { return this.db.select().from(scoreDefinitions).orderBy(asc(scoreDefinitions.position), asc(scoreDefinitions.name), asc(scoreDefinitions.id)); }
+  /**
+   * Sets the display order of the scores that are not deleted; deleted ones keep their position. Display only: the
+   * catalog epoch stays. Null unless `ids` names every such score exactly once.
+   */
+  async reorderScoreDefinitions(ids: string[]) {
+    const wanted = ids.map(id => id.toLowerCase());
+    const done = await this.db.transaction(async tx => {
+      const rows = await tx.select({ id: scoreDefinitions.id }).from(scoreDefinitions).where(isNull(scoreDefinitions.deletedAt)).for('update');
+      const existing = new Set(rows.map(row => row.id));
+      if (wanted.length !== existing.size || new Set(wanted).size !== wanted.length || !wanted.every(id => existing.has(id))) return false;
+      await tx.execute(sql`update score_definitions d set position = o.position - 1 from unnest(${`{${wanted.join(',')}}`}::uuid[]) with ordinality as o(id, position) where d.id = o.id`);
+      return true;
+    });
+    return done ? this.listScoreDefinitions() : null;
+  }
   async saveScoreDefinition(id: string, input: ScoreDefinitionInput) {
     validateScoreDefinition(input);
     return this.updateScoreDefinition(id, input);
@@ -388,7 +404,9 @@ export class CatalogStore {
     validateScoreDefinition(input);
     return this.db.transaction(async tx => {
       await lockEpoch(tx);
-      const [row] = await tx.insert(scoreDefinitions).values(input).returning();
+      // A new score comes last; the epoch lock serializes concurrent creates.
+      const [last] = await tx.select({ next: sql<number>`coalesce(max(${scoreDefinitions.position}) + 1, 0)::int` }).from(scoreDefinitions);
+      const [row] = await tx.insert(scoreDefinitions).values({ ...input, position: last?.next ?? 0 }).returning();
       await advanceEpoch(tx);
       return row!;
     });

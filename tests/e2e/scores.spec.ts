@@ -219,3 +219,35 @@ test('configures the automatic summary threshold of a score definition', async (
   expect(created[0]).toEqual(expect.objectContaining({ name: 'Neu', autoSummaryMinScore: 80 }));
   await expect(fresh).toHaveCount(0);
 });
+
+test('moves scores up and down; the stored order is the display order', async ({ page }) => {
+  const score = (n: number, name: string) => ({ id: `10000000-0000-4000-8000-00000000000${n}`, name, description: `${name} description`, prompt: 'p', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false, autoSummaryMinScore: null, invertColors: false, deletedAt: null });
+  let items = [score(1, 'Signal'), score(2, 'Fakten'), score(3, 'Relevanz')];
+  const orders: string[][] = [];
+  await mockSettingsApi(page, async (route, path, method) => {
+    if (path === '/api/v1/scores' && method === 'GET') { await route.fulfill({ json: { items } }); return true; }
+    if (path === '/api/v1/scores/order' && method === 'PUT') {
+      const { ids } = route.request().postDataJSON() as { ids: string[] };
+      orders.push(ids); items = ids.map(id => items.find(item => item.id === id)!);
+      await route.fulfill({ json: { items } }); return true;
+    }
+    return false;
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  await page.getByRole('tab', { name: 'Bewertungen & Zusammenfassung' }).click();
+  const list = page.getByRole('list', { name: 'Bewertungen', exact: true });
+  await expect(list.getByRole('button', { name: 'Nach oben: Signal' })).toBeDisabled();
+  await expect(list.getByRole('button', { name: 'Nach unten: Relevanz' })).toBeDisabled();
+  await list.getByRole('button', { name: 'Nach oben: Relevanz' }).click();
+  await expect(page.getByText('Reihenfolge gespeichert.')).toBeVisible();
+  const id = (n: number) => `10000000-0000-4000-8000-00000000000${n}`;
+  expect(orders).toEqual([[id(1), id(3), id(2)]]);
+  expect(items.map(item => item.name)).toEqual(['Signal', 'Relevanz', 'Fakten']);
+  await expect(list.getByRole('button', { name: 'Nach oben: Relevanz' })).toBeFocused();
+  await list.getByRole('button', { name: 'Nach oben: Relevanz' }).click();
+  // At the top the up arrow is disabled; the focus moves to the down arrow.
+  await expect(list.getByRole('button', { name: 'Nach unten: Relevanz' })).toBeFocused();
+  expect(items.map(item => item.name)).toEqual(['Relevanz', 'Signal', 'Fakten']);
+  await expect(list.getByRole('listitem')).toHaveText([/^Relevanz/, /^Signal/, /^Fakten/]);
+});

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { useWide } from './media';
 import { HttpError, mutation, request, type Article } from './api';
 import { ArticleCatalog } from './ArticleCatalog';
 import { ArticleContent } from './ArticleContent';
@@ -16,6 +17,8 @@ type Props = {
   /** Row actions shown at the top on narrow screens, where the collapsed row only keeps the read toggle. */
   actions?: ReactNode;
   scores: { id: string; name: string }[];
+  /** The score badges with their values. Shown on narrow screens only, where the collapsed row has just coloured dots. */
+  scoreBadges?: ReactNode;
   karakeep: KarakeepApi;
   filters: Filters; sourceIcon: string | null; onFilter: OnFilter;
   onCategoryChanged(category: { id: string; label: string }): void;
@@ -36,12 +39,13 @@ function admitted(e: unknown, unavailable: string): string {
  * the action menu), source, category and tags, the video, the summary (open), then the raw text and the history
  * (both collapsed). Read, mail and the original link live in the row on wide screens.
  */
-export function ExpandedArticle({ article, online, token, actions, scores, karakeep, filters, sourceIcon, onFilter, onCategoryChanged, onFeedbackChanged }: Props) {
+export function ExpandedArticle({ article, online, token, actions, scores, scoreBadges, karakeep, filters, sourceIcon, onFilter, onCategoryChanged, onFeedbackChanged }: Props) {
   const summary = useSummary(article.id, online, token, article.hasSummary);
   const [editOpen, setEditOpen] = useState(false);
   const [rawOpen, setRawOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const wide = useWide();
   // Bumped when the category or tags were edited, so the chips above show the new assignment.
   const [catalogVersion, setCatalogVersion] = useState(0);
   const state = karakeep.stateOf(article);
@@ -80,6 +84,7 @@ export function ExpandedArticle({ article, online, token, actions, scores, karak
         {actions}
         <p role="status" aria-live="polite" className="text-sm text-slate-600 empty:hidden">{karakeepText}</p>
         <VoteChips article={article} online={online} token={token} version={catalogVersion} filters={filters} sourceIcon={sourceIcon} onFilter={onFilter} onFeedbackChanged={onFeedbackChanged} />
+        {!wide && scoreBadges && <div role="group" aria-label="Bewertungen" className="flex flex-wrap items-center gap-1.5">{scoreBadges}</div>}
       </div>
       <MenuButton label="Weitere Aktionen" items={items} />
     </div>

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { HttpError, isAbort, request, type Activity, type Page } from './api';
 import type { ListScoreResult } from './ArticleScores';
-import { defaultScoreThresholds, validThresholds, type ScoreThresholds } from '../shared/grouping';
+import { defaultScoreThresholds, validColors, validThresholds, type ScoreThresholds } from '../shared/grouping';
+import { applyScoreColors } from './score-colors';
 import { filterQuery, normalizeFilters, type Filters, type ReaderView } from './filters';
 import type { TagRef } from './TagPicker';
 
@@ -141,14 +142,20 @@ export function useScoreOptions(online: boolean, reload: number) {
   return { active, loaded: items !== null };
 }
 
-/** The score colour bounds (settings); the defaults until they arrived or when they cannot be read. */
+/**
+ * The score colour bounds (settings); the defaults until they arrived or when they cannot be read. The chosen colours
+ * are applied to the page on the way (CSS custom properties, see score-colors.ts).
+ */
 export function useScoreThresholds(online: boolean, reload: number): ScoreThresholds {
   const [thresholds, setThresholds] = useState<ScoreThresholds>(defaultScoreThresholds);
   useEffect(() => {
     if (!online) return;
     const controller = new AbortController();
-    request<{ thresholds: number[] }>('/api/v1/settings/score-colors', { signal: controller.signal })
-      .then(result => { const valid = validThresholds(result.thresholds); if (valid) setThresholds(valid); })
+    request<{ thresholds: number[]; colors?: string[] }>('/api/v1/settings/score-colors', { signal: controller.signal })
+      .then(result => {
+        const valid = validThresholds(result.thresholds); if (valid) setThresholds(valid);
+        const colors = validColors(result.colors); if (colors) applyScoreColors(colors);
+      })
       .catch(() => { /* keep the defaults */ });
     return () => controller.abort();
   }, [online, reload]);

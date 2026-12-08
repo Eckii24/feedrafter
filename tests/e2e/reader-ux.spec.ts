@@ -328,7 +328,14 @@ test.describe('row chips and active filters', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await item.getByRole('button', { name: /Video-Clip/ }).click();
     await expect(item.getByRole('group', { name: 'Aktionen' }).getByRole('button', { name: 'Favorit', exact: true })).toBeVisible();
+    // The row shows the scores as dots only; the open article names them with their values (Facts is n % 100 in the mock).
+    const values = item.getByRole('group', { name: 'Bewertungen', exact: true });
+    await expect(values).toBeVisible();
+    await expect(values).toContainText('Facts: 3');
+    await expect(values.locator('span.ring-1', { hasText: /^Facts:/ })).toHaveClass(/score-level-0/);
     await page.setViewportSize({ width: 1280, height: 900 });
+    // Wide rows show the values themselves; the detail does not repeat them.
+    await expect(values).toHaveCount(0);
     const small = (await item.getByRole('button', { name: 'Nach Zusammenfassung filtern', exact: true }).boundingBox())!;
     expect(small.height).toBeLessThan(44);
     await expect(item.getByRole('img', { name: 'Mit Zusammenfassung', exact: true })).toHaveCount(0);
@@ -815,14 +822,16 @@ test('filters in the URL open the reader filtered; changes follow in the URL, th
   await expect.poll(() => new URL(page.url()).search).toBe('');
 });
 
-test('score colours: five levels from the settings, inverted per score', async ({ page }) => {
+test('score colours: five levels and their colours from the settings, inverted per score', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const state = await mockReader(page, [article(85, { title: 'Hoher Wert' }), article(10, { title: 'Niedriger Wert' })]);
   await page.goto('/');
   // Facts is n % 100 in the mock.
   const facts = (title: RegExp) => rowButton(page, title).locator('span.ring-1', { hasText: /^Facts:/ });
-  await expect(facts(/Hoher Wert/)).toHaveClass(/bg-emerald-50/);
-  await expect(facts(/Niedriger Wert/)).toHaveClass(/bg-red-50/);
+  const background = (title: RegExp) => facts(title).evaluate(node => getComputedStyle(node).backgroundColor);
+  await expect(facts(/Hoher Wert/)).toHaveClass(/score-level-4/);
+  await expect(facts(/Niedriger Wert/)).toHaveClass(/score-level-0/);
+  const greenBefore = await background(/Hoher Wert/);
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
   await page.getByRole('tab', { name: 'Bewertungen & Zusammenfassung' }).click();
   const colours = page.getByRole('region', { name: 'Farbcodierung' });
@@ -831,14 +840,39 @@ test('score colours: five levels from the settings, inverted per score', async (
   await expect(colours.getByRole('alert')).toContainText('aufsteigen');
   await expect(colours.getByRole('button', { name: 'Farbcodierung speichern' })).toBeDisabled();
   await colours.getByLabel('Grün ab', { exact: true }).fill('95');
+  // A colour picker per level; the choice is stored and applied at once.
+  await expect(colours.getByLabel('Farbe Grün', { exact: true })).toHaveValue('#00bc7d');
+  await colours.getByLabel('Farbe Gelb', { exact: true }).fill('#3355ff');
   await colours.getByRole('button', { name: 'Farbcodierung speichern' }).click();
   await expect(colours.getByRole('status')).toContainText('Farbcodierung gespeichert');
   expect(state.scoreThresholds).toEqual([20, 40, 90, 95]);
+  expect(state.scoreColors).toEqual(['#fb2c36', '#ff8904', '#3355ff', '#7ccf00', '#00bc7d']);
   await page.getByRole('button', { name: /Zurück zur Liste/ }).click();
-  await expect(facts(/Hoher Wert/)).toHaveClass(/bg-amber-50/);
+  await expect(facts(/Hoher Wert/)).toHaveClass(/score-level-2/);
+  await expect.poll(() => background(/Hoher Wert/)).not.toBe(greenBefore);
+  // The colours survive a reload: they come from the settings.
+  await page.reload();
+  await expect(facts(/Hoher Wert/)).toHaveClass(/score-level-2/);
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--score-2'))).toBe('#3355ff');
   // A score where less is better turns the scale around.
   await page.route('**/api/v1/scores', route => route.fulfill({ json: { items: scoreDefinitions.map(score => score.id === uuid(101) ? { ...score, invertColors: true } : score) } }));
   await page.reload();
-  await expect(facts(/Niedriger Wert/)).toHaveClass(/bg-emerald-50/);
-  await expect(facts(/Hoher Wert/)).toHaveClass(/bg-amber-50/);
+  await expect(facts(/Niedriger Wert/)).toHaveClass(/score-level-4/);
+  await expect(facts(/Hoher Wert/)).toHaveClass(/score-level-2/);
+});
+
+test('one button at the start of the filter chips resets every active filter', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mockReader(page, articles());
+  await page.goto(`/?read=all&kind=article&tag=${uuid(201)},${uuid(202)}&summary=with`);
+  const chips = page.getByRole('list', { name: 'Aktive Filter' });
+  const reset = page.getByRole('button', { name: 'Alle Filter zurücksetzen' });
+  // Status, kind, two tags and summary: no view matches, so the status has a chip too. The reset comes first.
+  await expect(chips.getByRole('button')).toHaveCount(5);
+  expect(await reset.evaluate((node, list) => !!(node.compareDocumentPosition(list!) & Node.DOCUMENT_POSITION_FOLLOWING), await chips.elementHandle())).toBe(true);
+  await reset.click();
+  await expect(chips).toHaveCount(0);
+  await expect(reset).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).search).toBe('');
+  await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Ungelesen' })).toHaveAttribute('aria-pressed', 'true');
 });

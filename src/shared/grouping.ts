@@ -31,6 +31,16 @@ export function validThresholds(value: unknown): ScoreThresholds | null {
   return a! > 0 && a! < b! && b! < c! && c! < d! && d! <= 100 ? [a!, b!, c!, d!] : null;
 }
 
+/** One colour per level 0–4 as `#rrggbb`, chosen in the settings. The defaults are red, orange, yellow, light green, green. */
+export type ScoreColors = readonly [string, string, string, string, string];
+export const defaultScoreColors: ScoreColors = ['#fb2c36', '#ff8904', '#ffba00', '#7ccf00', '#00bc7d'];
+export const scoreColorPattern = '^#[0-9a-f]{6}$';
+/** Five `#rrggbb` colours (any case, stored lower case); otherwise null. */
+export function validColors(value: unknown): ScoreColors | null {
+  if (!Array.isArray(value) || value.length !== 5 || !value.every(item => typeof item === 'string' && /^#[0-9a-fA-F]{6}$/.test(item))) return null;
+  return value.map(item => (item as string).toLowerCase()) as unknown as ScoreColors;
+}
+
 const uuidPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 /**
  * One group as a list restriction: `category:<id>`, `source:<id>`, `tag:<id>` (or `…:none` for articles without one)

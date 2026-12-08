@@ -271,7 +271,7 @@ describe('grouping', () => {
     expect(await titles(`score:${score}:1`)).toEqual(['c']);
     expect(await titles(`score:${score}:none`)).toEqual(['d']);
     // The bands follow the stored colour bounds.
-    expect((await inject('PUT', '/api/v1/settings/score-colors', { thresholds: [10, 30, 50, 70] })).json()).toEqual({ thresholds: [10, 30, 50, 70] });
+    expect((await inject('PUT', '/api/v1/settings/score-colors', { thresholds: [10, 30, 50, 70] })).json()).toMatchObject({ thresholds: [10, 30, 50, 70] });
     expect((await groups(`by=score&scoreId=${score}`)).items.map(g => g.count)).toEqual([2, 0, 1, 0, 0, 1]);
     expect(await titles(`score:${score}:4`)).toEqual(['b', 'a']);
     expect((await inject('PUT', '/api/v1/settings/score-colors', { thresholds: [20, 40, 60, 80] })).statusCode).toBe(200);
@@ -294,14 +294,51 @@ describe('grouping', () => {
 
 describe('score colours', () => {
   it('stores four ascending bounds and rejects anything else; scores keep an invert switch', async () => {
-    expect((await inject('GET', '/api/v1/settings/score-colors')).json()).toEqual({ thresholds: [20, 40, 60, 80] });
+    expect((await inject('GET', '/api/v1/settings/score-colors')).json()).toEqual({ thresholds: [20, 40, 60, 80], colors: ['#fb2c36', '#ff8904', '#ffba00', '#7ccf00', '#00bc7d'] });
     for (const thresholds of [[20, 40, 60], [0, 40, 60, 80], [40, 20, 60, 80], [20, 40, 60, 101], [20, 40, 60, 60]]) {
       expect((await inject('PUT', '/api/v1/settings/score-colors', { thresholds })).statusCode, JSON.stringify(thresholds)).toBe(400);
     }
-    expect((await inject('GET', '/api/v1/settings/score-colors')).json()).toEqual({ thresholds: [20, 40, 60, 80] });
+    expect((await inject('GET', '/api/v1/settings/score-colors')).json()).toEqual({ thresholds: [20, 40, 60, 80], colors: ['#fb2c36', '#ff8904', '#ffba00', '#7ccf00', '#00bc7d'] });
     const created = await inject('POST', '/api/v1/scores', { name: `inv-${randomUUID()}`, description: 'd', prompt: 'p', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false });
     expect(created.json()).toMatchObject({ invertColors: false });
     expect((await inject('PATCH', `/api/v1/scores/${created.json().id}`, { invertColors: true })).json()).toMatchObject({ invertColors: true });
+  });
+
+  it('stores five #rrggbb colours in lower case; without colours the stored ones stay', async () => {
+    const colors = ['#112233', '#AABBCC', '#ffba00', '#7ccf00', '#00bc7d'];
+    expect((await inject('PUT', '/api/v1/settings/score-colors', { thresholds: [20, 40, 60, 80], colors })).json()).toEqual({ thresholds: [20, 40, 60, 80], colors: ['#112233', '#aabbcc', '#ffba00', '#7ccf00', '#00bc7d'] });
+    expect((await inject('PUT', '/api/v1/settings/score-colors', { thresholds: [10, 40, 60, 80] })).json()).toEqual({ thresholds: [10, 40, 60, 80], colors: ['#112233', '#aabbcc', '#ffba00', '#7ccf00', '#00bc7d'] });
+    for (const bad of [colors.slice(0, 4), [...colors.slice(0, 4), 'red'], [...colors.slice(0, 4), '#12345'], [...colors.slice(0, 4), '#1234567']]) {
+      expect((await inject('PUT', '/api/v1/settings/score-colors', { thresholds: [20, 40, 60, 80], colors: bad })).statusCode, JSON.stringify(bad)).toBe(400);
+    }
+    expect((await inject('PUT', '/api/v1/settings/score-colors', { thresholds: [20, 40, 60, 80], colors: ['#fb2c36', '#ff8904', '#ffba00', '#7ccf00', '#00bc7d'] })).statusCode).toBe(200);
+  });
+});
+
+describe('score order', () => {
+  const body = (name: string) => ({ name, description: 'd', prompt: 'p', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false });
+  const live = async () => ((await inject('GET', '/api/v1/scores')).json().items as { id: string; deletedAt: string | null }[]).filter(item => !item.deletedAt).map(item => item.id);
+
+  it('lists new scores last and stores a complete new order of the scores that are not deleted', async () => {
+    const before = await live();
+    const a = (await inject('POST', '/api/v1/scores', body(`order-a-${randomUUID()}`))).json().id as string;
+    const b = (await inject('POST', '/api/v1/scores', body(`order-b-${randomUUID()}`))).json().id as string;
+    expect(await live()).toEqual([...before, a, b]);
+    const wanted = [b, ...before, a];
+    const saved = await inject('PUT', '/api/v1/scores/order', { ids: wanted });
+    expect(saved.statusCode).toBe(200);
+    expect((saved.json().items as { id: string; deletedAt: string | null }[]).filter(item => !item.deletedAt).map(item => item.id)).toEqual(wanted);
+    expect(await live()).toEqual(wanted);
+    // Missing, repeated or unknown IDs are rejected and change nothing.
+    for (const ids of [wanted.slice(1), [...wanted, b], [...wanted.slice(1), randomUUID()]]) {
+      expect((await inject('PUT', '/api/v1/scores/order', { ids })).statusCode, JSON.stringify(ids)).toBe(400);
+    }
+    expect(await live()).toEqual(wanted);
+    // A deleted score leaves the order; the others keep theirs.
+    await inject('DELETE', `/api/v1/scores/${b}`, {});
+    expect(await live()).toEqual([...before, a]);
+    expect((await inject('PUT', '/api/v1/scores/order', { ids: [a, ...before] })).statusCode).toBe(200);
+    expect(await live()).toEqual([a, ...before]);
   });
 });
 

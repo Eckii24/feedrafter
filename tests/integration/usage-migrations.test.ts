@@ -64,13 +64,15 @@ describe('usage migration', () => {
       expect((await database.pool.query('select count(*)::int as n from category_votes')).rows[0].n).toBe(0);
       // 0012 adds descriptive levels; existing prompts and fields stay unchanged.
       const migratedScores = (await database.pool.query('select * from score_definitions order by id')).rows;
-      expect(migratedScores.map(row => { const copy = { ...row }; delete copy.levels; delete copy.auto_summary_min_score; delete copy.include_category_weight; delete copy.invert_colors; return copy; })).toEqual(scores);
+      expect(migratedScores.map(row => { const copy = { ...row }; delete copy.levels; delete copy.auto_summary_min_score; delete copy.include_category_weight; delete copy.invert_colors; delete copy.position; return copy; })).toEqual(scores);
       expect(migratedScores.every(row => Array.isArray(row.levels) && row.levels.length === 5)).toBe(true);
       // 0018 adds the automatic summary threshold; existing definitions keep it off.
       expect(migratedScores.every(row => row.auto_summary_min_score === null)).toBe(true);
       // 0019 adds the optional category weight; existing definitions keep it off.
       expect(migratedScores.every(row => row.include_category_weight === false)).toBe(true);
       expect(migratedScores.every(row => row.invert_colors === false)).toBe(true);
+      // The display order starts as the former order by name.
+      expect([...migratedScores].sort((a, b) => a.position - b.position).map(row => row.name)).toEqual(migratedScores.map(row => row.name).sort((a, b) => a < b ? -1 : a > b ? 1 : 0));
       // 0021 adds FreshRSS read marking, off for existing settings rows.
       expect((await database.pool.query('select freshrss_mark_read from app_settings')).rows.every(row => row.freshrss_mark_read === false)).toBe(true);
       // 0020 adds the tag policy with the previously fixed values; existing settings rows keep behaving as before.
@@ -134,10 +136,10 @@ describe('usage migration', () => {
     const other = await createUsageDatabase();
     try {
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(25);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(26);
       expect((await other.pool.query("select column_name from information_schema.columns where table_name='usage_ledger' and column_name='owner_token'")).rowCount).toBe(1);
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(25);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(26);
     } finally { await other.dispose(); }
   }, 30000);
 });

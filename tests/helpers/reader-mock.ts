@@ -48,6 +48,8 @@ function createState(articles: MockArticle[]) {
     views: defaultViews(),
     /** Lower bounds of the score colour levels (GET/PUT /api/v1/settings/score-colors). */
     scoreThresholds: [20, 40, 60, 80] as number[],
+    /** One #rrggbb colour per level 0–4 (same endpoint). */
+    scoreColors: ['#fb2c36', '#ff8904', '#ffba00', '#7ccf00', '#00bc7d'] as string[],
     tags: [{ id: uuid(201), label: 'Kubernetes', archivedAt: null }, { id: uuid(202), label: 'Sicherheit', archivedAt: null }, { id: uuid(203), label: 'Altlast', archivedAt: '2026-01-01T00:00:00Z' }],
     categories: [{ id: uuid(301), label: 'Technik', archivedAt: null }, { id: uuid(302), label: 'Politik', archivedAt: null }],
     attached: {} as Record<string, string[]>,
@@ -166,8 +168,12 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       return json({ items: items.map(withSummaryFlag), nextCursor: group && offset + limit < all.length ? String(offset + limit) : null });
     }
     if (path === '/api/v1/settings/score-colors') {
-      if (method === 'PUT') state.scoreThresholds = (body as { thresholds: number[] }).thresholds;
-      return json({ thresholds: state.scoreThresholds });
+      if (method === 'PUT') {
+        const put = body as { thresholds: number[]; colors?: string[] };
+        state.scoreThresholds = put.thresholds;
+        if (put.colors) state.scoreColors = put.colors.map(color => color.toLowerCase());
+      }
+      return json({ thresholds: state.scoreThresholds, colors: state.scoreColors });
     }
     if (method === 'GET' && path === '/api/v1/article-groups') {
       const by = url.searchParams.get('by') ?? '';

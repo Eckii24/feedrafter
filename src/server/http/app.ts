@@ -9,7 +9,7 @@ import { SummarySettings, type SummaryRequests } from '../adapters/postgres/summ
 import { readActivity } from '../adapters/postgres/activity-store.js';
 import { MAX_SUMMARY_PROMPT } from '../../shared/summaries.js';
 import { listReaderArticles, listReaderGroups, InvalidCursor, MAX_READER_GROUPS, type ReaderQuery } from '../adapters/postgres/reader-query.js';
-import { groupByValues, groupKeyPattern, validThresholds, type GroupBy, type ScoreThresholds } from '../../shared/grouping.js';
+import { groupByValues, groupKeyPattern, scoreColorPattern, validColors, validThresholds, type GroupBy, type ScoreThresholds } from '../../shared/grouping.js';
 import { ReaderStore } from '../adapters/postgres/reader-store.js';
 import { SummaryStore } from '../adapters/postgres/summary-store.js';
 import { ScoreReaderStore } from '../adapters/postgres/score-reader-store.js';
@@ -22,7 +22,7 @@ import { TagMergeStore } from '../adapters/postgres/tag-merge-store.js';
 import { TagPolicyStore } from '../adapters/postgres/tag-policy-store.js';
 import { TAG_POLICY_BOUNDS, type TagPolicy } from '../../shared/tag-policy.js';
 import { PreferenceAdminStore, type PreferenceKind, type PreferenceQuery } from '../adapters/postgres/preference-admin-store.js';
-import { ReaderSettingsStore, readScoreThresholds, writeScoreThresholds, type ReaderSettings } from '../adapters/postgres/reader-settings-store.js';
+import { ReaderSettingsStore, readScoreColors, writeScoreColors, type ReaderSettings } from '../adapters/postgres/reader-settings-store.js';
 import { ReaderViewStore, MAX_READER_VIEWS, type ReaderViewFilters } from '../adapters/postgres/reader-view-store.js';
 import { sourceIconUrl, type SourceIcons } from '../adapters/postgres/source-icon-store.js';
 import { SourcePermissionStore } from '../adapters/postgres/source-permission-store.js';
@@ -82,7 +82,7 @@ const summarySchema = { oneOf: [
 const mailContentSchema = { type: 'object', required: ['status', 'text', 'quality', 'limitation', 'failureCode', 'sourceUrl', 'capturedAt'], properties: { status: { enum: ['missing', 'limited', 'available'] }, text: nullableString, quality: nullableString, limitation: nullableString, failureCode: nullableString, sourceUrl: nullableString, capturedAt: nullableString } } as const;
 const missingContentSchema = { type: 'object', required: ['status', 'text'], properties: { status: { const: 'missing' }, text: { type: 'null' } } } as const;
 // Bump with every new migration (drizzle/meta/_journal.json "when").
-const LATEST_MIGRATION_VERSION = '1796673515429';
+const LATEST_MIGRATION_VERSION = '1796704192673';
 const mailItemSchema = { type: 'object', required: ['id', 'url', 'title', 'sourceId', 'sourceTitle', 'author', 'publishedAt', 'importedAt', 'kind', 'selectedAt', 'content', 'transcript', 'summary'], properties: { id: uuid, url: nullableString, title: nullableString, sourceId: nullableString, sourceTitle: nullableString, author: nullableString, publishedAt: nullableString, importedAt: { type: 'string' }, kind: { enum: ['article', 'video'] }, selectedAt: { type: 'string' }, content: mailContentSchema, transcript: missingContentSchema, summary: { oneOf: [missingContentSchema, { type: 'object', required: ['status', 'text'], properties: { status: { enum: ['available', 'limited'] }, text: { type: 'string' } } }] } } } as const;
 const runSchema = { type: 'object', required: ['id', 'contextId', 'status', 'phase', 'fetchedCount', 'confirmedCount', 'pendingCount', 'startedAt', 'endedAt', 'errorCode'], properties: {
   id: uuid, contextId: uuid, status: { type: 'string' }, phase: { type: 'string' }, fetchedCount: { type: 'integer' }, confirmedCount: { type: 'integer' }, pendingCount: { type: 'integer' }, startedAt: { type: 'string' }, endedAt: nullableString, errorCode: nullableString,
@@ -247,6 +247,11 @@ export async function buildHttpApp(deps: HttpDependencies) {
   const scoreErrors = { 400: errorSchema, 403: errorSchema, 404: errorSchema, 409: errorSchema, 500: errorSchema };
   app.get('/api/v1/scores', { schema: { response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: scoreRecord } } }, ...scoreErrors } } }, async () => ({ items: await catalog.listScoreDefinitions() }));
   app.post<{ Body: Omit<ScoreDefinitionInput, 'autoSummaryMinScore' | 'includeCategoryWeight'> & { autoSummaryMinScore?: number | null; includeCategoryWeight?: boolean } }>('/api/v1/scores', { schema: { body: scoreBody, response: { 201: scoreRecord, ...scoreErrors } } }, async (request, reply) => reply.code(201).send(await catalog.createScoreDefinition({ ...request.body, autoSummaryMinScore: request.body.autoSummaryMinScore ?? null, includeCategoryWeight: request.body.includeCategoryWeight ?? false, invertColors: request.body.invertColors ?? false })));
+  // Static path before the :id routes. The display order of the scores that are not deleted.
+  app.put<{ Body: { ids: string[] } }>('/api/v1/scores/order', { schema: { body: { type: 'object', additionalProperties: false, required: ['ids'], properties: { ids: { type: 'array', maxItems: 500, items: uuid } } }, response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: scoreRecord } } }, ...scoreErrors } } }, async (request, reply) => {
+    const items = await catalog.reorderScoreDefinitions(request.body.ids);
+    return items ? { items } : reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'The order must name every score that is not deleted exactly once', requestId: request.id } });
+  });
   app.patch<{ Params: { id: string }; Body: Partial<ScoreDefinitionInput> }>('/api/v1/scores/:id', { schema: { params: idParams, body: scorePatchBody, response: { 200: scoreRecord, ...scoreErrors } } }, async (request, reply) => {
     const row = await catalog.updateScoreDefinition(request.params.id, request.body);
     if (row) return row;
@@ -490,13 +495,19 @@ export async function buildHttpApp(deps: HttpDependencies) {
   });
   const readerSettingsSchema = { type: 'object', additionalProperties: false, required: ['read', 'sort', 'scoreId', 'direction'], properties: { read: { enum: ['unread', 'all', 'read', 'favorites'] }, sort: { enum: ['date', 'title', 'score'] }, scoreId: { type: ['string', 'null'], format: 'uuid' }, direction: { enum: ['desc', 'asc'] } } } as const;
   const readerSettings = new ReaderSettingsStore(deps.pool);
-  // Score colours: four ascending lower bounds (0 < a < b < c < d <= 100) of the colour levels 1–4; also the score bands of grouping.
-  const scoreColors = { type: 'object', additionalProperties: false, required: ['thresholds'], properties: { thresholds: { type: 'array', minItems: 4, maxItems: 4, items: { type: 'number', minimum: 0, maximum: 100 } } } } as const;
-  app.get('/api/v1/settings/score-colors', { schema: { response: { 200: scoreColors, ...commonResponses } } }, async () => ({ thresholds: await readScoreThresholds(deps.pool) }));
-  app.put<{ Body: { thresholds: number[] } }>('/api/v1/settings/score-colors', { schema: { body: scoreColors, response: { 200: scoreColors, ...commonResponses } } }, async (request, reply) => {
+  // Score colours: four ascending lower bounds (0 < a < b < c < d <= 100) of the colour levels 1–4, also the score bands of
+  // grouping, and one #rrggbb colour per level 0–4. `colors` is optional on PUT: absent, the stored colours stay.
+  const thresholdList = { type: 'array', minItems: 4, maxItems: 4, items: { type: 'number', minimum: 0, maximum: 100 } } as const;
+  const colorList = { type: 'array', minItems: 5, maxItems: 5, items: { type: 'string', pattern: scoreColorPattern.replace('a-f', 'a-fA-F') } } as const;
+  const scoreColors = { type: 'object', additionalProperties: false, required: ['thresholds', 'colors'], properties: { thresholds: thresholdList, colors: colorList } } as const;
+  const scoreColorsBody = { type: 'object', additionalProperties: false, required: ['thresholds'], properties: { thresholds: thresholdList, colors: colorList } } as const;
+  app.get('/api/v1/settings/score-colors', { schema: { response: { 200: scoreColors, ...commonResponses } } }, async () => readScoreColors(deps.pool));
+  app.put<{ Body: { thresholds: number[]; colors?: string[] } }>('/api/v1/settings/score-colors', { schema: { body: scoreColorsBody, response: { 200: scoreColors, ...commonResponses } } }, async (request, reply) => {
     const thresholds = validThresholds(request.body.thresholds);
     if (!thresholds) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Thresholds must ascend strictly, the first above 0 and the last at most 100', requestId: request.id } });
-    return { thresholds: await writeScoreThresholds(deps.pool, thresholds as ScoreThresholds) };
+    const colors = request.body.colors === undefined ? undefined : validColors(request.body.colors);
+    if (colors === null) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Colors must be five #rrggbb values', requestId: request.id } });
+    return writeScoreColors(deps.pool, thresholds as ScoreThresholds, colors);
   });
   app.get('/api/v1/settings/reader', { schema: { response: { 200: readerSettingsSchema, ...commonResponses } } }, async () => readerSettings.get());
   app.put<{ Body: ReaderSettings }>('/api/v1/settings/reader', { schema: { body: readerSettingsSchema, response: { 200: readerSettingsSchema, ...commonResponses } } }, async (request, reply) => {

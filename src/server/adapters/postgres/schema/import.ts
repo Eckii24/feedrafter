@@ -117,7 +117,10 @@ export const appSettings = pgTable("app_settings", {
   tagCleanupTarget: integer("tag_cleanup_target").notNull().default(80),
   /** Lower bounds of the score colour levels 2–5 (level 1 starts at 0); see src/shared/grouping.ts. */
   scoreColorThresholds: doublePrecision("score_color_thresholds").array().notNull().default(sql`'{20,40,60,80}'::float8[]`),
+  /** One `#rrggbb` colour per score level 0–4; defaults mirror src/shared/grouping.ts. */
+  scoreColors: text("score_colors").array().notNull().default(sql`'{#fb2c36,#ff8904,#ffba00,#7ccf00,#00bc7d}'::text[]`),
 }, (t) => [
+  check("settings_score_colors", sql`cardinality(${t.scoreColors}) = 5 and array_to_string(${t.scoreColors}, ',') ~ '^#[0-9a-f]{6}(,#[0-9a-f]{6}){4}$'`),
   check("settings_score_color_thresholds", sql`cardinality(${t.scoreColorThresholds}) = 4 and ${t.scoreColorThresholds}[1] > 0 and ${t.scoreColorThresholds}[1] < ${t.scoreColorThresholds}[2] and ${t.scoreColorThresholds}[2] < ${t.scoreColorThresholds}[3] and ${t.scoreColorThresholds}[3] < ${t.scoreColorThresholds}[4] and ${t.scoreColorThresholds}[4] <= 100`),
   check("settings_default_read_filter", sql`${t.defaultReadFilter} in ('unread', 'all', 'read', 'favorites')`),
   check("settings_default_sort", sql`${t.defaultSort} in ('date', 'title', 'score') and (${t.defaultSort} = 'score') = (${t.defaultScoreId} is not null)`),

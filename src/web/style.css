@@ -65,3 +65,23 @@
   body { font-family: var(--font-sans); background: var(--color-slate-100); }
   :focus-visible { outline: 3px solid #f0b429; outline-offset: 2px; }
 }
+
+/*
+ * Score colour levels 0–4 (score-colors.ts). The colours are chosen in the settings and set on the root element;
+ * these are the defaults (src/shared/grouping.ts). A badge tints the surface and the text with its colour, so it stays
+ * readable in both themes whatever colour is chosen.
+ */
+:root { --score-0: #fb2c36; --score-1: #ff8904; --score-2: #ffba00; --score-3: #7ccf00; --score-4: #00bc7d; }
+@layer components {
+  .score-level-0 { --score: var(--score-0); }
+  .score-level-1 { --score: var(--score-1); }
+  .score-level-2 { --score: var(--score-2); }
+  .score-level-3 { --score: var(--score-3); }
+  .score-level-4 { --score: var(--score-4); }
+  .score-dot { background-color: var(--score); }
+  .score-badge {
+    background-color: color-mix(in oklab, var(--score) 14%, var(--color-surface));
+    color: color-mix(in oklab, var(--score) 40%, var(--color-slate-900));
+    --tw-ring-color: color-mix(in oklab, var(--score) 45%, var(--color-surface));
+  }
+}

@@ -53,6 +53,8 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
     ...(filters.feedback ? [{ key: 'feedback', name: 'Feedback', value: withState[filters.feedback], clear: { feedback: '' as const } }] : []),
   ];
   const activeCount = chips.length;
+  // Every chip at once; the list filters are emptied instead of merging the per-ID clears.
+  const resetAll: Partial<Filters> = Object.assign({}, ...chips.map(chip => chip.clear), { sources: [], tags: [], categories: [] });
   const sourceOptions = sources.map(source => ({ id: source.id, label: source.title?.trim() || 'Unbenannte Quelle' }));
   return <section aria-label="Filter und Sortierung" className="space-y-2">
     {views.length > 0 && <div className="flex items-center gap-1">
@@ -123,12 +125,18 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
       </label>
       <p className="col-span-2 text-xs text-slate-500 sm:col-span-4">Mehrere Quellen, Schlagwörter oder Kategorien sind Alternativen (oder). Verschiedene Filter schränken gemeinsam ein (und).</p>
     </div>}
-    {chips.length > 0 && <ul aria-label="Aktive Filter" className="flex flex-wrap gap-2">
+    {chips.length > 0 && <div className="flex items-start gap-2">
+      <button type="button" onClick={() => onChange(resetAll)} aria-label="Alle Filter zurücksetzen"
+        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-brand-200 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 sm:min-h-8">
+        <span aria-hidden="true">↺</span>Alle zurücksetzen
+      </button>
+      <ul aria-label="Aktive Filter" className="flex min-w-0 flex-1 flex-wrap gap-2">
       {chips.map(chip => <li key={chip.key} className="min-w-0 max-w-full"><button type="button" onClick={() => onChange(chip.clear)} aria-label={`Filter entfernen: ${chip.name} ${chip.value}`}
         className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg bg-brand-100 px-3 text-left text-sm text-brand-900 hover:bg-brand-200 sm:min-h-8">
         <span className="min-w-0 wrap-anywhere">{chip.name}: {chip.value}</span><span aria-hidden="true">×</span>
       </button></li>)}
-    </ul>}
+      </ul>
+    </div>}
     {status && <p role="status" aria-live="polite" className="text-sm text-slate-600">{status}</p>}
   </section>;
 }

@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { defaultScoreThresholds, validThresholds, type ScoreThresholds } from '../../../shared/grouping.js';
+import { defaultScoreColors, defaultScoreThresholds, validColors, validThresholds, type ScoreColors, type ScoreThresholds } from '../../../shared/grouping.js';
 
 export type ReaderSettings = { read: 'unread' | 'all' | 'read' | 'favorites'; sort: 'date' | 'title' | 'score'; scoreId: string | null; direction: 'desc' | 'asc' };
 const defaults: ReaderSettings = { read: 'unread', sort: 'date', scoreId: null, direction: 'desc' };
@@ -36,13 +36,18 @@ export class ReaderSettingsStore {
   }
 }
 
-/** Lower bounds of the score colour levels; the defaults when nothing is stored. */
-export async function readScoreThresholds(pool: pg.Pool): Promise<ScoreThresholds> {
-  const { rows } = await pool.query<{ thresholds: number[] }>('select score_color_thresholds as thresholds from app_settings where id = 1');
-  return validThresholds(rows[0]?.thresholds) ?? defaultScoreThresholds;
+/** Lower bounds and colours of the score colour levels; the defaults when nothing is stored. */
+export type ScoreColorSettings = { thresholds: ScoreThresholds; colors: ScoreColors };
+export async function readScoreColors(pool: pg.Pool): Promise<ScoreColorSettings> {
+  const { rows } = await pool.query<{ thresholds: number[]; colors: string[] }>('select score_color_thresholds as thresholds, score_colors as colors from app_settings where id = 1');
+  return { thresholds: validThresholds(rows[0]?.thresholds) ?? defaultScoreThresholds, colors: validColors(rows[0]?.colors) ?? defaultScoreColors };
 }
 
-export async function writeScoreThresholds(pool: pg.Pool, thresholds: ScoreThresholds): Promise<ScoreThresholds> {
-  await pool.query(`insert into app_settings (id, score_color_thresholds) values (1, $1::float8[]) on conflict (id) do update set score_color_thresholds = excluded.score_color_thresholds`, [thresholds]);
-  return thresholds;
+/** Stores the bounds, and the colours when given (otherwise they stay). */
+export async function writeScoreColors(pool: pg.Pool, thresholds: ScoreThresholds, colors?: ScoreColors): Promise<ScoreColorSettings> {
+  await pool.query(colors
+    ? `insert into app_settings (id, score_color_thresholds, score_colors) values (1, $1::float8[], $2::text[]) on conflict (id) do update set score_color_thresholds = excluded.score_color_thresholds, score_colors = excluded.score_colors`
+    : `insert into app_settings (id, score_color_thresholds) values (1, $1::float8[]) on conflict (id) do update set score_color_thresholds = excluded.score_color_thresholds`,
+  colors ? [thresholds, colors] : [thresholds]);
+  return readScoreColors(pool);
 }

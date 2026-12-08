@@ -176,6 +176,13 @@
       "when": 1796673515429,
       "tag": "0024_score_colors",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796704192673,
+      "tag": "0025_score_order_colors",
+      "breakpoints": true
     }
   ]
 }
