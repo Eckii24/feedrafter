@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 export type ThemeMode = 'system' | 'light' | 'dark';
 
 const key = 'feedrafter.theme';
-const colors = { light: '#153c46', dark: '#0f2620' };
+const colors = { light: '#173d34', dark: '#0f2620' };
 const query = () => window.matchMedia('(prefers-color-scheme: dark)');
 
 export const themeText: Record<ThemeMode, string> = { system: 'Automatisch', light: 'Hell', dark: 'Dunkel' };

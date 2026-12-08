@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Logo } from './Logo';
 import { ActivityButton, ActivityPanel } from './ActivityControl';
 import type { Tone } from './activity';
 import type { Activity } from './api';
@@ -45,7 +46,7 @@ export function ReaderHeader({ summary, activity, activityFailed, online, import
   return <header ref={header} data-no-pull="" className="sticky top-0 z-30 bg-header text-white shadow-md">
     <div className="relative mx-auto flex max-w-5xl items-center gap-1 px-3 py-2 sm:gap-2 sm:px-6">
       <div className="mr-auto flex min-w-0 items-center gap-2.5">
-        <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-xl bg-header-accent font-serif text-lg font-bold text-header">F</span>
+        <Logo tone="header" className="size-8 shrink-0" />
         <h1 className="truncate text-base font-semibold leading-tight">Feedrafter</h1>
       </div>
       <span id="list-stale-note" className="sr-only" role="status">{listStale ? 'Änderungen an der Artikelliste verfügbar.' : ''}</span>

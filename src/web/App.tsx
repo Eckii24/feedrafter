@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { mutation, request, type Article } from './api';
 import { ArticleScores } from './ArticleScores';
+import { Logo } from './Logo';
 import { ActionBar } from './ActionBar';
 import { activitySummary } from './activity';
 import { ArticleRow } from './ArticleRow';
@@ -291,7 +292,10 @@ export default function App() {
   const visibleGroups = (grouped.groups ?? []).filter(group => group.count > 0);
   const allCollapsed = visibleGroups.length > 0 && visibleGroups.every(group => collapsedGroups.collapsed.has(group.key));
   const selectAllText = grouping ? 'Alle geladenen auswählen' : 'Alle auf dieser Seite auswählen';
-  const emptyList = <p className="mt-3 rounded-xl border border-dashed border-slate-300 bg-surface p-6 text-center text-slate-600">Keine passenden Artikel. Ändere Suche oder Filter oder importiere neue Artikel.</p>;
+  const emptyList = <div className="mt-3 flex flex-col items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-surface p-6 text-center text-slate-600">
+    <Logo className="size-10 opacity-60" />
+    <p>Keine passenden Artikel. Ändere Suche oder Filter oder importiere neue Artikel.</p>
+  </div>;
   /** One list row; `group` is the group it is shown in (grouped list) or null (one page). */
   function row(item: Article, group: string | null) {
     const expanded = expandedId === item.id && expandedGroup === group;
