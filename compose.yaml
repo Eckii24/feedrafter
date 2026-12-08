@@ -8,6 +8,7 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to an external PostgreSQL database}
       APP_ORIGIN: ${APP_ORIGIN:?Set the exact external browser origin}
+      APP_EXTRA_ORIGINS: ${APP_EXTRA_ORIGINS:-}
       HOST: 0.0.0.0
       PORT: "3000"
       # Web needs only the enablement flag; the worker holds the Karakeep URL and token.

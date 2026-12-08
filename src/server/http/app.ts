@@ -42,7 +42,7 @@ import type { ArticleJobs, ReclassifyScope } from '../adapters/postgres/article-
 import type { ExplicitEnqueueResult } from '../adapters/postgres/explicit-article-processing.js';
 import type pg from 'pg';
 
-export interface HttpDependencies { db: Database; pool: pg.Pool; origin: string; trustedProxies: string[]; /** Emergency ceilings from the server environment, shown read-only next to the saved budgets. */ serverCeilings?: BucketCeilings; /** False when the worker runs no local processing, so no model role is used; absent means true. */ localProcessingEnabled?: boolean; imports?: { jobs: ImportJobs; contextId: string }; karakeep?: KarakeepJobs; scoreAdmission?: ScoreAdmission; retryScore?: ScoreAdmission['retryFailed']; retryPipeline?: (articleId: string, failedTaskId: string) => ReturnType<ArticleJobs['retryFailedPipeline']>; reclassify?: (articleId: string, scope?: ReclassifyScope) => ReturnType<ArticleJobs['reclassify']>; processArticles?: (ids: readonly string[]) => Promise<ExplicitEnqueueResult[]>; retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => Promise<ExplicitEnqueueResult[]>; summaries?: Pick<SummaryRequests, 'request'>; icons?: Pick<SourceIcons, 'get'> }
+export interface HttpDependencies { db: Database; pool: pg.Pool; origin: string; /** Further exact browser origins accepted besides `origin`. */ extraOrigins?: string[]; trustedProxies: string[]; /** Emergency ceilings from the server environment, shown read-only next to the saved budgets. */ serverCeilings?: BucketCeilings; /** False when the worker runs no local processing, so no model role is used; absent means true. */ localProcessingEnabled?: boolean; imports?: { jobs: ImportJobs; contextId: string }; karakeep?: KarakeepJobs; scoreAdmission?: ScoreAdmission; retryScore?: ScoreAdmission['retryFailed']; retryPipeline?: (articleId: string, failedTaskId: string) => ReturnType<ArticleJobs['retryFailedPipeline']>; reclassify?: (articleId: string, scope?: ReclassifyScope) => ReturnType<ArticleJobs['reclassify']>; processArticles?: (ids: readonly string[]) => Promise<ExplicitEnqueueResult[]>; retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => Promise<ExplicitEnqueueResult[]>; summaries?: Pick<SummaryRequests, 'request'>; icons?: Pick<SourceIcons, 'get'> }
 const uuid = { type: 'string', format: 'uuid' } as const;
 const uuidPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 /** Comma-separated list of up to 50 UUIDs; a single UUID is the one-element list. */
@@ -148,12 +148,15 @@ export async function buildHttpApp(deps: HttpDependencies) {
   const activityPoll = setInterval(() => { void pollActivity().catch(() => {}); }, 2000); activityPoll.unref();
   app.addHook('preClose', async () => { for (const client of clients) client.destroy(); clients.clear(); });
   app.addHook('onClose', async () => { clearInterval(heartbeat); clearInterval(activityPoll); });
+  const allowedOrigins = [deps.origin, ...(deps.extraOrigins ?? [])].map(item => { const url = new URL(item); return { origin: url.origin, host: url.host.toLowerCase() }; });
   app.addHook('onRequest', async (request, reply) => {
     reply.header('content-security-policy', "default-src 'self'; script-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'").header('referrer-policy', 'no-referrer').header('x-content-type-options', 'nosniff');
-    const expected = new URL(deps.origin);
-    if (request.headers.host?.toLowerCase() !== expected.host.toLowerCase()) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden', requestId: request.id } });
+    // The Host header picks one of the allowed origins; an Origin header must then be exactly that one.
+    const host = request.headers.host?.toLowerCase();
+    const expected = allowedOrigins.find(item => item.host === host);
+    if (!expected) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden', requestId: request.id } });
     const origin = request.headers.origin;
-    if (origin !== undefined && origin !== deps.origin) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden', requestId: request.id } });
+    if (origin !== undefined && origin !== expected.origin) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden', requestId: request.id } });
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
       if (request.headers['sec-fetch-site'] && !['same-origin', 'none'].includes(request.headers['sec-fetch-site'])) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden', requestId: request.id } });
       if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? '')) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'JSON content type required', requestId: request.id } });

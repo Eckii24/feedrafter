@@ -9,6 +9,13 @@ describe('configuration', () => {
     expect(loadConfig(base).fresh).toBeUndefined();
     for (const env of [{ PORT: '' }, { PORT: '0' }, { APP_ORIGIN: 'http://user:secret@localhost/' }, { TRUSTED_PROXIES: '1.2.3.4/33' }, { FRESHRSS_ENABLED: 'true' }, { FRESHRSS_ENABLED: 'yes' }]) expect(() => loadConfig({ ...base, ...env })).toThrow();
   });
+  it('accepts further exact browser origins in APP_EXTRA_ORIGINS and rejects malformed or duplicate ones', () => {
+    expect(loadServeConfig({ ...base, APP_EXTRA_ORIGINS: '' })).not.toHaveProperty('extraOrigins');
+    expect(loadServeConfig({ ...base, APP_EXTRA_ORIGINS: ' http://localhost:4000 , https://Tunnel.example:8443/ ' }).extraOrigins).toEqual(['http://localhost:4000', 'https://tunnel.example:8443']);
+    for (const extra of ['localhost:4000', 'ftp://localhost:4000', 'http://user:secret@localhost:4000', 'http://localhost:4000/path', 'http://localhost:4000?x', 'http://localhost:3000', 'http://localhost:4000,http://LOCALHOST:4000']) {
+      expect(() => loadServeConfig({ ...base, APP_EXTRA_ORIGINS: extra }), extra).toThrow(/APP_EXTRA_ORIGINS/);
+    }
+  });
   it('gives the web process endpoints and enablement flags only; the worker still requires every secret', () => {
     const env = { ...base, FRESHRSS_ENABLED: 'true', FRESHRSS_BASE_URL: 'https://rss.example/api/greader.php', FRESHRSS_EMAIL: 'test', KARAKEEP_ENABLED: 'true', LOCAL_PROCESSING_ENABLED: 'true' };
     expect(loadServeConfig(env)).toEqual({ databaseUrl: base.DATABASE_URL, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], fresh: { baseUrl: env.FRESHRSS_BASE_URL, email: 'test' }, karakeepEnabled: true, localProcessingEnabled: true, localCeilings: { classifierConcurrency: null, automaticDaily: null, automaticConcurrency: null } });

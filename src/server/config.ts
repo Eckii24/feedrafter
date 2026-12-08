@@ -4,7 +4,8 @@ import { isAbsolute } from 'node:path';
 import type { BucketCeiling } from './domain/usage.js';
 import { KarakeepClient } from './adapters/karakeep/client.js';
 
-type Base = { databaseUrl: string; origin: string; host: string; port: number; trustedProxies: string[] };
+/** `extraOrigins`: further exact browser origins accepted besides `origin` (APP_EXTRA_ORIGINS), e.g. an SSH tunnel. */
+type Base = { databaseUrl: string; origin: string; extraOrigins?: string[]; host: string; port: number; trustedProxies: string[] };
 /** Worker configuration including secrets. Only the worker process loads this. */
 export interface AppConfig extends Base { fresh?: { baseUrl: string; email: string; password: string }; karakeep?: { baseUrl: string; token: string }; localProcessing?: LocalCeilings & { typesafeKey: string } }
 /**
@@ -41,12 +42,21 @@ function optionalCap(env: NodeJS.ProcessEnv, name: string): number | null {
 function parseCeilings(env: NodeJS.ProcessEnv): LocalCeilings {
   return { classifierConcurrency: optionalCap(env, 'LOCAL_CLASSIFIER_CONCURRENCY'), automaticDaily: optionalCap(env, 'LOCAL_AUTOMATIC_DAILY'), automaticConcurrency: optionalCap(env, 'LOCAL_AUTOMATIC_CONCURRENCY') };
 }
+function parseOrigin(text: string, name: string): string {
+  let url: URL;
+  try { url = new URL(text); } catch { throw new Error(`Invalid ${name}`); }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error(`Invalid ${name}`);
+  return url.origin;
+}
 function parseBase(env: NodeJS.ProcessEnv): Base {
   const databaseUrl = value(env, 'DATABASE_URL');
   const db = new URL(databaseUrl);
   if (!['postgres:', 'postgresql:'].includes(db.protocol) || !db.hostname || !db.pathname.slice(1)) throw new Error('Invalid DATABASE_URL');
-  const originUrl = new URL(value(env, 'APP_ORIGIN'));
-  if (!['http:', 'https:'].includes(originUrl.protocol) || originUrl.username || originUrl.password || originUrl.pathname !== '/' || originUrl.search || originUrl.hash) throw new Error('Invalid APP_ORIGIN');
+  const origin = parseOrigin(value(env, 'APP_ORIGIN'), 'APP_ORIGIN');
+  // Optional, comma-separated; empty means none. Each is an exact origin like APP_ORIGIN and must differ from it by host.
+  const extraOrigins = (env.APP_EXTRA_ORIGINS ?? '').split(',').map(item => item.trim()).filter(Boolean).map(item => parseOrigin(item, 'APP_EXTRA_ORIGINS'));
+  const hosts = [origin, ...extraOrigins].map(item => new URL(item).host.toLowerCase());
+  if (new Set(hosts).size !== hosts.length) throw new Error('Invalid APP_EXTRA_ORIGINS');
   const host = value(env, 'HOST', '127.0.0.1');
   const portText = value(env, 'PORT', '3000');
   if (!/^\d+$/.test(portText) || Number(portText) < 1 || Number(portText) > 65535) throw new Error('Invalid PORT');
@@ -56,7 +66,7 @@ function parseBase(env: NodeJS.ProcessEnv): Base {
     const version = isIP(ip ?? '');
     if (!version || rest.length || (prefix !== undefined && (!/^\d+$/.test(prefix) || Number(prefix) > (version === 4 ? 32 : 128)))) throw new Error('Invalid TRUSTED_PROXIES');
   }
-  return { databaseUrl, origin: originUrl.origin, host, port: Number(portText), trustedProxies };
+  return { databaseUrl, origin, ...(extraOrigins.length ? { extraOrigins } : {}), host, port: Number(portText), trustedProxies };
 }
 /** Endpoint and account only; the password is a worker secret. */
 function parseFreshEndpoint(env: NodeJS.ProcessEnv): { baseUrl: string; email: string } | undefined {

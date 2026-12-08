@@ -482,3 +482,23 @@ describe('recalculation scope', () => {
     } finally { await scoped.close(); }
   });
 });
+
+describe('extra browser origins', () => {
+  it('accepts each allowed origin with its own Host; Host and Origin must belong to the same one', async () => {
+    const tunnel = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'https://reader.example.ts.net:3000', extraOrigins: ['http://localhost:4000'], trustedProxies: [] });
+    try {
+      const get = (headers: Record<string, string>) => tunnel.inject({ method: 'GET', url: '/api/v1/settings/score-colors', headers });
+      const put = (headers: Record<string, string>) => tunnel.inject({ method: 'PUT', url: '/api/v1/settings/score-colors', headers: { 'content-type': 'application/json', ...headers }, payload: { thresholds: [20, 40, 60, 80] } });
+      expect((await get({ host: 'reader.example.ts.net:3000' })).statusCode).toBe(200);
+      expect((await get({ host: 'localhost:4000' })).statusCode).toBe(200);
+      expect((await get({ host: 'LOCALHOST:4000' })).statusCode).toBe(200);
+      expect((await put({ host: 'localhost:4000', origin: 'http://localhost:4000' })).statusCode).toBe(200);
+      expect((await put({ host: 'reader.example.ts.net:3000', origin: 'https://reader.example.ts.net:3000' })).statusCode).toBe(200);
+      // Anything else stays forbidden: other hosts, other ports, and an Origin of the other allowed entry.
+      for (const headers of [{ host: 'localhost:3000' }, { host: 'localhost:4001' }, { host: 'evil.test' }]) expect((await get(headers)).statusCode, JSON.stringify(headers)).toBe(403);
+      expect((await put({ host: 'localhost:4000', origin: 'https://reader.example.ts.net:3000' })).statusCode).toBe(403);
+      expect((await put({ host: 'localhost:4000', origin: 'http://evil.test' })).statusCode).toBe(403);
+      expect((await put({ host: 'localhost:4000', origin: 'http://localhost:4000', 'sec-fetch-site': 'cross-site' })).statusCode).toBe(403);
+    } finally { await tunnel.close(); }
+  });
+});

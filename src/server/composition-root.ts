@@ -57,7 +57,7 @@ const reason = (error: unknown) => { const code = (error as { code?: unknown } |
 export async function buildApplication(config: ServeConfig) {
   const database = createDatabase(config.databaseUrl);
   // Icons need only the FreshRSS root URL (no secret); without FreshRSS the icon route answers 404.
-  const deps: HttpDependencies = { db: database.db, pool: database.pool, origin: config.origin, trustedProxies: config.trustedProxies, localProcessingEnabled: config.localProcessingEnabled, ...(config.localCeilings ? { serverCeilings: ceilingsByBucket(config.localCeilings) } : {}), ...(config.fresh ? { icons: new SourceIcons(database.pool, config.fresh.baseUrl) } : {}) };
+  const deps: HttpDependencies = { db: database.db, pool: database.pool, origin: config.origin, ...(config.extraOrigins?.length ? { extraOrigins: config.extraOrigins } : {}), trustedProxies: config.trustedProxies, localProcessingEnabled: config.localProcessingEnabled, ...(config.localCeilings ? { serverCeilings: ceilingsByBucket(config.localCeilings) } : {}), ...(config.fresh ? { icons: new SourceIcons(database.pool, config.fresh.baseUrl) } : {}) };
   const app = await buildHttpApp(deps).catch(async (error: unknown) => { await database.close(); throw error; });
   let boss: PgBoss | undefined;
   let closing = false;

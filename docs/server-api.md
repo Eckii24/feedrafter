@@ -1,6 +1,6 @@
 # D1 server/API
 
-The server needs Node 24.21.0, a private PostgreSQL database, and an external private-access boundary. No public login is provided. `APP_ORIGIN` is the exact browser origin, including a non-default port; the proxy must preserve its Host header. Direct non-browser clients may omit Origin but must still use that Host. JSON mutations reject cross-site browser requests. No wildcard CORS is enabled.
+The server needs Node 24.21.0, a private PostgreSQL database, and an external private-access boundary. No public login is provided. `APP_ORIGIN` is the exact browser origin, including a non-default port; the proxy must preserve its Host header. `APP_EXTRA_ORIGINS` (optional, comma-separated) adds further exact origins, for example an SSH tunnel `http://localhost:4000`; each must have its own host and port. A request's Host selects one allowed origin, and an Origin header must be exactly that one. Direct non-browser clients may omit Origin but must still use that Host. JSON mutations reject cross-site browser requests. No wildcard CORS is enabled.
 
 Build and provision explicitly (runtime never runs migrations):
 
