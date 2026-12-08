@@ -1,16 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { signedContribution, signedWeight } from '../../src/web/format.js';
+import { signalCount, signedContribution, signedPreference } from '../../src/web/format.js';
 
-describe('signed weights', () => {
-  it('shows one German decimal with an explicit sign', () => {
-    expect(signedWeight(1.84)).toBe('+1,8');
-    expect(signedWeight(1)).toBe('+1');
-    expect(signedWeight(-0.5)).toBe('−0,5');
+describe('preferences and contributions', () => {
+  it('shows a preference with two German decimals and an explicit sign', () => {
+    expect(signedPreference(1)).toBe('+1,00');
+    expect(signedPreference(0.333)).toBe('+0,33');
+    expect(signedPreference(-0.5)).toBe('−0,50');
   });
-  it('shows no sign when the value rounds to zero', () => {
-    expect(signedWeight(0)).toBe('0');
-    expect(signedWeight(0.04)).toBe('0');
-    expect(signedWeight(-0.04)).toBe('0');
+  it('shows no sign when the preference rounds to zero', () => {
+    expect(signedPreference(0)).toBe('0,00');
+    expect(signedPreference(0.004)).toBe('0,00');
+    expect(signedPreference(-0.004)).toBe('0,00');
+  });
+  it('counts signals in German', () => {
+    expect(signalCount(0)).toBe('0 Signale');
+    expect(signalCount(1)).toBe('1 Signal');
+    expect(signalCount(4)).toBe('4 Signale');
   });
   it('shows contributions with two decimals', () => {
     expect(signedContribution(0.5)).toBe('+0,50');

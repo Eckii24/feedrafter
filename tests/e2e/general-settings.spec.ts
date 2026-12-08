@@ -13,7 +13,7 @@ test('Allgemein is the first and default tab', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Allgemein' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('tab', { name: 'Präferenzen' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Ansichten der Artikelliste' })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Gewichtung von Stimmen' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Präferenzen aus Stimmen und Signalen' })).toBeVisible();
 });
 
 test('half-life: failure keeps the input and focus, success saves; offline disables the forms', async ({ page, context }) => {
@@ -191,3 +191,31 @@ for (const fails of [false, true]) {
     } finally { release(); }
   });
 }
+
+test('signal strengths: all seven load, a sign error stays local, a save sends them together', async ({ page }) => {
+  let weights = { target: 5, article: 3, summaryOpened: 0.5, favorite: 1, karakeep: 1.5, mail: 1.5, skip: -1 };
+  const patches: unknown[] = [];
+  await mockSettingsApi(page, async (route, path, method) => {
+    if (path !== '/api/v1/settings/preferences') return false;
+    if (method === 'PATCH') { const body = route.request().postDataJSON(); patches.push(body); weights = { ...weights, ...body.weights }; }
+    await route.fulfill({ json: { halfLifeDays: 90, weights } });
+    return true;
+  });
+  await openGeneral(page);
+  const form = page.getByRole('form', { name: 'Stärke der Signale' });
+  await expect(form.getByRole('spinbutton', { name: 'Artikel 👍/👎' })).toHaveValue('3');
+  await expect(form.getByRole('spinbutton', { name: 'Gelesen ohne Öffnen' })).toHaveValue('-1');
+  await expect(form.getByRole('spinbutton')).toHaveCount(7);
+  // A positive skip is refused by the field's own range before any request.
+  const skip = form.getByRole('spinbutton', { name: 'Gelesen ohne Öffnen' });
+  await skip.fill('2');
+  await form.getByRole('button', { name: 'Stärken speichern' }).click();
+  expect(await skip.evaluate(input => (input as HTMLInputElement).validity.rangeOverflow)).toBe(true);
+  expect(patches).toEqual([]);
+  await form.getByRole('spinbutton', { name: 'Gelesen ohne Öffnen' }).fill('-2');
+  await form.getByRole('spinbutton', { name: 'Zusammenfassung geöffnet' }).fill('0');
+  await form.getByRole('button', { name: 'Stärken speichern' }).click();
+  await expect(form.getByText('Stärken gespeichert.')).toBeVisible();
+  expect(patches).toEqual([{ weights: { target: 5, article: 3, summaryOpened: 0, favorite: 1, karakeep: 1.5, mail: 1.5, skip: -2 } }]);
+  await expect(form.getByRole('spinbutton', { name: 'Gelesen ohne Öffnen' })).toHaveValue('-2');
+});

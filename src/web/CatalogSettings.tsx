@@ -1,3 +1,4 @@
+import { signalCount, signedPreference } from './format';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { fallbackCategoryId } from '../shared/taxonomy';
 import { mutation, request } from './api';
@@ -27,8 +28,8 @@ export function CatalogSettings({ online, revision, onShowArticles }: { online: 
   </div>;
 }
 
-type CategorySort = 'name' | 'articles' | 'votes' | 'weight';
-const categorySortText: Record<CategorySort, string> = { name: 'Name', articles: 'Artikel', votes: 'Stimmen', weight: 'Gewicht' };
+type CategorySort = 'name' | 'articles' | 'votes' | 'preference';
+const categorySortText: Record<CategorySort, string> = { name: 'Name', articles: 'Artikel', votes: 'Stimmen', preference: 'Präferenz' };
 const collator = new Intl.Collator('de', { sensitivity: 'base' });
 
 function CategorySection({ online, revision, openId, onOpen, onShowArticles }: SectionProps & { revision: number }) {
@@ -42,7 +43,7 @@ function CategorySection({ online, revision, openId, onOpen, onShowArticles }: S
   const load = useCallback(async () => {
     const current = ++sequence.current;
     try {
-      // Weights are optional detail: the list itself must still load without them.
+      // Preferences are optional detail: the list itself must still load without them.
       const [result, preferences] = await Promise.all([request<{ items: Category[] }>('/api/v1/categories'), loadPreferences('categories').catch(() => null)]);
       if (current === sequence.current) { setItems(result.items); if (preferences) setPrefs(preferences); setLoadError(''); }
     } catch (e) {
@@ -53,7 +54,7 @@ function CategorySection({ online, revision, openId, onOpen, onShowArticles }: S
     if (online) void load();
     return () => { sequence.current++; };
   }, [load, online]);
-  // A changed half-life changes every weight: read them again.
+  // Changed preference settings change every preference: read them again.
   const lastRevision = useRef(revision);
   useEffect(() => {
     if (lastRevision.current === revision) return;
@@ -112,11 +113,11 @@ function CategorySection({ online, revision, openId, onOpen, onShowArticles }: S
       { id: `${item.id}:actions`, focus: () => document.getElementById(editButton(item.id)) });
   };
 
-  const stats = (pref: Preference | undefined) => pref ? { articles: pref.articleCount, votes: pref.positive + pref.negative, weight: pref.weight } : { articles: 0, votes: 0, weight: 0 };
+  const stats = (pref: Preference | undefined) => pref ? { articles: pref.articleCount, votes: pref.positive + pref.negative, preference: pref.preference } : { articles: 0, votes: 0, preference: 0 };
   const sorted = [...items].sort((a, b) => (sort === 'name' ? 0 : stats(prefs[b.id])[sort] - stats(prefs[a.id])[sort]) || collator.compare(a.label, b.label));
 
   return <section aria-labelledby="categories-heading" className="space-y-3">
-    <SectionHeader id="categories-heading" title="Kategorien" description="Öffne eine Kategorie für Gewicht, Stimmen und ihre Artikel."
+    <SectionHeader id="categories-heading" title="Kategorien" description="Öffne eine Kategorie für Präferenz, Stimmen und ihre Artikel."
       help="Jeder Artikel hat genau eine Kategorie. Archivieren verhindert neue Zuordnungen; bisherige bleiben erhalten. „Nicht zugeordnet“ dient als Auffangkategorie und kann nicht archiviert werden."
       action={<CreateForm label="Neue Kategorie" trigger="Kategorie" button="Kategorie anlegen" disabled={locked} error={notes.create?.text} create={create} />} />
     {items.length > 1 && <SortSelect id="category-sort" value={sort} options={categorySortText} onChange={value => setSort(value as CategorySort)} />}
@@ -137,15 +138,15 @@ function CategorySection({ online, revision, openId, onOpen, onShowArticles }: S
           <span className="min-w-0 wrap-anywhere font-semibold text-slate-900">{item.label}</span>
           {fallback && <span className={protectedBadge}>Geschützt</span>}
           {item.archivedAt && <span className={archivedBadge}>Archiviert</span>}
-          {pref && !fallback && <span className="basis-full text-sm text-slate-600 sm:ml-auto sm:basis-auto">{pref.articleCount} Artikel · Gewicht {decimal(pref.weight)}</span>}
+          {pref && !fallback && <span className="basis-full text-sm text-slate-600 sm:ml-auto sm:basis-auto">{pref.articleCount} Artikel · Präferenz {signedPreference(pref.preference)}</span>}
         </button>
         {isOpen && <div id={panelId} role="group" aria-label={item.label} className="space-y-4 border-t border-slate-200 bg-slate-50 px-4 py-4">
           {pref && !fallback && <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
             <Fact label="Artikel">{pref.articleCount}</Fact>
-            <Fact label="Gewicht">{decimal(pref.weight)} · Stimmen +{pref.positive} / −{pref.negative}</Fact>
+            <Fact label="Präferenz">{signedPreference(pref.preference)} · {signalCount(pref.signals)} · Stimmen +{pref.positive} / −{pref.negative}</Fact>
             <Fact label="Manueller Ausgleich">{decimal(pref.manualOffset)}</Fact>
           </dl>}
-          {fallback && <p className="text-sm text-slate-700">Geschützt: Standardkategorie für nicht zugeordnete Artikel; sie kann nicht archiviert werden und hat kein Gewicht.</p>}
+          {fallback && <p className="text-sm text-slate-700">Geschützt: Standardkategorie für nicht zugeordnete Artikel; sie kann nicht archiviert werden und hat keine Präferenz.</p>}
           {item.archivedAt && <p className="text-sm text-slate-700">Archiviert: wird nicht mehr vergeben.</p>}
           <NoteText note={notes[`${item.id}:actions`]} />
           <div className="flex flex-wrap gap-2">

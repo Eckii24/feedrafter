@@ -5,7 +5,7 @@ const kubernetes = uuid(201);
 const source = uuid(401);
 const technik = uuid(301);
 const row = (page: Page, n: number) => page.locator(`li[data-article-id="${uuid(n)}"]`);
-const chips = (page: Page) => page.getByRole('region', { name: 'Stimmen und Gewichte' });
+const chips = (page: Page) => page.getByRole('region', { name: 'Stimmen und Präferenzen' });
 const panel = (page: Page, noun: string, label: string) => chips(page).getByRole('group', { name: `Aktionen für ${noun} ${label}` });
 const chip = (page: Page, noun: string, label: string) => chips(page).getByRole('button', { name: new RegExp(`^${noun}: ${label}[ ,]`) });
 const articles = () => [article(1, { title: 'Erster Artikel' }), article(2, { title: 'Zweiter Artikel' })];
@@ -19,27 +19,30 @@ async function openFirst(page: Page, width = 1280) {
   await expect(chips(page).getByRole('button').first()).toBeVisible();
 }
 
-test('chips show this article\'s vote and the current weight, spelled out in their accessible name', async ({ page }) => {
+test('chips show this article\'s vote and the target\'s preference, spelled out in their accessible name', async ({ page }) => {
   const state = await mockReader(page, articles());
   state.attached[uuid(1)] = [kubernetes];
   state.offsets[kubernetes] = 0.8;
   state.votes.push(
     { articleId: uuid(1), type: 'tag', targetId: kubernetes, value: 1, votedAt: new Date().toISOString() },
+    // Another tag below average: Kubernetes ranks as the most liked tag (+1), Sicherheit as the least liked.
+    { articleId: uuid(2), type: 'tag', targetId: uuid(202), value: -1, votedAt: new Date().toISOString() },
     { articleId: uuid(1), type: 'source', targetId: source, value: -1, votedAt: new Date().toISOString() },
     { articleId: uuid(1), type: 'category', targetId: technik, value: 0, votedAt: new Date().toISOString() },
   );
   await openFirst(page);
   const tag = chip(page, 'Schlagwort', 'Kubernetes');
-  await expect(tag).toHaveAccessibleName('Schlagwort: Kubernetes, Stimme: mehr davon, Gewicht +1,8');
+  await expect(tag).toHaveAccessibleName('Schlagwort: Kubernetes, Stimme: mehr davon, Präferenz +1,00, 1 Signal');
   await expect(tag).toContainText('▲');
-  await expect(tag).toContainText('+1,8');
+  await expect(tag).toContainText('+1,00');
   const quelle = chip(page, 'Quelle', 'Quelle Eins');
-  await expect(quelle).toHaveAccessibleName('Quelle: Quelle Eins, Stimme: weniger davon, Gewicht −1');
+  // The only source with evidence is the average.
+  await expect(quelle).toHaveAccessibleName('Quelle: Quelle Eins, Stimme: weniger davon, Präferenz 0,00, 1 Signal');
   await expect(quelle).toContainText('▼');
   await expect(quelle.locator('img')).toHaveAttribute('src', `/api/v1/sources/${source}/icon`);
   // A legacy neutral vote shows no marker.
   const kategorie = chip(page, 'Kategorie', 'Technik');
-  await expect(kategorie).toHaveAccessibleName('Kategorie: Technik, keine Stimme, Gewicht 0');
+  await expect(kategorie).toHaveAccessibleName('Kategorie: Technik, keine Stimme, Präferenz 0,00, 1 Signal');
   await expect(kategorie).not.toContainText(/[▲▼]/);
   await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toBeVisible();
   // The old picker is gone.
@@ -69,7 +72,7 @@ test('one click saves a vote; switching and toggling off follow, and the row bad
   await expect(actions.getByRole('button', { name: 'Stimme entfernen' })).toHaveCount(0);
 
   await up.click();
-  await expect(tag).toHaveAccessibleName('Schlagwort: Kubernetes, Stimme: mehr davon, Gewicht +1');
+  await expect(tag).toHaveAccessibleName('Schlagwort: Kubernetes, Stimme: mehr davon, Präferenz 0,00, 1 Signal');
   await expect(tag).toContainText('▲');
   await expect(up).toHaveAttribute('aria-pressed', 'true');
   await expect(chips(page).getByRole('status')).toHaveText('Gespeichert: Mehr davon für Schlagwort „Kubernetes“.');
@@ -78,7 +81,7 @@ test('one click saves a vote; switching and toggling off follow, and the row bad
   expect(writes(state.calls)).toEqual([`POST /api/v1/articles/${uuid(1)}/feedback`]);
 
   await down.click();
-  await expect(tag).toHaveAccessibleName('Schlagwort: Kubernetes, Stimme: weniger davon, Gewicht −1');
+  await expect(tag).toHaveAccessibleName('Schlagwort: Kubernetes, Stimme: weniger davon, Präferenz 0,00, 1 Signal');
   await expect(tag).toContainText('▼');
   await expect(down).toHaveAttribute('aria-pressed', 'true');
   await expect(up).toHaveAttribute('aria-pressed', 'false');
@@ -86,7 +89,7 @@ test('one click saves a vote; switching and toggling off follow, and the row bad
 
   // Pressing the active direction removes the vote: one DELETE, then the badge disappears.
   await down.click();
-  await expect(tag).toHaveAccessibleName('Schlagwort: Kubernetes, keine Stimme, Gewicht 0');
+  await expect(tag).toHaveAccessibleName('Schlagwort: Kubernetes, keine Stimme, Präferenz 0,00, 0 Signale');
   await expect(down).toHaveAttribute('aria-pressed', 'false');
   await expect(feedbackBadge).toHaveCount(0);
   await expect(chips(page).getByRole('status')).toHaveText('Stimme für Schlagwort „Kubernetes“ entfernt.');
@@ -96,26 +99,62 @@ test('one click saves a vote; switching and toggling off follow, and the row bad
   await up.click();
   await expect(feedbackBadge).toBeVisible();
   await actions.getByRole('button', { name: 'Stimme entfernen' }).click();
-  await expect(tag).toHaveAccessibleName('Schlagwort: Kubernetes, keine Stimme, Gewicht 0');
+  await expect(tag).toHaveAccessibleName('Schlagwort: Kubernetes, keine Stimme, Präferenz 0,00, 0 Signale');
   await expect(feedbackBadge).toHaveCount(0);
   expect(writes(state.calls).at(-1)).toBe(`DELETE /api/v1/articles/${uuid(1)}/feedback/tags/${kubernetes}`);
   await expect(actions.getByRole('button', { name: 'Stimme entfernen' })).toHaveCount(0);
 });
 
-test('source and category votes use their own targets; weights add up across articles', async ({ page }) => {
+test('source and category votes use their own targets; signals add up across articles', async ({ page }) => {
   const state = await mockReader(page, articles());
   const bodies: unknown[] = [];
   page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/feedback')) bodies.push(request.postDataJSON()); });
   state.votes.push({ articleId: uuid(2), type: 'source', targetId: source, value: 1, votedAt: new Date().toISOString() });
   await openFirst(page);
-  await expect(chip(page, 'Quelle', 'Quelle Eins')).toHaveAccessibleName('Quelle: Quelle Eins, keine Stimme, Gewicht +1');
+  await expect(chip(page, 'Quelle', 'Quelle Eins')).toHaveAccessibleName('Quelle: Quelle Eins, keine Stimme, Präferenz 0,00, 1 Signal');
   await chip(page, 'Quelle', 'Quelle Eins').click();
   await panel(page, 'Quelle', 'Quelle Eins').getByRole('button', { name: '👍 Mehr davon' }).click();
-  await expect(chip(page, 'Quelle', 'Quelle Eins')).toHaveAccessibleName('Quelle: Quelle Eins, Stimme: mehr davon, Gewicht +2');
+  await expect(chip(page, 'Quelle', 'Quelle Eins')).toHaveAccessibleName('Quelle: Quelle Eins, Stimme: mehr davon, Präferenz 0,00, 2 Signale');
   await chip(page, 'Kategorie', 'Technik').click();
   await panel(page, 'Kategorie', 'Technik').getByRole('button', { name: '👎 Weniger davon' }).click();
-  await expect(chip(page, 'Kategorie', 'Technik')).toHaveAccessibleName('Kategorie: Technik, Stimme: weniger davon, Gewicht −1');
+  await expect(chip(page, 'Kategorie', 'Technik')).toHaveAccessibleName('Kategorie: Technik, Stimme: weniger davon, Präferenz 0,00, 1 Signal');
   expect(bodies).toEqual([{ value: 1, targets: [{ type: 'source', id: source }] }, { value: -1, targets: [{ type: 'category', id: technik }] }]);
+});
+
+test('the article thumbs-up/down toggles, applies to all chips without their own vote and counts as feedback', async ({ page }) => {
+  const state = await mockReader(page, articles());
+  state.attached[uuid(1)] = [kubernetes];
+  // A second, unvoted source article keeps the comparison: the article vote then lifts this article's targets.
+  state.votes.push({ articleId: uuid(2), type: 'category', targetId: technik, value: -1, votedAt: new Date().toISOString() });
+  const bodies: { method: string; body: unknown }[] = [];
+  page.on('request', request => { if (request.url().endsWith('/vote')) bodies.push({ method: request.method(), body: request.postDataJSON() }); });
+  await openFirst(page);
+  const feedbackBadge = row(page, 1).getByRole('button', { name: 'Nach Feedback filtern' });
+  const group = chips(page).getByRole('group', { name: 'Artikel bewerten' });
+  const up = group.getByRole('button', { name: 'Artikel: gefällt mir', exact: true });
+  const down = group.getByRole('button', { name: 'Artikel: gefällt mir nicht' });
+  await expect(up).toHaveAttribute('aria-pressed', 'false');
+  await expect(down).toHaveAttribute('aria-pressed', 'false');
+
+  await up.click();
+  await expect(up).toHaveAttribute('aria-pressed', 'true');
+  await expect(chips(page).getByRole('status')).toHaveText('Gespeichert: Artikel gefällt.');
+  await expect(feedbackBadge).toBeVisible();
+  // The chips are read again: the tag and source gain a signal, the category ranks above its other (negative) vote.
+  await expect(chip(page, 'Schlagwort', 'Kubernetes')).toHaveAccessibleName('Schlagwort: Kubernetes, keine Stimme, Präferenz 0,00, 1 Signal');
+  await expect(chip(page, 'Kategorie', 'Technik')).toHaveAccessibleName(/keine Stimme, Präferenz (0,00|[+−][01],\d\d), 2 Signale$/);
+
+  await down.click();
+  await expect(down).toHaveAttribute('aria-pressed', 'true');
+  await expect(up).toHaveAttribute('aria-pressed', 'false');
+  // Pressing the active one again removes the vote.
+  await down.click();
+  await expect(down).toHaveAttribute('aria-pressed', 'false');
+  await expect(chips(page).getByRole('status')).toHaveText('Artikel-Stimme entfernt.');
+  await expect(feedbackBadge).toHaveCount(0);
+  await expect(chip(page, 'Schlagwort', 'Kubernetes')).toHaveAccessibleName('Schlagwort: Kubernetes, keine Stimme, Präferenz 0,00, 0 Signale');
+  expect(bodies).toEqual([{ method: 'PUT', body: { value: 1 } }, { method: 'PUT', body: { value: -1 } }, { method: 'DELETE', body: {} }]);
+  expect(state.articleVotes).toEqual({});
 });
 
 test('one panel at a time; Escape and an outside click close it and the focus returns to the chip', async ({ page }) => {
@@ -204,7 +243,7 @@ test('a detached tag with a vote is a muted chip that only offers removal', asyn
   const feedbackBadge = row(page, 1).getByRole('button', { name: 'Nach Feedback filtern' });
   await expect(feedbackBadge).toBeVisible();
   const detached = chip(page, 'Schlagwort', 'Sicherheit \\(entfernt\\)');
-  await expect(detached).toHaveAccessibleName('Schlagwort: Sicherheit (entfernt), Stimme: mehr davon, Gewicht +1');
+  await expect(detached).toHaveAccessibleName('Schlagwort: Sicherheit (entfernt), Stimme: mehr davon, Präferenz 0,00, 1 Signal');
   await expect(detached).toContainText('(entfernt)');
   await detached.click();
   const actions = panel(page, 'Schlagwort', 'Sicherheit');
@@ -238,7 +277,7 @@ test('offline the chips are read-only with a short note; they return online', as
   await context.setOffline(true);
   await expect(chips(page).getByRole('status').filter({ hasText: 'Stimmen sind nur online möglich.' })).toBeVisible();
   await expect(chips(page).getByRole('button')).toHaveCount(0);
-  await expect(chips(page)).toContainText('Schlagwort: Kubernetes, Stimme: mehr davon, Gewicht +1');
+  await expect(chips(page)).toContainText('Schlagwort: Kubernetes, Stimme: mehr davon, Präferenz 0,00, 1 Signal');
   await expect(chips(page)).toContainText('Kubernetes');
   const before = writes(state.calls);
   await context.setOffline(false);

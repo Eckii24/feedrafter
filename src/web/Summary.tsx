@@ -3,6 +3,7 @@ import { HttpError, isAbort, mutation, request, type SavedSummary } from './api'
 import { errorText } from './labels';
 import { ChevronIcon } from './icons';
 import { Markdown } from './Markdown';
+import { reportOpened } from './signals';
 
 const pending = ['queued', 'running'];
 
@@ -18,9 +19,11 @@ export function useSummary(articleId: string, online: boolean, token: number, ha
   const [needsConfirmation, setNeedsConfirmation] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [reload, setReload] = useState(0);
+  /** Set by a request made here (not the bulk action): the summary opens once it is ready. */
+  const [openWhenReady, setOpenWhenReady] = useState(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  useEffect(() => { setSummary(null); setNotice(''); setNeedsConfirmation(false); setUnavailable(false); }, [articleId]);
+  useEffect(() => { setSummary(null); setNotice(''); setNeedsConfirmation(false); setUnavailable(false); setOpenWhenReady(false); }, [articleId]);
   useEffect(() => {
     if (!online) return;
     const controller = new AbortController();
@@ -36,7 +39,7 @@ export function useSummary(articleId: string, online: boolean, token: number, ha
     setBusy(true); setNotice('');
     try {
       await request(`/api/v1/articles/${encodeURIComponent(articleId)}/summary`, mutation('POST', confirmRetry ? { confirmRetry: true } : {}));
-      if (alive.current) { setNeedsConfirmation(false); setReload(n => n + 1); }
+      if (alive.current) { setNeedsConfirmation(false); setOpenWhenReady(true); setReload(n => n + 1); }
     } catch (error) {
       if (!alive.current) return;
       const kind = error instanceof HttpError && error.body && typeof error.body === 'object' ? (error.body as { kind?: string }).kind : undefined;
@@ -47,7 +50,8 @@ export function useSummary(articleId: string, online: boolean, token: number, ha
     } finally { if (alive.current) setBusy(false); }
   }, [articleId, online, busy]);
   const hasSavedSummary = summary ? summary.status !== 'missing' : hasSummary;
-  return { summary, hasSavedSummary, failed, busy: busy || running, running, notice, needsConfirmation, unavailable, requestSummary };
+  const consumeOpenWhenReady = useCallback(() => setOpenWhenReady(false), []);
+  return { articleId, summary, hasSavedSummary, failed, busy: busy || running, running, notice, needsConfirmation, unavailable, requestSummary, openWhenReady, consumeOpenWhenReady };
 }
 export type SummaryState = ReturnType<typeof useSummary>;
 
@@ -70,12 +74,21 @@ function RequestFeedback({ state, online }: { state: SummaryState; online: boole
 }
 
 /**
- * The saved summary, open by default and collapsible. Without one only the request button shows (requesting again
- * lives in the article's action menu); progress, failures and the retry confirmation appear below.
+ * The saved summary, collapsed until the reader opens it; the first opening is reported as implicit feedback. A summary
+ * requested here opens (and counts as opened) once it is ready. Without one only the request button shows (requesting
+ * again lives in the article's action menu); progress, failures and the retry confirmation appear below.
  */
 export function Summary({ state, online }: { state: SummaryState; online: boolean }) {
-  const { summary, failed } = state;
+  const { summary, failed, articleId, openWhenReady, consumeOpenWhenReady } = state;
   const saved = summary && summary.status !== 'missing' ? summary : null;
+  const [open, setOpen] = useState(false);
+  const readyToOpen = openWhenReady && !!saved && !state.running;
+  useEffect(() => {
+    if (!readyToOpen) return;
+    consumeOpenWhenReady();
+    setOpen(true);
+    reportOpened(articleId, 'summary-opened', online);
+  }, [readyToOpen, consumeOpenWhenReady, articleId, online]);
   const request = summary?.request ?? null;
   const lastFailed = request && !pending.includes(request.state) && request.state !== 'succeeded' ? request : null;
   const status = <div role="status" aria-live="polite" className="text-sm text-slate-600 empty:hidden">
@@ -89,7 +102,11 @@ export function Summary({ state, online }: { state: SummaryState; online: boolea
     <RequestFeedback state={state} online={online} />
   </section>;
   return <section aria-label="Zusammenfassung">
-    <details open className="group">
+    <details open={open} onToggle={event => {
+      const next = event.currentTarget.open;
+      setOpen(next);
+      if (next) reportOpened(articleId, 'summary-opened', online);
+    }} className="group">
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-slate-900 sm:min-h-9 [&::-webkit-details-marker]:hidden">
         <span aria-hidden="true" className="text-slate-500 transition-transform group-open:rotate-90"><ChevronIcon /></span>Zusammenfassung
         {saved.status === 'outdated' && <span className="ml-1 text-xs font-normal text-amber-800">veraltet</span>}

@@ -68,7 +68,7 @@ test.describe('reader screening core paths', () => {
     await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toBeVisible();
     // The category chip shows the current assignment; its panel offers the change.
     await expect(page.getByRole('combobox', { name: 'Kategorie ändern' })).toHaveCount(0);
-    await page.getByRole('region', { name: 'Stimmen und Gewichte' }).getByRole('button', { name: /^Kategorie: Technik/ }).click();
+    await page.getByRole('region', { name: 'Stimmen und Präferenzen' }).getByRole('button', { name: /^Kategorie: Technik/ }).click();
     await expect(page.getByRole('combobox', { name: 'Kategorie ändern' })).toHaveValue(uuid(301));
     // Raw text is not requested until the reader opens it.
     expect(state.calls.some(call => call.endsWith('/content'))).toBe(false);
@@ -86,7 +86,7 @@ test.describe('reader screening core paths', () => {
     state.attached[uuid(1)] = [uuid(201)];
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
-    const chips = page.getByRole('region', { name: 'Stimmen und Gewichte' });
+    const chips = page.getByRole('region', { name: 'Stimmen und Präferenzen' });
     const tagChip = (label: string) => chips.getByRole('button', { name: new RegExp(`^Schlagwort: ${label},`) });
     await tagChip('Kubernetes').click();
     await chips.getByRole('button', { name: 'Schlagwort entfernen' }).click();
@@ -111,7 +111,7 @@ test.describe('reader screening core paths', () => {
     const state = await mockReader(page, articles());
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
-    const chips = page.getByRole('region', { name: 'Stimmen und Gewichte' });
+    const chips = page.getByRole('region', { name: 'Stimmen und Präferenzen' });
     await chips.getByRole('button', { name: /^Kategorie: Technik,/ }).click();
     await chips.getByRole('combobox', { name: 'Kategorie ändern' }).selectOption(uuid(302));
     await expect(page.getByRole('status').filter({ hasText: 'Kategorie „Politik“ gespeichert.' })).toBeVisible();
@@ -152,7 +152,9 @@ test.describe('reader screening core paths', () => {
     await page.evaluate((id) => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), uuid(1));
     await expect(page.locator(`li[data-article-id="${uuid(1)}"] > div`).first().getByText('Zusammenfassung', { exact: true })).toBeVisible();
     await expect(summary.getByRole('button', { name: /Zusammenfassung (neu )?anfordern/ })).toHaveCount(0);
-    // It arrives open.
+    // It arrives collapsed (not requested here) and opens on demand.
+    await expect(summary.getByText('Kurzfassung vom Worker', { exact: true })).toBeHidden();
+    await summary.locator('summary').click();
     await expect(summary.getByText('Kurzfassung vom Worker', { exact: true })).toBeVisible();
   });
 
@@ -290,7 +292,7 @@ test.describe('reader screening core paths', () => {
     const state = await mockReader(page, articles());
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
-    const tags = page.getByRole('region', { name: 'Stimmen und Gewichte' });
+    const tags = page.getByRole('region', { name: 'Stimmen und Präferenzen' });
     await tags.getByRole('button', { name: 'Schlagwort hinzufügen' }).click();
     const picker = tags.getByRole('textbox', { name: 'Schlagwort hinzufügen' });
     await picker.fill('Sicher');

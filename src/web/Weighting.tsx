@@ -15,7 +15,7 @@ function Marker({ value }: { value: Vote['value'] }) {
   return <span className="text-slate-600">neutral</span>;
 }
 
-/** The article votes behind one weight: newest first, each removable. Mount it to load; unmount to hide. */
+/** The own votes on one target: newest first, each removable. Mount it to load; unmount to hide. */
 function VoteList({ kind, id, name, online, disabled, toggleRef, onChanged }: {
   kind: PreferenceKind; id: string; name: string; online: boolean; disabled: boolean;
   toggleRef: { current: HTMLButtonElement | null }; onChanged(): void | Promise<void>;
@@ -77,7 +77,7 @@ function VoteList({ kind, id, name, online, disabled, toggleRef, onChanged }: {
           <button type="button" disabled={disabled || busy || !online} aria-label={`Entfernen: Stimme für ${vote.title || 'Ohne Titel'}`} onClick={() => void removeVote(vote, index)} className={removeButton}>Entfernen</button>
         </li>)}
       </ul>}
-    {votes?.truncated && <p className="text-xs text-slate-600">Nur die neuesten 500 Stimmen sind aufgelistet; ihre Summe kann vom Gewicht abweichen.</p>}
+    {votes?.truncated && <p className="text-xs text-slate-600">Nur die neuesten 500 Stimmen sind aufgelistet.</p>}
   </div>;
 }
 
@@ -98,7 +98,7 @@ export function OffsetToggle({ field, dirty }: { field: ReactNode; dirty: boolea
 }
 
 /**
- * The article votes behind an entry's weight, hidden until requested. Render it as a block of its own
+ * The own votes on an entry, hidden until requested. Render it as a block of its own
  * beside the entry's form: nothing in here is saved by the form's save button.
  */
 export function Votes({ kind, id, name, votes, online, disabled, onChanged }: {

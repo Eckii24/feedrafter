@@ -13,9 +13,9 @@ const flags = [
   ['includeTitle', 'Titel einbeziehen', 'Gibt den Artikeltitel als eigenes Feld an das Modell weiter.'],
   ['includeContent', 'Inhalt einbeziehen', 'Gibt den gespeicherten Artikeltext an das Modell weiter. Ohne diese Option bewertet es nur anhand des übrigen gewählten Kontexts.'],
   ['includeCategory', 'Kategorie einbeziehen', 'Gibt den Namen der zugeordneten Kategorie an das Modell weiter. Ein Kategorie-Prompt wird auch ohne diese Option ausgewählt.'],
-  ['includeTagWeights', 'Schlagwort-Gewichte einbeziehen', 'Gibt die Schlagwörter des Artikels mit ihren Gewichten an das Modell weiter. Das Gewicht kombiniert abklingende Stimmen und manuellen Ausgleich.'],
-  ['includeSourceWeight', 'Quellen-Gewicht einbeziehen', 'Gibt das Gewicht der Artikelquelle an das Modell weiter. Das Gewicht kombiniert abklingende Stimmen und manuellen Ausgleich.'],
-  ['includeCategoryWeight', 'Kategorie-Gewicht einbeziehen', 'Gibt das Gewicht der Artikelkategorie an das Modell weiter. Das Gewicht kombiniert abklingende Stimmen und manuellen Ausgleich. Die Kategorie „Nicht zugeordnet“ hat kein Gewicht.'],
+  ['includeTagWeights', 'Schlagwort-Präferenzen einbeziehen', 'Gibt die Schlagwörter des Artikels mit deiner Präferenz (−1 bis +1, relativ zum Durchschnittsartikel) und der Zahl der Signale dahinter an das Modell weiter.'],
+  ['includeSourceWeight', 'Quellen-Präferenz einbeziehen', 'Gibt deine Präferenz für die Artikelquelle (−1 bis +1, relativ zum Durchschnittsartikel) und die Zahl der Signale dahinter an das Modell weiter.'],
+  ['includeCategoryWeight', 'Kategorie-Präferenz einbeziehen', 'Gibt deine Präferenz für die Artikelkategorie (−1 bis +1, relativ zum Durchschnittsartikel) und die Zahl der Signale dahinter an das Modell weiter. Die Kategorie „Nicht zugeordnet“ hat keine Präferenz.'],
 ] as const;
 const field = 'wrap-anywhere flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-700';
 const input = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-normal text-slate-900 disabled:bg-slate-100';

@@ -21,17 +21,17 @@ test.describe('reader behaviour', () => {
     expect(state.calls.filter(call => call.endsWith('/summary'))).toHaveLength(0);
     await open(page, /Erster Artikel/);
     const summary = page.getByRole('region', { name: 'Zusammenfassung' });
-    // A saved summary is open at once and can be collapsed with the keyboard or a click.
+    // A saved summary starts collapsed and opens with the keyboard or a click; only the first opening is reported.
     const disclosure = summary.locator('summary');
     const text = summary.getByText('Gespeicherte Zusammenfassung', { exact: true });
-    await expect(text).toBeVisible();
+    await expect(text).toBeHidden();
     await disclosure.press('Enter');
-    await expect(text).toBeHidden();
-    await disclosure.press('Space');
     await expect(text).toBeVisible();
-    await disclosure.click();
+    await disclosure.press('Space');
     await expect(text).toBeHidden();
     await disclosure.click();
+    await expect(text).toBeVisible();
+    await expect.poll(() => state.calls.filter(call => call.endsWith('/summary-opened'))).toEqual([`POST /api/v1/articles/${first}/summary-opened`]);
     await expect(summary).toContainText('Erstellt');
     await expect(summary.getByRole('button', { name: /Zusammenfassung (neu )?anfordern/ })).toHaveCount(0);
     const menu = page.getByRole('button', { name: 'Weitere Aktionen', exact: true });
@@ -423,7 +423,7 @@ test.describe('reader behaviour', () => {
     await page.route(`**/api/v1/articles/${first}/category`, route => json(route, { error: { code: 'INTERNAL', message: 'boom', requestId: 'r' } }, 500));
     await page.goto('/');
     await open(page, /Erster Artikel/);
-    const chips = page.getByRole('region', { name: 'Stimmen und Gewichte' });
+    const chips = page.getByRole('region', { name: 'Stimmen und Präferenzen' });
     await chips.getByRole('button', { name: /^Kategorie: Technik,/ }).click();
     await chips.getByRole('combobox', { name: 'Kategorie ändern' }).selectOption(uuid(302));
     await expect(chips.getByRole('alert')).toContainText('Kategorie nicht gespeichert');

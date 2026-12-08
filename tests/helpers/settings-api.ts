@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import { DEFAULT_SIGNAL_WEIGHTS } from '../../src/shared/preferences.js';
 import { createProcessingState, handleProcessing } from './processing-api';
 
 /**
@@ -19,7 +20,7 @@ export async function mockSettingsApi(page: Page, custom: (route: Route, path: s
       '/api/v1/scores': { items: [] },
       '/api/v1/categories': { items: [] },
       '/api/v1/tags': { items: [] },
-      '/api/v1/settings/preferences': { halfLifeDays: 90 },
+      '/api/v1/settings/preferences': { halfLifeDays: 90, weights: { ...DEFAULT_SIGNAL_WEIGHTS } },
       '/api/v1/settings/tag-policy': { catalogLimit: 100, newTagsPerArticle: 3, cleanupTarget: 80 },
       '/api/v1/reader-views': { items: [] },
       '/api/v1/preferences/tags': page,

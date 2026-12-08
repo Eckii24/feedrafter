@@ -22,7 +22,7 @@ test('real server and workers persist enrichment and score-only reevaluations', 
     expect(initial).toMatchObject({ value: 25, contentRevision: 1, assignmentRevision: catalog.assignmentRevision, stale: false });
     await page.goto(f.origin);
     await page.getByRole('button', { name: /Synthetic product article/ }).click();
-    const chips = page.getByRole('region', { name: 'Stimmen und Gewichte' });
+    const chips = page.getByRole('region', { name: 'Stimmen und Präferenzen' });
     await expect(chips.getByRole('button', { name: new RegExp(`^Kategorie: ${catalog.category.label},`) })).toBeVisible();
     await expect(chips.getByRole('button', { name: /^Schlagwort: synthetic topic,/ })).toBeVisible();
     const row = page.locator(`li[data-article-id="${f.article}"]`);

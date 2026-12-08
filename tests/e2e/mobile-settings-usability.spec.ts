@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
     if (method !== 'GET') { await route.abort(); return true; }
     if (path === '/api/v1/settings/sources') { await route.fulfill({ json: { items: [{ id: sourceId, title: 'Readable News with a very long title that must wrap on narrow screens', articleCount: 4, unreadCount: 2, defaultCategory: null, defaultTags: items.slice(0, 20).map(({ id, label }) => ({ id, label, archivedAt: null })), manualOffset: 0 }] } }); return true; }
     if (path === '/api/v1/settings/source-permissions') { await route.fulfill({ json: { sources: [{ id: sourceId, title: 'Readable News', externalFeedId: 'feed', contextId: 'context', override: null }], hostRules: [] } }); return true; }
-    if (path === '/api/v1/preferences/tags') { await route.fulfill({ json: { items: items.map(item => ({ id: item.id, label: item.label, archivedAt: null, positive: 1, negative: 0, weight: 1, manualOffset: 0 })), nextCursor: null, asOf: 'today', halfLifeDays: 90 } }); return true; }
+    if (path === '/api/v1/preferences/tags') { await route.fulfill({ json: { items: items.map(item => ({ id: item.id, label: item.label, archivedAt: null, positive: 1, negative: 0, preference: 1, signals: 1, manualOffset: 0 })), nextCursor: null, asOf: 'today', halfLifeDays: 90 } }); return true; }
     if (path === '/api/v1/categories' || path === '/api/v1/tags') { await route.fulfill({ json: { items } }); return true; }
     return false;
   });

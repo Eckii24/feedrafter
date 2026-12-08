@@ -7,7 +7,7 @@ const technik = uuid(301);
 const day = 86_400_000;
 const ago = (days: number) => new Date(Date.now() - days * day).toISOString();
 
-/** Two articles with votes on the tag, the source and the category; the second vote is older and weighs less. */
+/** Two articles with votes on the tag, the source and the category; the second vote is older and weighs less. Each target is the only one of its type with evidence, so its preference is the average (0). */
 async function seed(page: Page): Promise<ReaderMock> {
   const state = await mockReader(page, [article(1, { title: 'Artikel Eins' }), article(2, { title: 'Artikel Zwei' })]);
   state.attached[uuid(1)] = [kubernetes];
@@ -31,14 +31,14 @@ const sourcesSection = (page: Page) => page.getByRole('region', { name: 'Quellen
 const deletes = (state: ReaderMock) => state.calls.filter(call => call.startsWith('DELETE'));
 const noOverflow = async (page: Page, width: number) => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 
-/** Shared flow: votes are hidden by default; the toggle lists them with date and contribution; removing one updates the weight. */
-async function checkVoteList(page: Page, state: ReaderMock, editor: Locator, toggleName: string, name: string, remove: { path: string; weightBefore: RegExp; weightAfter: RegExp; row: Locator }) {
+/** Shared flow: votes are hidden by default; the toggle lists them with date and contribution; removing one updates the evidence. */
+async function checkVoteList(page: Page, state: ReaderMock, editor: Locator, toggleName: string, name: string, remove: { path: string; before: RegExp; after: RegExp; row: Locator }) {
   const toggle = editor.getByRole('button', { name: /^Stimmen anzeigen/ });
   await expect(toggle).toHaveText(toggleName);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(editor.getByRole('list', { name: `Stimmen für ${name}` })).toHaveCount(0);
   await expect(editor.getByLabel('Manueller Ausgleich')).toHaveCount(0);
-  await expect(remove.row).toContainText(remove.weightBefore);
+  await expect(remove.row).toContainText(remove.before);
   expect(state.calls.filter(call => call.includes('/votes'))).toEqual([]);
 
   await toggle.click();
@@ -49,22 +49,22 @@ async function checkVoteList(page: Page, state: ReaderMock, editor: Locator, tog
   await expect(items).toHaveCount(2);
   // The votes sit with the read-only values: nothing there is a form whose save could be mistaken for saving votes.
   await expect(editor.locator('form')).toHaveCount(0);
-  // Newest first: the +1 vote of today, then the −1 vote of 30 days ago (half a life: −0,50).
+  // Newest first: the +1 vote of today (×5), then the −1 vote of 30 days ago (half a life: −2,50).
   await expect(items.nth(0)).toContainText('Artikel Eins');
   await expect(items.nth(0).getByRole('img', { name: 'Mehr davon' })).toBeVisible();
   await expect(items.nth(0)).toContainText(new Date().toLocaleDateString('de-DE'));
-  await expect(items.nth(0)).toContainText('+1,00');
+  await expect(items.nth(0)).toContainText('+5,00');
   await expect(items.nth(1)).toContainText('Artikel Zwei');
   await expect(items.nth(1).getByRole('img', { name: 'Weniger davon' })).toBeVisible();
-  await expect(items.nth(1)).toContainText('−0,50');
+  await expect(items.nth(1)).toContainText('−2,50');
   await expect(items.nth(1).getByRole('button', { name: 'Entfernen' })).toHaveText('Entfernen');
 
   await items.nth(1).getByRole('button', { name: 'Entfernen' }).click();
   await expect(editor.getByRole('status').filter({ hasText: 'Stimme für „Artikel Zwei“ entfernt.' })).toBeVisible();
   await expect(items).toHaveCount(1);
   expect(deletes(state)).toEqual([`DELETE ${remove.path.replace('{article}', uuid(2))}`]);
-  // The item's weight and vote count follow, and the focus stays inside the list.
-  await expect(remove.row).toContainText(remove.weightAfter);
+  // The item's signals and vote count follow, and the focus stays inside the list.
+  await expect(remove.row).toContainText(remove.after);
   await expect(toggle).toHaveText(toggleName.replace('(2)', '(1)'));
   await expect(items.nth(0).getByRole('button', { name: 'Entfernen' })).toBeFocused();
 
@@ -86,7 +86,7 @@ test('tags: the vote list is hidden by default, shows contributions and removes 
   const row = tagsSection(page).getByRole('button', { name: /^Kubernetes/ });
   await row.click();
   const editor = tagsSection(page).getByRole('group', { name: 'Kubernetes', exact: true });
-  await checkVoteList(page, state, editor, 'Stimmen anzeigen (2)', 'Kubernetes', { path: `/api/v1/articles/{article}/feedback/tags/${kubernetes}`, weightBefore: /Gewicht0,5 · Stimmen \+1 \/ −1/, weightAfter: /Gewicht1 · Stimmen \+1 \/ −0/, row: editor });
+  await checkVoteList(page, state, editor, 'Stimmen anzeigen (2)', 'Kubernetes', { path: `/api/v1/articles/{article}/feedback/tags/${kubernetes}`, before: /Präferenz0,00 · 2 Signale · Stimmen \+1 \/ −1/, after: /Präferenz0,00 · 1 Signal · Stimmen \+1 \/ −0/, row: editor });
 });
 
 test('sources: the vote list is hidden by default, shows contributions and removes votes one by one', async ({ page }) => {
@@ -94,21 +94,21 @@ test('sources: the vote list is hidden by default, shows contributions and remov
   const state = await seed(page);
   await openTab(page, 'Quellen');
   const row = sourcesSection(page).getByRole('button', { name: /^Quelle Eins/ });
-  await expect(row).toContainText('Gewicht 0,5');
+  await expect(row).toContainText('Präferenz 0,00');
   await row.click();
   const editor = sourcesSection(page).getByRole('group', { name: 'Quelle Eins', exact: true });
-  await checkVoteList(page, state, editor, 'Stimmen anzeigen (2)', 'Quelle Eins', { path: `/api/v1/articles/{article}/feedback/sources/${source}`, weightBefore: /Gewicht0,5 · Stimmen \+1 \/ −1/, weightAfter: /Gewicht1 · Stimmen \+1 \/ −0/, row: editor });
+  await checkVoteList(page, state, editor, 'Stimmen anzeigen (2)', 'Quelle Eins', { path: `/api/v1/articles/{article}/feedback/sources/${source}`, before: /Präferenz0,00 · 2 Signale · Stimmen \+1 \/ −1/, after: /Präferenz0,00 · 1 Signal · Stimmen \+1 \/ −0/, row: editor });
 });
 
-test('categories: weight and vote list sit with the values, the offset in the dialog', async ({ page }) => {
+test('categories: preference and vote list sit with the values, the offset in the dialog', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const state = await seed(page);
   await openTab(page, 'Kategorien & Schlagwörter');
   const row = categoriesSection(page).getByRole('button', { name: /^Technik/ });
-  await expect(row).toContainText('Gewicht 0,5');
+  await expect(row).toContainText('Präferenz 0,00');
   await row.click();
   const editor = categoriesSection(page).getByRole('group', { name: 'Technik', exact: true });
-  await checkVoteList(page, state, editor, 'Stimmen anzeigen (2)', 'Technik', { path: `/api/v1/articles/{article}/feedback/categories/${technik}`, weightBefore: /Gewicht0,5 · Stimmen \+1 \/ −1/, weightAfter: /Gewicht1 · Stimmen \+1 \/ −0/, row: editor });
+  await checkVoteList(page, state, editor, 'Stimmen anzeigen (2)', 'Technik', { path: `/api/v1/articles/{article}/feedback/categories/${technik}`, before: /Präferenz0,00 · 2 Signale · Stimmen \+1 \/ −1/, after: /Präferenz0,00 · 1 Signal · Stimmen \+1 \/ −0/, row: editor });
 
   // The offset is edited in the dialog and saved through the category preference endpoint.
   await editor.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
@@ -122,7 +122,7 @@ test('categories: weight and vote list sit with the values, the offset in the di
   await expect(dialog).toHaveCount(0);
 });
 
-test('the fallback category has no weight panel', async ({ page }) => {
+test('the fallback category has no preference panel', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const state = await seed(page);
   state.categories.unshift({ id: uuid(1), label: 'Nicht zugeordnet', archivedAt: null });

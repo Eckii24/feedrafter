@@ -33,9 +33,9 @@ test('edits context flags and soft-deletes a score definition', async ({ page })
   await expect(values).toContainText('Titel, Inhalt, Kategorie');
   const editor = await openEditor(page);
   await editor.getByRole('checkbox', { name: 'Inhalt einbeziehen', exact: true }).uncheck();
-  await editor.getByRole('checkbox', { name: 'Schlagwort-Gewichte einbeziehen', exact: true }).check();
-  await editor.getByRole('checkbox', { name: 'Quellen-Gewicht einbeziehen', exact: true }).check();
-  const categoryWeight = editor.getByRole('checkbox', { name: 'Kategorie-Gewicht einbeziehen', exact: true });
+  await editor.getByRole('checkbox', { name: 'Schlagwort-Präferenzen einbeziehen', exact: true }).check();
+  await editor.getByRole('checkbox', { name: 'Quellen-Präferenz einbeziehen', exact: true }).check();
+  const categoryWeight = editor.getByRole('checkbox', { name: 'Kategorie-Präferenz einbeziehen', exact: true });
   await expect(categoryWeight).not.toBeChecked();
   await categoryWeight.check();
   await editor.getByRole('button', { name: 'Bewertung speichern' }).focus();
@@ -43,12 +43,12 @@ test('edits context flags and soft-deletes a score definition', async ({ page })
   // A failure keeps the dialog open with the input and names the error there.
   await expect(editor.getByRole('alert')).toHaveText('PATCH failed');
   await expect(editor.getByRole('button', { name: 'Bewertung speichern' })).toBeFocused();
-  await expect(editor.getByRole('checkbox', { name: 'Schlagwort-Gewichte einbeziehen', exact: true })).toBeChecked();
+  await expect(editor.getByRole('checkbox', { name: 'Schlagwort-Präferenzen einbeziehen', exact: true })).toBeChecked();
   await page.keyboard.press('Enter');
   await expect(page.getByText('Bewertung gespeichert.')).toBeVisible();
   await expect(editor).toHaveCount(0);
   await expect(values.getByRole('button', { name: 'Bearbeiten', exact: true })).toBeFocused();
-  await expect(values).toContainText('Titel, Kategorie, Schlagwort-Gewichte, Quellen-Gewicht, Kategorie-Gewicht');
+  await expect(values).toContainText('Titel, Kategorie, Schlagwort-Präferenzen, Quellen-Präferenz, Kategorie-Präferenz');
   expect(score).toMatchObject({ includeContent: false, includeTagWeights: true, includeSourceWeight: true, includeCategoryWeight: true });
   const again = await openEditor(page);
   await expect(again.getByRole('checkbox', { name: 'Inhalt einbeziehen', exact: true })).not.toBeChecked();

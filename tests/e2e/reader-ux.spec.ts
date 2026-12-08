@@ -557,6 +557,7 @@ test.describe('summary markdown', () => {
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
     const summary = page.getByRole('region', { name: 'Zusammenfassung' });
+    await summary.locator('summary').click();
     await expect(summary.getByRole('heading', { name: 'Hauptpunkte', level: 5 })).toBeVisible();
     await expect(summary.locator('strong').first()).toHaveText('TL;DR:');
     await expect(summary.locator('em')).toHaveText('klar');

@@ -2,14 +2,16 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { fallbackCategoryId } from '../shared/taxonomy';
 import { HttpError, isAbort, mutation, request, type Article } from './api';
 import type { Filters, OnFilter } from './filters';
-import { signedWeight } from './format';
+import { signalCount, signedPreference } from './format';
 import { SourceIcon } from './SourceIcon';
 import { createTag, TagPicker, type TagRef } from './TagPicker';
 
 type Kind = 'source' | 'category' | 'tag';
-export type VoteTarget = { type: Kind; id: string; label: string; detached: boolean; value: -1 | 0 | 1 | null; votedAt: string | null; weight: number };
-/** One chip. `weight` is null for the fallback category: it has no votes and no weight, only a list filter. */
-type Chip = { key: string; type: Kind; id: string; label: string; detached: boolean; value: VoteTarget['value']; weight: number | null };
+export type VoteTarget = { type: Kind; id: string; label: string; detached: boolean; value: -1 | 0 | 1 | null; votedAt: string | null; preference: number; signals: number };
+export type ArticleVote = { value: -1 | 0 | 1; votedAt: string } | null;
+type Feedback = { targets: VoteTarget[]; articleVote: ArticleVote };
+/** One chip. `preference` is null for the fallback category: it has no votes and no preference, only a list filter. */
+type Chip = { key: string; type: Kind; id: string; label: string; detached: boolean; value: VoteTarget['value']; preference: number | null; signals: number };
 
 const kinds: Record<Kind, { caption: string; noun: string; path: string; filter(id: string): Partial<Filters>; applied(filters: Filters, id: string): boolean }> = {
   source: { caption: 'Quelle', noun: 'Quelle', path: 'sources', filter: id => ({ sources: [id] }), applied: (filters, id) => filters.sources.includes(id) },
@@ -20,8 +22,9 @@ const order: Kind[] = ['source', 'category', 'tag'];
 
 const keyOf = (target: Pick<VoteTarget, 'type' | 'id'>) => `${target.type}:${target.id}`;
 const voteText = (value: Chip['value']) => value === 1 ? 'Stimme: mehr davon' : value === -1 ? 'Stimme: weniger davon' : 'keine Stimme';
+const preferenceText = (chip: Chip) => `Präferenz ${signedPreference(chip.preference ?? 0)}, ${signalCount(chip.signals)}`;
 /** Spells out what the chip shows, for assistive technology. */
-const spoken = (chip: Chip) => `${kinds[chip.type].noun}: ${chip.label}${chip.detached ? ' (entfernt)' : ''}, ${chip.weight === null ? 'Auffangkategorie, nicht bewertbar' : `${voteText(chip.value)}, Gewicht ${signedWeight(chip.weight)}`}`;
+const spoken = (chip: Chip) => `${kinds[chip.type].noun}: ${chip.label}${chip.detached ? ' (entfernt)' : ''}, ${chip.preference === null ? 'Auffangkategorie, nicht bewertbar' : `${voteText(chip.value)}, ${preferenceText(chip)}`}`;
 
 const pill = 'inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-sm';
 const tone = (chip: Chip, open: boolean) => chip.detached ? `border border-dashed bg-slate-100 text-slate-700 ${open ? 'border-brand-700' : 'border-slate-400'}`
@@ -38,7 +41,7 @@ function PillContent({ chip, icon }: { chip: Chip; icon: string | null }) {
     {chip.detached && <span className="shrink-0 text-xs">(entfernt)</span>}
     {chip.value === 1 && <span aria-hidden="true" className="shrink-0 text-xs text-emerald-700">▲</span>}
     {chip.value === -1 && <span aria-hidden="true" className="shrink-0 text-xs text-red-700">▼</span>}
-    {chip.weight !== null && <span aria-hidden="true" className="shrink-0 text-xs tabular-nums text-slate-600">{signedWeight(chip.weight)}</span>}
+    {chip.preference !== null && <span aria-hidden="true" title={`Präferenz (−1 bis +1), ${signalCount(chip.signals)}`} className="shrink-0 text-xs tabular-nums text-slate-600">{signedPreference(chip.preference)}</span>}
   </>;
 }
 
@@ -53,14 +56,15 @@ type Props = {
 };
 
 /**
- * Source, category and tags of an article as chips. Each shows this article's vote (▲/▼) and the target's
- * current total weight; a click opens one small panel with the vote buttons and the list filter, for the category also
+ * The article's thumbs-up/down, then source, category and tags as chips. Each chip shows this article's vote (▲/▼) and the
+ * target's personal preference (−1..+1, relative to the average article); a click opens one small panel with the vote buttons and the list filter, for the category also
  * a choice of another category, for a tag its removal. A "+" after the tags adds an existing or a new tag.
  * One request per click; offline the chips are read-only.
  */
 export function VoteChips({ article, online, token, version, filters, sourceIcon, onFilter, onFeedbackChanged, onCategoryChanged, onCatalogChanged }: Props) {
   const articleId = article.id;
   const [targets, setTargets] = useState<VoteTarget[] | null>(null);
+  const [articleVote, setArticleVote] = useState<ArticleVote>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -87,10 +91,10 @@ export function VoteChips({ article, online, token, version, filters, sourceIcon
     return () => controller.abort();
   }, [needsLists, online, listsVersion]);
 
-  const all: Chip[] = (targets ?? []).map(target => ({ ...target, key: keyOf(target), weight: target.weight as number | null }));
+  const all: Chip[] = (targets ?? []).map(target => ({ ...target, key: keyOf(target), preference: target.preference as number | null }));
   // The fallback category has no vote target; it stays visible so the list can still be filtered by it.
   const fallback = article.category && article.category.id === fallbackCategoryId && targets && !targets.some(target => target.id === fallbackCategoryId) ? article.category : null;
-  if (fallback) all.push({ key: `category:${fallback.id}`, type: 'category', id: fallback.id, label: fallback.label, detached: false, value: null, weight: null });
+  if (fallback) all.push({ key: `category:${fallback.id}`, type: 'category', id: fallback.id, label: fallback.label, detached: false, value: null, preference: null, signals: 0 });
   // The open chip may disappear (its vote was the only reason it was listed).
   const openMissing = !!openKey && openKey !== addKey && !!targets && !all.some(chip => chip.key === openKey);
 
@@ -98,8 +102,8 @@ export function VoteChips({ article, online, token, version, filters, sourceIcon
     if (!online) return;
     const controller = new AbortController();
     const current = ++sequence.current;
-    request<{ targets: VoteTarget[] }>(`${base}/feedback`, { signal: controller.signal })
-      .then(result => { if (current === sequence.current) { setTargets(result.targets); setLoadFailed(false); } })
+    request<Feedback>(`${base}/feedback`, { signal: controller.signal })
+      .then(result => { if (current === sequence.current) { show(result); setLoadFailed(false); } })
       .catch(e => { if (!isAbort(e) && current === sequence.current) setLoadFailed(true); });
     return () => controller.abort();
   }, [base, online, token, version]);
@@ -134,12 +138,34 @@ export function VoteChips({ article, online, token, version, filters, sourceIcon
   }, [openKey]);
   useEffect(() => { if (openMissing) setOpenKey(null); }, [openMissing]);
 
+  function show(feedback: Feedback) {
+    setTargets(feedback.targets);
+    setArticleVote(feedback.articleVote ?? null);
+  }
+
   async function refresh() {
     const current = ++sequence.current;
     try {
-      const result = await request<{ targets: VoteTarget[] }>(`${base}/feedback`);
-      if (current === sequence.current) { setTargets(result.targets); setLoadFailed(false); }
+      const result = await request<Feedback>(`${base}/feedback`);
+      if (current === sequence.current) { show(result); setLoadFailed(false); }
     } catch { /* The chips stay as they were. */ }
+  }
+
+  /** Thumbs-up/down on the whole article; pressing the active one again removes it. The chips show the new preferences. */
+  async function voteArticle(value: 1 | -1) {
+    if (busy || !online) return;
+    const remove = articleVote?.value === value;
+    setBusy(true); setError(''); setStatus('');
+    try {
+      const next = await request<Feedback>(`${base}/vote`, remove ? mutation('DELETE', {}) : mutation('PUT', { value }));
+      sequence.current++;
+      show(next);
+      setStatus(remove ? 'Artikel-Stimme entfernt.' : `Gespeichert: Artikel ${value === 1 ? 'gefällt' : 'gefällt nicht'}.`);
+      onFeedbackChanged();
+    } catch (e) {
+      setError(e instanceof HttpError && e.status === 400 ? `Stimme abgelehnt: ${e.message}` : 'Stimme nicht bestätigt. Bitte prüfen.');
+      await refresh();
+    } finally { setBusy(false); }
   }
 
   /** `value` null removes the vote. One write per call; the chips then show the server's answer. */
@@ -147,15 +173,16 @@ export function VoteChips({ article, online, token, version, filters, sourceIcon
     if (busy || !online) return;
     setBusy(true); setError(''); setStatus('');
     try {
-      let next: VoteTarget[];
+      let feedback: Feedback;
       if (value === null) {
         await request(`${base}/feedback/${kinds[chip.type].path}/${encodeURIComponent(chip.id)}`, mutation('DELETE', {}));
-        next = (await request<{ targets: VoteTarget[] }>(`${base}/feedback`)).targets;
+        feedback = await request<Feedback>(`${base}/feedback`);
       } else {
-        next = (await request<{ targets: VoteTarget[] }>(`${base}/feedback`, mutation('POST', { value, targets: [{ type: chip.type, id: chip.id }] }))).targets;
+        feedback = await request<Feedback>(`${base}/feedback`, mutation('POST', { value, targets: [{ type: chip.type, id: chip.id }] }));
       }
+      const next = feedback.targets;
       sequence.current++;
-      setTargets(next);
+      show(feedback);
       setStatus(value === null ? `Stimme für ${kinds[chip.type].noun} „${chip.label}“ entfernt.` : `Gespeichert: ${value === 1 ? 'Mehr davon' : 'Weniger davon'} für ${kinds[chip.type].noun} „${chip.label}“.`);
       onFeedbackChanged();
       if (!next.some(target => keyOf(target) === chip.key)) { setOpenKey(null); zone.current?.focus(); }
@@ -213,9 +240,9 @@ export function VoteChips({ article, online, token, version, filters, sourceIcon
     const { noun, filter, applied } = kinds[chip.type];
     const on = applied(filters, chip.id);
     return <div ref={panel} id={`${baseId}-${chip.key}`} role="group" aria-label={`Aktionen für ${noun} ${chip.label}`} className="mt-1 mb-2 rounded-lg border border-slate-200 bg-surface p-3 shadow-sm">
-      <p className="wrap-anywhere text-sm text-slate-700"><span className="font-medium text-slate-900">{noun} „{chip.label}“</span>{chip.weight === null ? ': Auffangkategorie, Stimmen sind nicht möglich.' : `: ${voteText(chip.value)}, Gewicht ${signedWeight(chip.weight)}`}</p>
+      <p className="wrap-anywhere text-sm text-slate-700"><span className="font-medium text-slate-900">{noun} „{chip.label}“</span>{chip.preference === null ? ': Auffangkategorie, Stimmen sind nicht möglich.' : `: ${voteText(chip.value)}, ${preferenceText(chip)}`}</p>
       <div className={`mt-2 flex flex-wrap gap-2 ${busy ? 'opacity-70' : ''}`}>
-        {chip.weight !== null && !chip.detached && <>
+        {chip.preference !== null && !chip.detached && <>
           <button type="button" aria-pressed={chip.value === 1} onClick={() => void change(chip, chip.value === 1 ? null : 1)} className={choice(chip.value === 1)}>👍 Mehr davon</button>
           <button type="button" aria-pressed={chip.value === -1} onClick={() => void change(chip, chip.value === -1 ? null : -1)} className={choice(chip.value === -1)}>👎 Weniger davon</button>
         </>}
@@ -270,11 +297,19 @@ export function VoteChips({ article, online, token, version, filters, sourceIcon
     </div>;
   }
 
-  return <section ref={zone} tabIndex={-1} aria-label="Stimmen und Gewichte" className="space-y-0.5 focus:outline-none">
+  const articleChoice = (value: 1 | -1, label: string, text: string) => <button type="button" aria-pressed={articleVote?.value === value} aria-label={label} title={label}
+    onClick={() => void voteArticle(value)} className={`${choice(articleVote?.value === value)} ${busy ? 'opacity-70' : ''}`}>{text}</button>;
+
+  return <section ref={zone} tabIndex={-1} aria-label="Stimmen und Präferenzen" className="space-y-0.5 focus:outline-none">
     {!online && <p role="status" className="text-sm text-slate-600">Stimmen sind nur online möglich.</p>}
-    {loadFailed && online && <p role="alert" className="text-sm text-red-800">Stimmen und Gewichte konnten nicht geladen werden.</p>}
-    {online && !targets && !loadFailed && <p role="status" className="text-sm text-slate-600">Stimmen und Gewichte werden geladen…</p>}
+    {loadFailed && online && <p role="alert" className="text-sm text-red-800">Stimmen und Präferenzen konnten nicht geladen werden.</p>}
+    {online && !targets && !loadFailed && <p role="status" className="text-sm text-slate-600">Stimmen und Präferenzen werden geladen…</p>}
     {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+    {targets && (online || articleVote?.value) ? <div role="group" aria-label="Artikel bewerten" className="flex items-center gap-2 pb-1">
+      <span aria-hidden="true" className="flex min-h-11 w-[5.5rem] shrink-0 items-center text-xs font-medium text-slate-600 sm:min-h-8">Artikel</span>
+      {online ? <>{articleChoice(1, 'Artikel: gefällt mir', '👍')}{articleChoice(-1, 'Artikel: gefällt mir nicht', '👎')}</>
+        : <span className="flex min-h-11 items-center text-sm text-slate-700 sm:min-h-8">{articleVote?.value === 1 ? 'Artikel: gefällt mir' : 'Artikel: gefällt mir nicht'}</span>}
+    </div> : null}
     {targets && order.map(group)}
     <p role="status" className={status ? 'pt-1 text-sm text-emerald-800' : 'sr-only'}>{status}</p>
   </section>;

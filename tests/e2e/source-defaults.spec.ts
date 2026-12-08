@@ -31,7 +31,7 @@ async function mockDefaults(page: Page, initial: { category?: Ref | null; tags?:
   await mockSettingsApi(page, async (route, path, method) => {
     if (path === '/api/v1/settings/sources') { await route.fulfill({ json: { items: [source()] } }); return true; }
     if (path === '/api/v1/settings/source-permissions') { await route.fulfill({ json: { sources: [{ id: sourceId, contextId: 'ctx-1', externalFeedId: 'feed-1', title: 'News', override: null }], hostRules: [] } }); return true; }
-    if (path === '/api/v1/preferences/sources') { await route.fulfill({ json: { items: [{ id: sourceId, label: 'News', positive: 3, negative: 1, weight: 0.75, manualOffset: state.offset }], nextCursor: null, asOf: '2026-01-01T00:00:00.000Z', halfLifeDays: 90 } }); return true; }
+    if (path === '/api/v1/preferences/sources') { await route.fulfill({ json: { items: [{ id: sourceId, label: 'News', positive: 3, negative: 1, preference: -0.75, signals: 4, manualOffset: state.offset }], nextCursor: null, asOf: '2026-01-01T00:00:00.000Z', halfLifeDays: 90 } }); return true; }
     if (path === '/api/v1/categories') { await route.fulfill({ json: { items: categories } }); return true; }
     if (path === '/api/v1/tags' && method === 'GET') { await route.fulfill({ json: { items: tags } }); return true; }
     if (path === '/api/v1/tags' && method === 'POST') {
@@ -86,12 +86,12 @@ const openEditor = async (section: Locator) => {
 test('the row opens the values read-only; the dialog saves default category and tags', async ({ page }) => {
   const state = await mockDefaults(page, { tags: [{ id: ids.alpha, label: 'Alpha', archivedAt: null }] });
   const section = await openSources(page);
-  await expect(sourceRow(section)).toContainText('Gewicht 0,75');
+  await expect(sourceRow(section)).toContainText('Präferenz −0,75');
   await expect(sourceRow(section)).toHaveAttribute('aria-expanded', 'false');
   await sourceRow(section).click();
   await expect(values(section)).toContainText('KategorieKI entscheidet');
   await expect(values(section)).toContainText('Standard-SchlagwörterAlpha');
-  await expect(values(section)).toContainText('Gewicht0,75 · Stimmen +3 / −1');
+  await expect(values(section)).toContainText('Präferenz−0,75 · 4 Signale · Stimmen +3 / −1');
   let editor = await openEditor(section);
   const category = editor.getByLabel('Kategorie', { exact: true });
   const save = editor.getByRole('button', { name: 'Speichern', exact: true });

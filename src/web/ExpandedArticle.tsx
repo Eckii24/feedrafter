@@ -35,8 +35,8 @@ function admitted(e: unknown, unavailable: string): string {
 
 /**
  * Detail under a list row, top to bottom: the action bar (narrow screens: the row actions; always: Karakeep status and
- * the action menu), source, category and tags, the video, the summary (open), then the raw text and the history
- * (both collapsed). Read, mail and the original link live in the row on wide screens.
+ * the action menu), the article vote, source, category and tags, the video, then the summary, the raw text and the history
+ * (all collapsed). Read, mail and the original link live in the row on wide screens.
  */
 export function ExpandedArticle({ article, online, token, actions, scores, scoreBadges, karakeep, filters, sourceIcon, onFilter, onCategoryChanged, onFeedbackChanged }: Props) {
   const summary = useSummary(article.id, online, token, article.hasSummary);

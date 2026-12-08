@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { reportOpened } from './signals';
 import { mutation, request, type Article } from './api';
 import { ArticleScores } from './ArticleScores';
 import { Logo } from './Logo';
@@ -211,6 +212,8 @@ export default function App() {
     const open = expandedId === id && expandedGroup === group;
     setExpandedId(open ? null : id);
     setExpandedGroup(open ? null : group);
+    // Opening is neutral feedback; it only keeps a later "read" from counting as skipped.
+    if (!open) reportOpened(id, 'opened', online);
   }
   function backToReader() {
     setView('reader');

@@ -1,7 +1,7 @@
 import { request } from './api';
 
 export type PreferenceKind = 'tags' | 'sources' | 'categories';
-export type Preference = { id: string; label: string; archivedAt: string | null; manualOffset: number; weight: number; positive: number; negative: number; articleCount: number };
+export type Preference = { id: string; label: string; archivedAt: string | null; manualOffset: number; preference: number; signals: number; positive: number; negative: number; articleCount: number };
 
 /** Every entry of a preference list by id (all pages). The fallback category is not part of the list. */
 export async function loadPreferences(kind: PreferenceKind): Promise<Record<string, Preference>> {

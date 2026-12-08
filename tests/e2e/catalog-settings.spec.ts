@@ -4,12 +4,12 @@ import { mockSettingsApi } from '../helpers/settings-api';
 const id = (kind: number, n: number) => `${kind}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const fallbackId = '00000000-0000-4000-8000-000000000001';
 
-type TagRow = { id: string; label: string; archivedAt: string | null; positive: number; negative: number; weight: number; manualOffset: number; articleCount: number };
-const tag = (n: number, label: string, extra: Partial<TagRow> = {}): TagRow => ({ id: id(4, n), label, archivedAt: null, positive: 0, negative: 0, weight: 0, manualOffset: 0, articleCount: 0, ...extra });
+type TagRow = { id: string; label: string; archivedAt: string | null; positive: number; negative: number; preference: number; signals: number; manualOffset: number; articleCount: number };
+const tag = (n: number, label: string, extra: Partial<TagRow> = {}): TagRow => ({ id: id(4, n), label, archivedAt: null, positive: 0, negative: 0, preference: 0, signals: 0, manualOffset: 0, articleCount: 0, ...extra });
 
 /** Stateful fake of the catalog endpoints; every write is recorded so tests can assert exact payloads. */
 async function mockCatalog(page: Page, initial: { tags?: TagRow[]; pageSize?: number } = {}) {
-  const tags = initial.tags ?? [tag(1, 'Alpha', { positive: 3, negative: 1, weight: 1.5, articleCount: 7 }), tag(2, 'Beta', { positive: 2, weight: 2 }), tag(3, 'Ruhend', { archivedAt: '2026-01-01T00:00:00.000Z' })];
+  const tags = initial.tags ?? [tag(1, 'Alpha', { positive: 3, negative: 1, preference: 0.5, signals: 6, articleCount: 7 }), tag(2, 'Beta', { positive: 2, preference: 1, signals: 2 }), tag(3, 'Ruhend', { archivedAt: '2026-01-01T00:00:00.000Z' })];
   const categories = [
     { id: fallbackId, label: 'Nicht zugeordnet', archivedAt: null as string | null },
     { id: id(3, 1), label: 'Technik', archivedAt: null as string | null },
@@ -125,12 +125,12 @@ test('the tag list is compact; a row opens its values read-only and "Bearbeiten"
   await mockCatalog(page);
   const { tags } = await openCatalog(page);
   const alpha = tags.getByRole('button', { name: /^Alpha/ });
-  await expect(alpha).toContainText('7 Artikel · Gewicht 1,5');
+  await expect(alpha).toContainText('7 Artikel · Präferenz +0,50');
   await expect(alpha).toHaveAttribute('aria-expanded', 'false');
   await alpha.click();
   await expect(alpha).toHaveAttribute('aria-expanded', 'true');
   const values = tags.getByRole('group', { name: 'Alpha', exact: true });
-  await expect(values).toContainText('Gewicht1,5 · Stimmen +3 / −1');
+  await expect(values).toContainText('Präferenz+0,50 · 6 Signale · Stimmen +3 / −1');
   await expect(values).toContainText('Manueller Ausgleich0');
   // Nothing to type in the list itself; the votes stay behind their button.
   await expect(values.getByRole('textbox')).toHaveCount(0);
@@ -344,9 +344,9 @@ test('tag search, sort and pagination reach the list endpoint; creating a tag re
   await tags.getByRole('button', { name: '← Zurück' }).click();
   await tags.getByLabel('Schlagwörter suchen').fill('Tag 3');
   await tags.getByRole('button', { name: 'Suchen' }).click();
-  await tags.getByLabel('Sortierung').selectOption('weight');
+  await tags.getByLabel('Sortierung').selectOption('preference');
   await tags.getByLabel('Richtung').selectOption('desc');
-  await expect.poll(() => state.queries.some(q => q.get('query') === 'Tag 3' && q.get('sort') === 'weight' && q.get('direction') === 'desc')).toBe(true);
+  await expect.poll(() => state.queries.some(q => q.get('query') === 'Tag 3' && q.get('sort') === 'preference' && q.get('direction') === 'desc')).toBe(true);
   await expect(tags.getByRole('button', { name: /^Tag \d/ })).toHaveCount(1);
   state.fail.set('POST /api/v1/tags', { status: 409, message: 'exists' });
   // Creating happens in a dialog behind the "+" button; the field is focused when it opens.

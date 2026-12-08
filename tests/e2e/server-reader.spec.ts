@@ -216,7 +216,7 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await page.getByRole('button', { name: /Real server article/ }).click();
     await expect(page.getByRole('link', { name: /Original öffnen/ })).toHaveAttribute('href', 'https://example.org/article');
     // Category and tags are edited in the chip panels, next to the vote buttons.
-    const editChips = page.getByRole('region', { name: 'Stimmen und Gewichte' });
+    const editChips = page.getByRole('region', { name: 'Stimmen und Präferenzen' });
     const tagChipNamed = (label: string) => editChips.getByRole('button', { name: new RegExp(`^Schlagwort: ${label},`) });
     await expect(tagChipNamed('Historical topic')).toBeVisible();
     await editChips.getByRole('button', { name: 'Schlagwort hinzufügen' }).click();
@@ -237,9 +237,9 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await tagChipNamed('New topic').click();
     await editChips.getByRole('button', { name: 'Schlagwort entfernen' }).click();
     await expect(tagChipNamed('New topic')).toHaveCount(0);
-    // Source, category and tags are chips with this article's vote and the target's weight; one click per vote.
+    // Source, category and tags are chips with this article's vote and the target's preference; one click per vote.
     const realRow = page.locator('li[data-article-id]').filter({ hasText: 'Real server article' });
-    const chips = page.getByRole('region', { name: 'Stimmen und Gewichte' });
+    const chips = page.getByRole('region', { name: 'Stimmen und Präferenzen' });
     const panel = (noun: string, label: string) => chips.getByRole('group', { name: `Aktionen für ${noun} ${label}` });
     const sourceChip = chips.getByRole('button', { name: /^Quelle: Real feed,/ });
     const tagChip = chips.getByRole('button', { name: /^Schlagwort: Local topic,/ });
@@ -249,7 +249,7 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await sourceChip.click();
     await panel('Quelle', 'Real feed').getByRole('button', { name: '👍 Mehr davon' }).click();
     await expect(chips.getByRole('status')).toContainText('Gespeichert: Mehr davon für Quelle „Real feed“.');
-    await expect(sourceChip).toHaveAccessibleName(/Stimme: mehr davon, Gewicht \+/);
+    await expect(sourceChip).toHaveAccessibleName(/Stimme: mehr davon, Präferenz (0,00|[+−][01],\d\d), \d+ Signale?$/);
     await expect(realRow.getByText('Feedback', { exact: true })).toBeVisible();
     expect((await database.pool.query('select value from source_votes where article_id = $1', [articleId])).rows).toEqual([{ value: 1 }]);
     // Switching chips closes the first panel.
@@ -260,7 +260,7 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     expect((await database.pool.query('select value from tag_votes where article_id = $1', [articleId])).rows).toEqual([{ value: 1 }]);
     await panel('Schlagwort', 'Local topic').getByRole('button', { name: '👎 Weniger davon' }).click();
     await expect(chips.getByRole('status')).toContainText('Gespeichert: Weniger davon für Schlagwort „Local topic“.');
-    await expect(tagChip).toHaveAccessibleName(/Stimme: weniger davon, Gewicht −/);
+    await expect(tagChip).toHaveAccessibleName(/Stimme: weniger davon, Präferenz (0,00|[+−][01],\d\d), \d+ Signale?$/);
     expect((await database.pool.query('select value from tag_votes where article_id = $1', [articleId])).rows).toEqual([{ value: -1 }]);
     expect((await database.pool.query('select value from source_votes where article_id = $1', [articleId])).rows).toEqual([{ value: 1 }]);
     await categoryChip.click();

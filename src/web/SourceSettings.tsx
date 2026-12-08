@@ -1,3 +1,4 @@
+import { signalCount, signedPreference } from './format';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { fallbackCategoryId } from '../shared/taxonomy';
 import { HttpError, mutation, request } from './api';
@@ -9,7 +10,7 @@ import { Votes } from './Weighting';
 
 type SourceRow = { id: string; title: string | null; articleCount: number; unreadCount: number; defaultCategory: TagRef | null; defaultTags: TagRef[]; manualOffset: number };
 type Permissions = { sources: { id: string; contextId: string; externalFeedId: string; title: string | null; override: boolean | null }[]; hostRules: { host: string; allowed: boolean }[] };
-type Weight = Pick<Preference, 'positive' | 'negative' | 'weight'>;
+type Weight = Pick<Preference, 'positive' | 'negative' | 'preference' | 'signals'>;
 type Loaded = { sources: SourceRow[]; permissions: Permissions; weights: Record<string, Weight>; categories: TagRef[]; tags: TagRef[] };
 type Note = { tone: 'ok' | 'error'; text: string };
 
@@ -33,16 +34,16 @@ function displayNames(rows: SourceRow[]): Map<string, string> {
   return names;
 }
 
-type SourceSort = 'name' | 'articles' | 'unread' | 'weight' | 'votes';
-const sourceSortText: Record<SourceSort, string> = { name: 'Name', articles: 'Artikel', unread: 'Ungelesene', weight: 'Gewicht', votes: 'Stimmen' };
+type SourceSort = 'name' | 'articles' | 'unread' | 'preference' | 'votes';
+const sourceSortText: Record<SourceSort, string> = { name: 'Name', articles: 'Artikel', unread: 'Ungelesene', preference: 'Präferenz', votes: 'Stimmen' };
 const permissionText: Record<Choice, string> = { inherit: 'Standardregel', allow: 'Erlaubt', deny: 'Verboten' };
 const collator = new Intl.Collator('de', { sensitivity: 'base' });
 
-/** Name ascending; every count and the weight descending, ties by name. */
+/** Name ascending; every count and the preference descending, ties by name. */
 function sortSources(rows: SourceRow[], sort: SourceSort, names: Map<string, string>, weights: Record<string, Weight>): SourceRow[] {
   const name = (row: SourceRow) => names.get(row.id) ?? '';
   const key = (row: SourceRow) => sort === 'articles' ? row.articleCount : sort === 'unread' ? row.unreadCount
-    : sort === 'weight' ? weights[row.id]?.weight ?? 0 : sort === 'votes' ? (weights[row.id]?.positive ?? 0) + (weights[row.id]?.negative ?? 0) : 0;
+    : sort === 'preference' ? weights[row.id]?.preference ?? 0 : sort === 'votes' ? (weights[row.id]?.positive ?? 0) + (weights[row.id]?.negative ?? 0) : 0;
   return [...rows].sort((a, b) => (sort === 'name' ? 0 : key(b) - key(a)) || collator.compare(name(a), name(b)));
 }
 
@@ -175,7 +176,7 @@ export function SourceSettings({ online, onShowArticles }: { online: boolean; on
 
   return <>
     <section aria-labelledby="sources-heading" className="space-y-4">
-      <SectionHeader id="sources-heading" title="Quellen" description="Öffne eine Quelle für ihre Vorgaben, ihr Gewicht und die Abruffreigabe. Quellen kommen aus FreshRSS." />
+      <SectionHeader id="sources-heading" title="Quellen" description="Öffne eine Quelle für ihre Vorgaben, ihre Präferenz und die Abruffreigabe. Quellen kommen aus FreshRSS." />
       <SortSelect id="source-sort" value={sort} options={sourceSortText} onChange={value => setSort(value as SourceSort)} />
       {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Änderungen an Quellen sind nicht möglich.</p>}
       {loading && <p role="status" className="text-sm text-slate-600">Quellen werden geladen…</p>}
@@ -204,14 +205,14 @@ export function SourceSettings({ online, onShowArticles }: { online: boolean; on
             <button type="button" aria-expanded={isOpen} aria-controls={panelId} onClick={() => setOpenId(isOpen ? null : row.id)}
               className="grid min-h-11 w-full gap-1 px-4 py-3 text-left hover:bg-slate-50 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] sm:items-center sm:gap-4">
               <span className="min-w-0 wrap-anywhere font-semibold text-slate-900">{name}</span>
-              <span className="text-sm text-slate-600">{row.articleCount} Artikel · {row.unreadCount} ungelesen{weight ? ` · Gewicht ${decimal(weight.weight)}` : ''}</span>
+              <span className="text-sm text-slate-600">{row.articleCount} Artikel · {row.unreadCount} ungelesen{weight ? ` · Präferenz ${signedPreference(weight.preference)}` : ''}</span>
             </button>
             {isOpen && <div id={panelId} role="group" aria-label={name} className="space-y-4 border-t border-slate-200 bg-slate-50 px-4 py-4">
               <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
                 <Fact label="Artikel">{row.articleCount} · davon {row.unreadCount} ungelesen</Fact>
                 <Fact label="Kategorie">{defaultCategoryText}</Fact>
                 <Fact label="Standard-Schlagwörter">{row.defaultTags.length ? row.defaultTags.map(tag => `${tag.label}${tag.archivedAt ? ' (archiviert)' : ''}`).join(', ') : 'Keine'}</Fact>
-                <Fact label="Gewicht">{weight ? `${decimal(weight.weight)} · Stimmen +${weight.positive} / −${weight.negative}` : 'Nicht verfügbar'}{row.manualOffset !== 0 ? ` · Ausgleich ${decimal(row.manualOffset)}` : ''}</Fact>
+                <Fact label="Präferenz">{weight ? `${signedPreference(weight.preference)} · ${signalCount(weight.signals)} · Stimmen +${weight.positive} / −${weight.negative}` : 'Nicht verfügbar'}{row.manualOffset !== 0 ? ` · Ausgleich ${decimal(row.manualOffset)}` : ''}</Fact>
                 <Fact label="Fallback-Freigabe">{permissionText[choiceOf(permission?.override ?? null)]}</Fact>
               </dl>
               {notes[row.id]?.tone === 'ok' && note(notes[row.id])}

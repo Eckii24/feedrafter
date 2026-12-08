@@ -1,3 +1,4 @@
+import { signalCount, signedPreference } from './format';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { mutation, request } from './api';
 import type { TagPolicy } from '../shared/tag-policy';
@@ -9,7 +10,7 @@ import { Votes } from './Weighting';
 
 type MergeTag = Pick<TagRef, 'id' | 'label'>;
 type MergeGroup = { target: MergeTag; sources: MergeTag[] };
-type Tag = TagRef & { positive: number; negative: number; weight: number; manualOffset: number; articleCount: number };
+type Tag = TagRef & { positive: number; negative: number; preference: number; signals: number; manualOffset: number; articleCount: number };
 type TagPage = { items: Tag[]; nextCursor: string | null; asOf: string; halfLifeDays: number };
 
 const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
@@ -68,7 +69,7 @@ export function TagSettings({ online, revision, openId, onOpen, onShowArticles, 
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [online, query, sort, direction, showArchived, cursors, refresh]);
-  // A changed half-life changes every weight and invalidates cursors: start again from the first page.
+  // Changed preference settings change every preference and invalidate cursors: start again from the first page.
   useEffect(() => {
     if (lastRevision.current === revision) return;
     lastRevision.current = revision;
@@ -144,8 +145,8 @@ export function TagSettings({ online, revision, openId, onOpen, onShowArticles, 
   const firstPage = () => { setCursors([]); setRefresh(r => r + 1); };
 
   return <section aria-labelledby="tags-heading" className="space-y-3">
-    <SectionHeader id="tags-heading" headingRef={heading} title="Schlagwörter" description="Öffne ein Schlagwort für Gewicht, Stimmen und seine Artikel; „Bearbeiten“ ändert Name und Ausgleich, archiviert oder führt zusammen."
-      help="Das Gewicht ergibt sich aus den abklingenden Stimmen und einem festen manuellen Ausgleich. Bewertungen erhalten diese Gewichte nur, wenn „Schlagwort-Gewichte einbeziehen“ aktiv ist. Archivierte Schlagwörter werden nicht mehr vergeben und können nicht zusammengeführt werden. Sie sind in der Liste ausgeblendet, bis du sie einblendest."
+    <SectionHeader id="tags-heading" headingRef={heading} title="Schlagwörter" description="Öffne ein Schlagwort für Präferenz, Stimmen und seine Artikel; „Bearbeiten“ ändert Name und Ausgleich, archiviert oder führt zusammen."
+      help="Die Präferenz (−1 bis +1) vergleicht deine Stimmen und Lesesignale zu diesem Ziel mit deinem Durchschnittsartikel; 0 heißt durchschnittlich oder noch keine Signale. Der manuelle Ausgleich zählt wie so viele eigene 👍. Bewertungen erhalten sie nur, wenn „Schlagwort-Präferenzen einbeziehen“ aktiv ist. Archivierte Schlagwörter werden nicht mehr vergeben und können nicht zusammengeführt werden. Sie sind in der Liste ausgeblendet, bis du sie einblendest."
       action={<CreateForm label="Neues Schlagwort" trigger="Schlagwort" button="Schlagwort anlegen" disabled={locked} error={notes.create?.text} create={create} />} />
     <details className="rounded-xl border border-slate-200 bg-surface px-3" onToggle={event => {
       if (event.currentTarget.open && online) void loadSuggestions();
@@ -172,7 +173,7 @@ export function TagSettings({ online, revision, openId, onOpen, onShowArticles, 
         <button disabled={!online || locked} className={`${secondary} self-end`}>Suchen</button>
       </form>
       <div className="grid grid-cols-2 gap-3 sm:w-72">
-        <label className={field}>Sortierung<select value={sort} disabled={!online || locked} onChange={e => { setCursors([]); setSort(e.target.value); }} className={input}><option value="name">Name</option><option value="articles">Artikel</option><option value="votes">Stimmen</option><option value="weight">Gewicht</option><option value="positive">Positive Stimmen</option><option value="negative">Negative Stimmen</option></select></label>
+        <label className={field}>Sortierung<select value={sort} disabled={!online || locked} onChange={e => { setCursors([]); setSort(e.target.value); }} className={input}><option value="name">Name</option><option value="articles">Artikel</option><option value="votes">Stimmen</option><option value="preference">Präferenz</option><option value="signals">Signale</option><option value="positive">Positive Stimmen</option><option value="negative">Negative Stimmen</option></select></label>
         <label className={field}>Richtung<select value={direction} disabled={!online || locked} onChange={e => { setCursors([]); setDirection(e.target.value); }} className={input}><option value="asc">Aufsteigend</option><option value="desc">Absteigend</option></select></label>
       </div>
     </div>
@@ -195,12 +196,12 @@ export function TagSettings({ online, revision, openId, onOpen, onShowArticles, 
               <span className="min-w-0 wrap-anywhere font-semibold text-slate-900">{tag.label}</span>
               {tag.archivedAt && <span className={archivedBadge}>Archiviert</span>}
             </span>
-            <span className="text-sm text-slate-600">{tag.articleCount} Artikel · Gewicht {decimal(tag.weight)}</span>
+            <span className="text-sm text-slate-600">{tag.articleCount} Artikel · Präferenz {signedPreference(tag.preference)}</span>
           </button>
           {isOpen && <div id={panelId} role="group" aria-label={tag.label} className="space-y-4 border-t border-slate-200 bg-slate-50 px-4 py-4">
             <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
               <Fact label="Artikel">{tag.articleCount}</Fact>
-              <Fact label="Gewicht">{decimal(tag.weight)} · Stimmen +{tag.positive} / −{tag.negative}</Fact>
+              <Fact label="Präferenz">{signedPreference(tag.preference)} · {signalCount(tag.signals)} · Stimmen +{tag.positive} / −{tag.negative}</Fact>
               <Fact label="Manueller Ausgleich">{decimal(tag.manualOffset)}</Fact>
             </dl>
             {tag.archivedAt && <p className="text-sm text-slate-700">Archiviert: wird nicht mehr vergeben und kann nicht zusammengeführt werden.</p>}
