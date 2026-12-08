@@ -118,12 +118,45 @@ Datenmodell, API, Jobzustände, Pilotlimits und Prüfplan sind in der [technisch
 - Die Grenzen werden in der Oberfläche (Einstellungen → Verarbeitung) bearbeitet und gelten ab der nächsten Anfrage. Umgebungswerte (`LOCAL_*`) sind optionale Server-Obergrenzen: ohne sie entscheidet allein die Oberfläche, mit ihnen gilt der strengere Wert. Der Tag ist ein UTC-Tag.
 - Konkrete Startwerte vor einem größeren Erstlauf festlegen. Diese Entscheidung legt das Verfahren fest, noch keine numerischen Default-Budgets.
 
-## 13 · Zeitverfall der Präferenzgewichte
+## 13 · Präferenzmodell: Stimmen, implizite Signale, normierte Präferenz
 
-- Kontinuierlicher exponentieller Verfall: `Gewicht = manueller Offset + Summe(Vote * 2^(-Alter_in_Tagen / Halbwertszeit_in_Tagen))`.
-- Halbwertszeit konfigurierbar, Default 90 Tage. Drei Monate bedeuten hier drei mal 30 Tage, nicht Kalendermonate. Ein Tag entspricht 24 Stunden vergangener Zeit.
-- Nach 90 Tagen zählt ein unveränderter Vote halb, nach 180 Tagen ein Viertel. Neutrale Votes tragen null bei; der manuelle Offset altert nicht.
-- Rohgewichte nicht stillschweigend kappen oder durch Anzeigeformatierung Rankings verändern.
+Persönliche Präferenzen für Quellen, Kategorien und Schlagwörter (je ein **Typ**) entstehen aus expliziten Stimmen und impliziten Lesesignalen. Referenzimplementierung: `src/server/domain/preferences.ts`; die SQL-Bausteine in `adapters/postgres/preference-sql.ts` rechnen dieselben Regeln für alle Ziele eines Typs in einer Anweisung (ein Snapshot, `as_of` darin gelesen). Chips, Einstellungslisten und Score-Eingabe nutzen dieselben Bausteine und zeigen denselben Wert.
+
+**Zustandsbasiert, kein Ereignislog.** Der Beitrag eines Artikels ist jederzeit eine reine Funktion seines aktuellen Zustands; Einzel- und Bulk-Aktionen wirken je Artikel gleich.
+
+**Ziele eines Artikels:** Quelle (falls vorhanden), Kategorie (außer der Auffangkategorie), jedes zugeordnete Schlagwort, dazu abgelöste Ziele mit eigener Stimme auf diesem Artikel (diese nur über Stufe 1).
+
+**Beitrag c und Zeitpunkt t je Artikel und Ziel – erste zutreffende Stufe:**
+
+| # | Zustand | c (Default-Stärke) | t |
+|---|---|---|---|
+| 1 | Eigene Stimme auf das Ziel | Stimme × 5 | `voted_at` |
+| 2 | Artikel-👍/👎 (`article_votes`) | Stimme × 3 | `voted_at` |
+| 3 | Stärkstes positives Signal (Maximum, keine Summe; bei Gleichstand das jüngste) | Zusammenfassung geöffnet 0,5 · Favorit 1 · Karakeep 1,5 · Mail 1,5 | Zeitpunkt dieses Signals |
+| 4 | Gelesen (`read_at`) ohne Öffnen (`opened_at` leer) | −1 („Skip“) | `read_at` |
+| 5 | sonst | 0 | – |
+
+Stimme 0 auf Stufe 1/2 ist bewusst neutral: c = 0, überstimmt aber niedrigere Stufen und zählt als gesehen. Öffnen des Artikels ist neutral; es verhindert nur, dass „gelesen“ als Skip zählt. Eine Zusammenfassung zählt nur, wenn sie aufgeklappt oder in der Detailansicht einzeln angefordert wurde; automatische und Bulk-Zusammenfassungen ändern nichts. Entmarkieren löscht `read_at`; späteres Öffnen oder eine Aktion ersetzt den Skip. Alte gelesene Artikel ohne `read_at` sind kein Skip (kein Backfill); Favorit, Karakeep und Mail zählen rückwirkend. Alle Stärken sind einstellbar (`app_settings.signal_weight_*`; Stimmen > 0, positive Signale ≥ 0, Skip ≤ 0).
+
+**Exposition:** Ein Artikel zählt für ein Ziel, wenn Stufe 1–4 greift oder er gelesen ist (dann mit c = 0 und t = `read_at`, für Altbestand `imported_at`). Ungelesen ohne Signal zählt nicht.
+
+**Rate, Basis, Präferenz je Typ** (`decay(t) = 2^(−(as_of − t) / Halbwertszeit)`, Halbwertszeit Default 90 Tage, Zeitpunkte nach `as_of` zählen als Alter 0):
+
+```
+N(T) = Σ c·decay(t) + Offset(T)·Stärke_Stimme      manueller Offset = so viele eigene +1-Stimmen, altert nicht
+E(T) = Σ decay(t)   + |Offset(T)|
+b    = Σ_alle c·decay / Σ_alle decay               Durchschnitt des Typs ohne Offsets; 0 ohne Exposition
+r(T) = (N(T) + 5·b) / (E(T) + 5)                   Glättung: wenig Evidenz bleibt nahe am Durchschnitt
+d(T) = r(T) − b
+preference(T) = d > 0:  Anteil der positiven Ziele mit 0 < d' ≤ d
+                d < 0: −Anteil der negativen Ziele mit d ≤ d' < 0
+                sonst 0
+signals(T)    = Anzahl Artikel mit Stufe 1–4 für T (ohne Verfall)
+```
+
+Ziele ohne Exposition und ohne Offset haben Präferenz 0 und 0 Signale und nehmen nicht am Ranking teil. Die Präferenz ist rein relativ: hat ein Typ nur ein Ziel mit Evidenz, ist es der Durchschnitt (0).
+
+**Score-Eingabe:** Das Modell erhält nie Rohsummen, sondern `tagWeights: [{tag, preference, signals}]`, `sourceWeight` und `categoryWeight` als `{preference, signals}` oder `null`. Sobald eines dieser Felder im Zustand steht, hängt der Host einen festen Skalenhinweis an die Instruktionen (−1..+1 relativ zum Durchschnittsartikel, 0 = Durchschnitt, Typen getrennt normiert, wenige Signale = unsicher). Bestehende Scores werden bei geänderten Signalen oder Stärken nicht neu berechnet.
 
 ## Ausstehende technische Ausarbeitung
 

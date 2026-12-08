@@ -23,7 +23,9 @@ Interne IDs als UUIDs, beispielsweise mit Nodes `crypto.randomUUID()` erzeugt; F
 | `content_chunks`, `chunk_results` | Bei nötiger Segmentierung: nachvollziehbare Text-/Zeitbereiche und schrittweise Ergebnisse je Inhaltsrevision und Verarbeitungsgeneration. Kein Vektorindex und keine Prompt-/Modellkonfigurationshistorie. |
 | `categories` | Konfigurierbare Kategorien und genau ein geschützter Fallback „Nicht zugeordnet“. Jeder Artikel verweist auf genau eine Kategorie. |
 | `tags`, `article_tags` | Katalog mit normalisiertem eindeutigen Namen und manuellem Offset; eindeutige Artikel–Tag-Zuordnung. Normalisierung nur für technische Schreibvarianten, keine automatische semantische Zusammenführung. |
-| `tag_votes`, `source_votes` | Getrennte Tabellen mit echten Fremdschlüsseln; je Artikel/Ziel ein Wert aus `-1, 0, +1` und Zeitpunkt der letzten Voting-Aktion. Votes auf entfernte Tag-Zuordnungen bleiben erhalten. |
+| `tag_votes`, `source_votes`, `category_votes` | Getrennte Tabellen mit echten Fremdschlüsseln; je Artikel/Ziel ein Wert aus `-1, 0, +1` und Zeitpunkt der letzten Voting-Aktion. Votes auf entfernte Tag-/Kategorie-Zuordnungen bleiben erhalten. |
+| `article_votes` | Höchstens ein Artikel-👍/👎 je Artikel (`-1, 0, +1`, `voted_at`); gilt für alle Ziele des Artikels ohne eigene Stimme. |
+| Implizite Signale in `articles` | `read_at` (Übergang auf gelesen, beim Entmarkieren gelöscht; nur gesetzt, wenn gelesen), `opened_at` und `summary_opened_at` (erstes Aufklappen, nie gelöscht), `favorited_at` (genau gesetzt, wenn Favorit). Zustand statt Ereignislog; Modell siehe architecture.md §13. |
 | `score_definitions`, `score_category_prompts` | Name, Beschreibung, Prompt, aktiv/deaktiviert/soft gelöscht, erlaubte Kontextfelder; optionale Kategorie-Overrides. Keine Hard Deletes von Scores. |
 | `article_scores` | Letzter erfolgreicher Wert je Artikel/Score, Berechnungszeit und eingeschränkte Grundlage, falls zutreffend. Endlicher numerischer Wert 0–100; fehlender Wert ist nicht null Punkte. Keine verantwortliche Prompt-/Modellkonfigurationsversion speichern. |
 | `article_summaries` | Letzte erfolgreiche Zusammenfassung je Artikel. Erst bei erfolgreicher Neuerstellung ersetzen. |
@@ -35,7 +37,8 @@ Interne IDs als UUIDs, beispielsweise mit Nodes `crypto.randomUUID()` erzeugt; F
 **Zentrale Schreibregeln:**
 
 - Import legt neue Artikel an; Konflikte dürfen Lesestatus, Feedback, Mailstatus, manuelle Zuordnungen oder vorhandene Ergebnisse nicht zurücksetzen.
-- Jede Voting-Aktion setzt den Vote-Zeitpunkt neu, auch bei gleichem Wert. Neutralisieren speichert `0`; Entfernen löscht den Vote. Gewichte werden zu einem gemeinsamen Bewertungszeitpunkt aus Votes berechnet, nicht als veraltende Wahrheit gespeichert.
+- Jede Voting-Aktion setzt den Vote-Zeitpunkt neu, auch bei gleichem Wert. Neutralisieren speichert `0`; Entfernen löscht den Vote. Präferenzen werden zu einem gemeinsamen Bewertungszeitpunkt aus Votes und implizitem Artikelzustand berechnet, nicht als veraltende Wahrheit gespeichert.
+- Alle Lesestatus-Pfade (einzeln, Bulk, Karakeep) setzen `read_at` beim Übergang auf gelesen und löschen es beim Entmarkieren; Favorit setzt/löscht `favorited_at` mit.
 - Tag-Merge als eine Transaktion: alle beteiligten Votes inklusive Ziel gemeinsam aggregieren, Vorzeichen der Summe und neuestes beteiligtes Vote-Datum verwenden, Offsets addieren, Zuordnungen umstellen, dann alte Tags löschen. Ohne vorhandenen Vote keinen neuen Vote erfinden.
 - Asynchrone Ergebnisse nur übernehmen, wenn die relevante Artikel-/Katalogrevision noch passt. Manuelle Korrekturen und neuere Aufträge dürfen nicht von verspäteten Jobs überschrieben werden. Diese Revisionen sind keine Prompt-/Modellkonfigurationsversionen.
 - Nicht-destruktiver Startvorschlag für Kategorien: archivieren statt hart löschen; bestehende Zuordnungen erhalten, archivierte Kategorien nicht neu automatisch vergeben. Technischen Fallback nicht archivieren.
@@ -93,7 +96,9 @@ Basis `/api/v1`, JSON mit Laufzeitvalidierung, OpenAPI aus Schemas. Asynchrone A
 | `GET /articles`, `GET /articles/:id` | Gefilterte globale Liste und Detail mit Inhalt, Ergebnissen und Schrittstatus. |
 | `PATCH /articles/:id` | Nur erlaubte persönliche Felder, etwa Lesestatus/Hauptkategorie; kein beliebiges Überschreiben des Artikels. |
 | `PUT/DELETE /articles/:id/tags/:tagId` | Tag zuordnen/entfernen, bestehende Votes erhalten. |
-| `POST /articles/:id/feedback` | Mehrere Tag-/Quellen-/Kategorieziele atomar bewerten; kein Artikel-Daumen. Löschen einzelner Votes über zielbezogenen DELETE-Endpunkt. |
+| `POST /articles/:id/feedback` | Mehrere Tag-/Quellen-/Kategorieziele atomar bewerten. Löschen einzelner Votes über zielbezogenen DELETE-Endpunkt. |
+| `PUT/DELETE /articles/:id/vote` | Artikel-👍/👎 setzen oder entfernen. |
+| `POST /articles/:id/opened`, `POST /articles/:id/summary-opened` | Erstes Aufklappen von Artikel bzw. Zusammenfassung als implizites Signal; idempotent. |
 | `POST /articles/:id/reevaluations`, `POST /articles/:id/summaries`, `POST /articles/:id/content-retries` | Aktive Scores neu berechnen, Zusammenfassung erzeugen oder fehlgeschlagene Aufbereitung wiederholen. |
 | `POST /articles/:id/karakeep` | Bewusst Original-URL speichern; Ergebnis/Fehler über Auftrag abrufbar. |
 | `PUT /articles/:id/mail-selection` | Nur vorgemerkt/nicht vorgesehen setzen; gesendete Artikel nicht stillschweigend zurücksetzen. |

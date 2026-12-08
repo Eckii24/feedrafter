@@ -1,6 +1,6 @@
 # Feedrafter: Implizites Feedback + normierte Präferenz – Plan
 
-Stand: 2026-12-08, Basis `7679977`. Status: mit Nutzer abgestimmt, nicht umgesetzt.
+Stand: 2026-12-08, Basis `7679977`. Status: umgesetzt (Slices A–D). Messung: alle drei Typen über 20 000 Artikel ≈ 290 ms je Abfrage; kein Cache gebaut.
 
 ## Ziel
 
