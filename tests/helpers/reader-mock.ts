@@ -217,7 +217,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
         for (const target of new Set([...attached, ...voted])) {
           const vote = state.votes.find(v => v.articleId === article.id && v.type === type && v.targetId === target);
           entries.push({ target, state: { attached: attached.includes(target), targetVote: vote ? { value: vote.value, votedAt: new Date(vote.votedAt) } : null, articleVote: articleVote ? { value: articleVote.value, votedAt: new Date(articleVote.votedAt) } : null,
-            summaryOpenedAt: null, favoritedAt: null, karakeepAt: null, mailAt: null, isRead: false, readAt: null, openedAt: null, importedAt: new Date(article.importedAt) } });
+            summaryOpenedAt: null, contentOpenedAt: null, favoritedAt: null, karakeepAt: null, mailAt: null, isRead: false, readAt: null, openedAt: null, importedAt: new Date(article.importedAt) } });
         }
       }
       return computePreferences(entries, new Map(Object.entries(state.offsets)), new Date(now), state.halfLifeDays, state.weights);
@@ -378,7 +378,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
         syncFeedbackFlag();
         return json(feedback());
       }
-      if (method === 'POST' && (rest === 'opened' || rest === 'summary-opened')) return json({ ok: true });
+      if (method === 'POST' && (rest === 'opened' || rest === 'summary-opened' || rest === 'content-opened')) return json({ ok: true });
       if (method === 'POST' && rest === 'feedback') {
         const requested = (Array.isArray(body.targets) ? body.targets : []) as { type: MockVoteTarget; id: string }[];
         const listed = feedbackTargets();

@@ -25,7 +25,7 @@ Interne IDs als UUIDs, beispielsweise mit Nodes `crypto.randomUUID()` erzeugt; F
 | `tags`, `article_tags` | Katalog mit normalisiertem eindeutigen Namen und manuellem Offset; eindeutige Artikel–Tag-Zuordnung. Normalisierung nur für technische Schreibvarianten, keine automatische semantische Zusammenführung. |
 | `tag_votes`, `source_votes`, `category_votes` | Getrennte Tabellen mit echten Fremdschlüsseln; je Artikel/Ziel ein Wert aus `-1, 0, +1` und Zeitpunkt der letzten Voting-Aktion. Votes auf entfernte Tag-/Kategorie-Zuordnungen bleiben erhalten. |
 | `article_votes` | Höchstens ein Artikel-👍/👎 je Artikel (`-1, 0, +1`, `voted_at`); gilt für alle Ziele des Artikels ohne eigene Stimme. |
-| Implizite Signale in `articles` | `read_at` (Übergang auf gelesen, beim Entmarkieren gelöscht; nur gesetzt, wenn gelesen), `opened_at` und `summary_opened_at` (erstes Aufklappen; bei `summary_opened_at` Zusammenfassung oder Rohtext; nie gelöscht), `favorited_at` (genau gesetzt, wenn Favorit). Zustand statt Ereignislog; Modell siehe architecture.md §13. |
+| Implizite Signale in `articles` | `read_at` (Übergang auf gelesen, beim Entmarkieren gelöscht; nur gesetzt, wenn gelesen), `opened_at`, `summary_opened_at` und `content_opened_at` (erstes Aufklappen von Artikel, Zusammenfassung bzw. Rohtext, nie gelöscht), `favorited_at` (genau gesetzt, wenn Favorit). Zustand statt Ereignislog; Modell siehe architecture.md §13. |
 | `score_definitions`, `score_category_prompts` | Name, Beschreibung, Prompt, aktiv/deaktiviert/soft gelöscht, erlaubte Kontextfelder; optionale Kategorie-Overrides. Keine Hard Deletes von Scores. |
 | `article_scores` | Letzter erfolgreicher Wert je Artikel/Score, Berechnungszeit und eingeschränkte Grundlage, falls zutreffend. Endlicher numerischer Wert 0–100; fehlender Wert ist nicht null Punkte. Keine verantwortliche Prompt-/Modellkonfigurationsversion speichern. |
 | `article_summaries` | Letzte erfolgreiche Zusammenfassung je Artikel. Erst bei erfolgreicher Neuerstellung ersetzen. |
@@ -98,7 +98,7 @@ Basis `/api/v1`, JSON mit Laufzeitvalidierung, OpenAPI aus Schemas. Asynchrone A
 | `PUT/DELETE /articles/:id/tags/:tagId` | Tag zuordnen/entfernen, bestehende Votes erhalten. |
 | `POST /articles/:id/feedback` | Mehrere Tag-/Quellen-/Kategorieziele atomar bewerten. Löschen einzelner Votes über zielbezogenen DELETE-Endpunkt. |
 | `PUT/DELETE /articles/:id/vote` | Artikel-👍/👎 setzen oder entfernen. |
-| `POST /articles/:id/opened`, `POST /articles/:id/summary-opened` | Erstes Aufklappen von Artikel bzw. Zusammenfassung oder Rohtext als implizites Signal; idempotent. |
+| `POST /articles/:id/opened`, `POST /articles/:id/summary-opened`, `POST /articles/:id/content-opened` | Erstes Aufklappen von Artikel, Zusammenfassung bzw. Rohtext als implizites Signal; idempotent. |
 | `POST /articles/:id/reevaluations`, `POST /articles/:id/summaries`, `POST /articles/:id/content-retries` | Aktive Scores neu berechnen, Zusammenfassung erzeugen oder fehlgeschlagene Aufbereitung wiederholen. |
 | `POST /articles/:id/karakeep` | Bewusst Original-URL speichern; Ergebnis/Fehler über Auftrag abrufbar. |
 | `PUT /articles/:id/mail-selection` | Nur vorgemerkt/nicht vorgesehen setzen; gesendete Artikel nicht stillschweigend zurücksetzen. |

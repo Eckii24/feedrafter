@@ -31,10 +31,10 @@ export class ReaderStore {
     const rows = await this.db.update(articles).set(readStateValues(isRead)).where(and(inArray(articles.id, ids), ne(articles.isRead, isRead))).returning({ id: articles.id });
     return rows.length;
   }
-  /** Records the first time the article (or its summary) was expanded; idempotent, never cleared. False when unknown. */
-  async markOpened(id: string, what: 'article' | 'summary') {
-    const column = what === 'article' ? articles.openedAt : articles.summaryOpenedAt;
-    const [row] = await this.db.update(articles).set(what === 'article' ? { openedAt: sql`coalesce(${column}, now())` } : { summaryOpenedAt: sql`coalesce(${column}, now())` })
+  /** Records the first time the article (or its summary or raw text) was expanded; idempotent, never cleared. False when unknown. */
+  async markOpened(id: string, what: 'article' | 'summary' | 'content') {
+    const key = ({ article: 'openedAt', summary: 'summaryOpenedAt', content: 'contentOpenedAt' } as const)[what];
+    const [row] = await this.db.update(articles).set({ [key]: sql`coalesce(${articles[key]}, now())` })
       .where(eq(articles.id, id)).returning({ id: articles.id });
     return Boolean(row);
   }

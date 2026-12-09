@@ -13,8 +13,8 @@ let db: Awaited<ReturnType<typeof createUsageDatabase>>;
 let app: Awaited<ReturnType<typeof buildHttpApp>>;
 let context: string;
 const inject = (method: 'GET' | 'PATCH' | 'PUT' | 'POST' | 'DELETE', url: string, payload?: unknown) => app.inject({ method, url, headers: host, ...(payload === undefined ? {} : { payload: payload as object }) });
-type State = { is_read: boolean; read_at: Date | null; opened_at: Date | null; summary_opened_at: Date | null; is_favorite: boolean; favorited_at: Date | null };
-const state = async (id: string) => (await db.pool.query<State>('select is_read, read_at, opened_at, summary_opened_at, is_favorite, favorited_at from articles where id=$1', [id])).rows[0]!;
+type State = { is_read: boolean; read_at: Date | null; opened_at: Date | null; summary_opened_at: Date | null; content_opened_at: Date | null; is_favorite: boolean; favorited_at: Date | null };
+const state = async (id: string) => (await db.pool.query<State>('select is_read, read_at, opened_at, summary_opened_at, content_opened_at, is_favorite, favorited_at from articles where id=$1', [id])).rows[0]!;
 async function article(extra: { isRead?: boolean } = {}) {
   return (await db.pool.query('insert into articles(context_id,freshrss_id,title,imported_at,is_read) values ($1,$2,$3,now(),$4) returning id', [context, randomUUID(), 'Item', extra.isRead ?? false])).rows[0].id as string;
 }
@@ -62,10 +62,10 @@ describe('read and favourite timestamps', () => {
   });
 });
 
-describe('opened and summary-opened', () => {
+describe('opened, summary-opened and content-opened', () => {
   it('records the first expansion idempotently and 404s for unknown articles', async () => {
     const id = await article();
-    for (const [path, column] of [['opened', 'opened_at'], ['summary-opened', 'summary_opened_at']] as const) {
+    for (const [path, column] of [['opened', 'opened_at'], ['summary-opened', 'summary_opened_at'], ['content-opened', 'content_opened_at']] as const) {
       expect((await inject('POST', `/api/v1/articles/${id}/${path}`, {})).json()).toEqual({ ok: true });
       const first = (await state(id))[column];
       expect(first).toBeInstanceOf(Date);
@@ -109,14 +109,14 @@ describe('article vote', () => {
 describe('signal weight settings', () => {
   it('returns defaults, validates signs and patches single weights', async () => {
     expect((await inject('GET', '/api/v1/settings/preferences')).json()).toEqual({ halfLifeDays: 90, weights: DEFAULT_SIGNAL_WEIGHTS });
-    for (const payload of [{}, { weights: {} }, { weights: { target: 0 } }, { weights: { article: -1 } }, { weights: { favorite: -0.5 } }, { weights: { skip: 1 } }, { weights: { mail: '1' } }, { weights: { other: 1 } }, { halfLifeDays: 0 }]) {
+    for (const payload of [{}, { weights: {} }, { weights: { target: 0 } }, { weights: { article: -1 } }, { weights: { favorite: -0.5 } }, { weights: { contentOpened: -0.5 } }, { weights: { skip: 1 } }, { weights: { mail: '1' } }, { weights: { other: 1 } }, { halfLifeDays: 0 }]) {
       expect((await inject('PATCH', '/api/v1/settings/preferences', payload)).statusCode, JSON.stringify(payload)).toBe(400);
     }
     const epoch = (await db.pool.query('select revision from catalog_epoch')).rows[0].revision;
-    const patched = await inject('PATCH', '/api/v1/settings/preferences', { weights: { skip: -2, summaryOpened: 0 } });
-    expect(patched.json()).toEqual({ halfLifeDays: 90, weights: { ...DEFAULT_SIGNAL_WEIGHTS, skip: -2, summaryOpened: 0 } });
+    const patched = await inject('PATCH', '/api/v1/settings/preferences', { weights: { skip: -2, summaryOpened: 0, contentOpened: 0.25 } });
+    expect(patched.json()).toEqual({ halfLifeDays: 90, weights: { ...DEFAULT_SIGNAL_WEIGHTS, skip: -2, summaryOpened: 0, contentOpened: 0.25 } });
     expect((await db.pool.query('select revision from catalog_epoch')).rows[0].revision).toBe(epoch + 1);
-    expect((await inject('PATCH', '/api/v1/settings/preferences', { halfLifeDays: 30 })).json()).toEqual({ halfLifeDays: 30, weights: { ...DEFAULT_SIGNAL_WEIGHTS, skip: -2, summaryOpened: 0 } });
+    expect((await inject('PATCH', '/api/v1/settings/preferences', { halfLifeDays: 30 })).json()).toEqual({ halfLifeDays: 30, weights: { ...DEFAULT_SIGNAL_WEIGHTS, skip: -2, summaryOpened: 0, contentOpened: 0.25 } });
   });
 });
 
@@ -133,6 +133,8 @@ describe('preference computation', () => {
     const fixtures: { tags: number[]; values: Record<string, unknown>; articleVote?: [number, Date]; tagVotes?: [number, number, Date][]; karakeep?: Date }[] = [
       { tags: [0, 1], values: { summary_opened_at: at(3) } },
       { tags: [0], values: { is_favorite: true, favorited_at: at(5), summary_opened_at: at(1) } },
+      { tags: [1, 3], values: { content_opened_at: at(2) } },
+      { tags: [0], values: { content_opened_at: at(7), summary_opened_at: at(3) } },
       { tags: [0, 2], values: { mail_state: 'sent', mail_selected_at: at(8) }, karakeep: at(9) },
       { tags: [1], values: { is_read: true, read_at: at(2) } },
       { tags: [1, 3], values: { is_read: true, read_at: at(4) }, articleVote: [1, at(4)] },
@@ -164,7 +166,7 @@ describe('preference computation', () => {
       group by x.tag_id, a.id, tv.value, tv.voted_at, av.value, av.voted_at`)).rows;
     const entries = pairs.map(row => ({ target: row.tag_id as string, state: {
       attached: row.attached, targetVote: row.tv === null ? null : { value: row.tv, votedAt: row.tv_at }, articleVote: row.av === null ? null : { value: row.av, votedAt: row.av_at },
-      summaryOpenedAt: row.summary_opened_at, favoritedAt: row.favorited_at, karakeepAt: row.karakeep_at, mailAt: row.mail_selected_at,
+      summaryOpenedAt: row.summary_opened_at, contentOpenedAt: row.content_opened_at, favoritedAt: row.favorited_at, karakeepAt: row.karakeep_at, mailAt: row.mail_selected_at,
       isRead: row.is_read, readAt: row.read_at, openedAt: row.opened_at, importedAt: row.imported_at,
     } satisfies ArticleState }));
     const offsets = new Map((await db.pool.query<{ id: string; manual_offset: number }>('select id, manual_offset from tags where manual_offset <> 0')).rows.map(row => [row.id, row.manual_offset]));

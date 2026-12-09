@@ -4,7 +4,7 @@ import { DEFAULT_SIGNAL_WEIGHTS, validateSignalWeight } from '../../src/shared/p
 
 const asOf = new Date('2026-07-01T00:00:00Z');
 const ago = (days: number) => new Date(asOf.getTime() - days * 86_400_000);
-const state = (extra: Partial<ArticleState> = {}): ArticleState => ({ attached: true, targetVote: null, articleVote: null, summaryOpenedAt: null, favoritedAt: null, karakeepAt: null, mailAt: null, isRead: false, readAt: null, openedAt: null, importedAt: ago(10), ...extra });
+const state = (extra: Partial<ArticleState> = {}): ArticleState => ({ attached: true, targetVote: null, articleVote: null, summaryOpenedAt: null, contentOpenedAt: null, favoritedAt: null, karakeepAt: null, mailAt: null, isRead: false, readAt: null, openedAt: null, importedAt: ago(10), ...extra });
 const w = DEFAULT_SIGNAL_WEIGHTS;
 
 describe('article contribution', () => {
@@ -31,6 +31,9 @@ describe('article contribution', () => {
   it('uses the strongest positive signal, not the sum, and the most recent one on ties', () => {
     expect(articleContribution(state({ summaryOpenedAt: ago(1), favoritedAt: ago(2), karakeepAt: ago(3), mailAt: ago(4) }))).toMatchObject({ stage: 3, value: 1.5, at: ago(3) });
     expect(articleContribution(state({ summaryOpenedAt: ago(1), favoritedAt: ago(2) }))).toMatchObject({ value: 1, at: ago(2) });
+    // Raw text opened is its own signal with its own strength.
+    expect(articleContribution(state({ contentOpenedAt: ago(2) }))).toMatchObject({ stage: 3, value: DEFAULT_SIGNAL_WEIGHTS.contentOpened, at: ago(2) });
+    expect(articleContribution(state({ summaryOpenedAt: ago(1), contentOpenedAt: ago(2) }), { ...DEFAULT_SIGNAL_WEIGHTS, contentOpened: 0.8 })).toMatchObject({ value: 0.8, at: ago(2) });
   });
 
   it('applies only own votes to detached targets and exposes legacy read articles at their import time', () => {

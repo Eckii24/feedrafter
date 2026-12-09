@@ -83,7 +83,7 @@ const summarySchema = { oneOf: [
 const mailContentSchema = { type: 'object', required: ['status', 'text', 'quality', 'limitation', 'failureCode', 'sourceUrl', 'capturedAt'], properties: { status: { enum: ['missing', 'limited', 'available'] }, text: nullableString, quality: nullableString, limitation: nullableString, failureCode: nullableString, sourceUrl: nullableString, capturedAt: nullableString } } as const;
 const missingContentSchema = { type: 'object', required: ['status', 'text'], properties: { status: { const: 'missing' }, text: { type: 'null' } } } as const;
 // Bump with every new migration (drizzle/meta/_journal.json "when").
-const LATEST_MIGRATION_VERSION = '1796749211786';
+const LATEST_MIGRATION_VERSION = '1796792739418';
 const mailItemSchema = { type: 'object', required: ['id', 'url', 'title', 'sourceId', 'sourceTitle', 'author', 'publishedAt', 'importedAt', 'kind', 'selectedAt', 'content', 'transcript', 'summary'], properties: { id: uuid, url: nullableString, title: nullableString, sourceId: nullableString, sourceTitle: nullableString, author: nullableString, publishedAt: nullableString, importedAt: { type: 'string' }, kind: { enum: ['article', 'video'] }, selectedAt: { type: 'string' }, content: mailContentSchema, transcript: missingContentSchema, summary: { oneOf: [missingContentSchema, { type: 'object', required: ['status', 'text'], properties: { status: { enum: ['available', 'limited'] }, text: { type: 'string' } } }] } } } as const;
 const runSchema = { type: 'object', required: ['id', 'contextId', 'status', 'phase', 'fetchedCount', 'confirmedCount', 'pendingCount', 'startedAt', 'endedAt', 'errorCode'], properties: {
   id: uuid, contextId: uuid, status: { type: 'string' }, phase: { type: 'string' }, fetchedCount: { type: 'integer' }, confirmedCount: { type: 'integer' }, pendingCount: { type: 'integer' }, startedAt: { type: 'string' }, endedAt: nullableString, errorCode: nullableString,
@@ -460,7 +460,7 @@ export async function buildHttpApp(deps: HttpDependencies) {
   const preferenceAdmin = new PreferenceAdminStore(deps.pool);
   const signalWeightProperties = {
     target: { type: 'number', exclusiveMinimum: 0, description: 'A vote on one source, category or tag' }, article: { type: 'number', exclusiveMinimum: 0, description: 'A thumbs-up/down on the whole article' },
-    summaryOpened: { type: 'number', minimum: 0 }, favorite: { type: 'number', minimum: 0 }, karakeep: { type: 'number', minimum: 0 }, mail: { type: 'number', minimum: 0 },
+    summaryOpened: { type: 'number', minimum: 0 }, contentOpened: { type: 'number', minimum: 0, description: 'Raw text expanded' }, favorite: { type: 'number', minimum: 0 }, karakeep: { type: 'number', minimum: 0 }, mail: { type: 'number', minimum: 0 },
     skip: { type: 'number', maximum: 0, description: 'Marked read without opening it' },
   } as const;
   const signalWeights = { type: 'object', additionalProperties: false, required: [...SIGNAL_WEIGHT_KEYS], properties: signalWeightProperties } as const;
@@ -597,8 +597,8 @@ export async function buildHttpApp(deps: HttpDependencies) {
   };
   app.put<{ Params: { id: string }; Body: { value: VoteValue } }>('/api/v1/articles/:id/vote', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['value'], properties: { value: { enum: [-1, 0, 1] } } }, response: { 200: feedbackResponse, ...commonResponses } } }, async (request, reply) => articleVoteReply(request, reply, request.body.value));
   app.delete<{ Params: { id: string } }>('/api/v1/articles/:id/vote', { schema: { params: idParams, response: { 200: feedbackResponse, ...commonResponses } } }, async (request, reply) => articleVoteReply(request, reply, null));
-  // Implicit feedback: the first expansion of the article or of its summary. Idempotent; no event, the reader list does not change.
-  for (const [path, what] of [['opened', 'article'], ['summary-opened', 'summary']] as const) {
+  // Implicit feedback: the first expansion of the article, its summary or its raw text. Idempotent; no event, the reader list does not change.
+  for (const [path, what] of [['opened', 'article'], ['summary-opened', 'summary'], ['content-opened', 'content']] as const) {
     app.post<{ Params: { id: string } }>(`/api/v1/articles/:id/${path}`, { schema: { params: idParams, body: { type: 'object', additionalProperties: false, maxProperties: 0 }, response: { 200: okResponse, ...commonResponses } } }, async (request, reply) => (await reader.markOpened(request.params.id, what)) ? { ok: true } : reply.code(404).send(notFound(request.id)));
   }
   app.delete<{ Params: { id: string; kind: 'tags' | 'sources' | 'categories'; targetId: string } }>('/api/v1/articles/:id/feedback/:kind/:targetId', { schema: { params: { type: 'object', additionalProperties: false, required: ['id', 'kind', 'targetId'], properties: { id: uuid, kind: { enum: ['tags', 'sources', 'categories'] }, targetId: uuid } }, response: { 200: { type: 'object', required: ['ok'], properties: { ok: { const: true } } }, ...commonResponses } } }, async (request, reply) => {

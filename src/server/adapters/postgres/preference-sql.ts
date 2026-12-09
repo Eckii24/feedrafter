@@ -19,7 +19,8 @@ export function preferenceMeta(asOf: string): string {
     select ${asOf} as as_of,
       coalesce(s.preference_half_life_days, ${DEFAULT_PREFERENCE_HALF_LIFE_DAYS}::float8) as half_life,
       coalesce(s.signal_weight_target, ${w.target}::float8) as w_target, coalesce(s.signal_weight_article, ${w.article}::float8) as w_article,
-      coalesce(s.signal_weight_summary_opened, ${w.summaryOpened}::float8) as w_summary, coalesce(s.signal_weight_favorite, ${w.favorite}::float8) as w_favorite,
+      coalesce(s.signal_weight_summary_opened, ${w.summaryOpened}::float8) as w_summary,
+      coalesce(s.signal_weight_content_opened, ${w.contentOpened}::float8) as w_content, coalesce(s.signal_weight_favorite, ${w.favorite}::float8) as w_favorite,
       coalesce(s.signal_weight_karakeep, ${w.karakeep}::float8) as w_karakeep, coalesce(s.signal_weight_mail, ${w.mail}::float8) as w_mail,
       coalesce(s.signal_weight_skip, ${w.skip}::float8) as w_skip
     from (select 1) one left join app_settings s on s.id = 1
@@ -40,6 +41,7 @@ export const PREFERENCE_ARTICLES = `pref_articles as materialized (
     left join lateral (
       select x.c, x.t from (values
         (m.w_summary, a.summary_opened_at),
+        (m.w_content, a.content_opened_at),
         (m.w_favorite, a.favorited_at),
         (m.w_karakeep, kk.at),
         (m.w_mail, a.mail_selected_at)

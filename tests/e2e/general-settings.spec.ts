@@ -192,8 +192,8 @@ for (const fails of [false, true]) {
   });
 }
 
-test('signal strengths: all seven load, a sign error stays local, a save sends them together', async ({ page }) => {
-  let weights = { target: 5, article: 3, summaryOpened: 0.5, favorite: 1, karakeep: 1.5, mail: 1.5, skip: -1 };
+test('signal strengths: all eight load, a sign error stays local, a save sends them together', async ({ page }) => {
+  let weights = { target: 5, article: 3, summaryOpened: 0.5, contentOpened: 0.5, favorite: 1, karakeep: 1.5, mail: 1.5, skip: -1 };
   const patches: unknown[] = [];
   await mockSettingsApi(page, async (route, path, method) => {
     if (path !== '/api/v1/settings/preferences') return false;
@@ -205,7 +205,7 @@ test('signal strengths: all seven load, a sign error stays local, a save sends t
   const form = page.getByRole('form', { name: 'Stärke der Signale' });
   await expect(form.getByRole('spinbutton', { name: 'Artikel 👍/👎' })).toHaveValue('3');
   await expect(form.getByRole('spinbutton', { name: 'Gelesen ohne Öffnen' })).toHaveValue('-1');
-  await expect(form.getByRole('spinbutton')).toHaveCount(7);
+  await expect(form.getByRole('spinbutton')).toHaveCount(8);
   // A positive skip is refused by the field's own range before any request.
   const skip = form.getByRole('spinbutton', { name: 'Gelesen ohne Öffnen' });
   await skip.fill('2');
@@ -213,9 +213,10 @@ test('signal strengths: all seven load, a sign error stays local, a save sends t
   expect(await skip.evaluate(input => (input as HTMLInputElement).validity.rangeOverflow)).toBe(true);
   expect(patches).toEqual([]);
   await form.getByRole('spinbutton', { name: 'Gelesen ohne Öffnen' }).fill('-2');
-  await form.getByRole('spinbutton', { name: 'Zusammenfassung/Rohtext geöffnet' }).fill('0');
+  await form.getByRole('spinbutton', { name: 'Zusammenfassung geöffnet' }).fill('0');
+  await form.getByRole('spinbutton', { name: 'Rohtext geöffnet', exact: true }).fill('0.25');
   await form.getByRole('button', { name: 'Stärken speichern' }).click();
   await expect(form.getByText('Stärken gespeichert.')).toBeVisible();
-  expect(patches).toEqual([{ weights: { target: 5, article: 3, summaryOpened: 0, favorite: 1, karakeep: 1.5, mail: 1.5, skip: -2 } }]);
+  expect(patches).toEqual([{ weights: { target: 5, article: 3, summaryOpened: 0, contentOpened: 0.25, favorite: 1, karakeep: 1.5, mail: 1.5, skip: -2 } }]);
   await expect(form.getByRole('spinbutton', { name: 'Gelesen ohne Öffnen' })).toHaveValue('-2');
 });

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { article, mockReader, uuid } from '../helpers/reader-mock';
 
-const signals = (calls: string[]) => calls.filter(call => /\/(opened|summary-opened)$/.test(call));
+const signals = (calls: string[]) => calls.filter(call => /\/(opened|summary-opened|content-opened)$/.test(call));
 const saved = (text: string) => ({ status: 'current' as const, text, contentRevision: 1, limitation: null, completedAt: '2026-12-05T10:00:00Z' });
 
 async function start(page: Page) {
@@ -61,12 +61,17 @@ test('a saved summary stays collapsed until opened; a summary requested here ope
   await expect.poll(() => signals(state.calls)).toContain(`POST /api/v1/articles/${uuid(2)}/summary-opened`);
 });
 
-test('expanding the raw text counts as the same signal as opening the summary', async ({ page }) => {
+test('expanding the raw text reports its own signal once', async ({ page }) => {
   const state = await start(page);
   await page.getByRole('button', { name: /Erster Artikel/ }).click();
   await expect.poll(() => signals(state.calls)).toEqual([`POST /api/v1/articles/${uuid(1)}/opened`]);
-  await page.locator('summary', { hasText: 'Rohtext' }).click();
-  await expect.poll(() => signals(state.calls)).toEqual([`POST /api/v1/articles/${uuid(1)}/opened`, `POST /api/v1/articles/${uuid(1)}/summary-opened`]);
+  const raw = page.locator('summary', { hasText: 'Rohtext' });
+  await raw.click();
+  await expect.poll(() => signals(state.calls)).toEqual([`POST /api/v1/articles/${uuid(1)}/opened`, `POST /api/v1/articles/${uuid(1)}/content-opened`]);
+  await raw.click();
+  await raw.click();
+  await expect(page.getByRole('region', { name: 'Rohtext' })).toBeVisible();
+  expect(signals(state.calls)).toEqual([`POST /api/v1/articles/${uuid(1)}/opened`, `POST /api/v1/articles/${uuid(1)}/content-opened`]);
 });
 
 test('a summary that exists without being requested here (automatic or bulk) stays collapsed and unreported', async ({ page }) => {

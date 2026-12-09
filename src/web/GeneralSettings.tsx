@@ -10,7 +10,8 @@ type WeightKey = keyof SignalWeights;
 const strengths: Record<WeightKey, { label: string; help: string; sign: 'positive' | 'nonNegative' | 'nonPositive' }> = {
   target: { label: 'Stimme auf Quelle, Kategorie oder Schlagwort', help: 'Zählt nur für das gewählte Ziel und geht allen anderen Signalen dieses Artikels vor.', sign: 'positive' },
   article: { label: 'Artikel 👍/👎', help: 'Gilt für Quelle, Kategorie und alle Schlagwörter des Artikels, außer wo eine eigene Stimme besteht.', sign: 'positive' },
-  summaryOpened: { label: 'Zusammenfassung/Rohtext geöffnet', help: 'Aufklappen der Zusammenfassung oder des Rohtexts oder eine einzeln angeforderte Zusammenfassung.', sign: 'nonNegative' },
+  summaryOpened: { label: 'Zusammenfassung geöffnet', help: 'Aufklappen der Zusammenfassung oder eine einzeln angeforderte Zusammenfassung.', sign: 'nonNegative' },
+  contentOpened: { label: 'Rohtext geöffnet', help: 'Aufklappen des Rohtexts.', sign: 'nonNegative' },
   favorite: { label: 'Favorit', help: 'Solange der Artikel Favorit ist.', sign: 'nonNegative' },
   karakeep: { label: 'An Karakeep gesendet', help: 'Nach erfolgreicher Übergabe.', sign: 'nonNegative' },
   mail: { label: 'Für Mail vorgemerkt', help: 'Auch nachdem die Mail verschickt wurde.', sign: 'nonNegative' },

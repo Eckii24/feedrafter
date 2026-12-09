@@ -66,8 +66,7 @@ export function ExpandedArticle({ article, online, token, actions, scores, score
       <details onToggle={event => {
         const next = event.currentTarget.open;
         setRawOpen(next);
-        // Reading the raw text is the same deeper engagement as opening the summary.
-        if (next) reportOpened(article.id, 'summary-opened', online);
+        if (next) reportOpened(article.id, 'content-opened', online);
       }} className="group">
         <summary className={disclosure}><span aria-hidden="true" className="text-slate-500 transition-transform group-open:rotate-90"><ChevronIcon /></span>Rohtext</summary>
         {rawOpen && <div id={`raw-${article.id}`} className="pt-1 pl-6.5"><ArticleContent articleId={article.id} online={online} token={token} /></div>}

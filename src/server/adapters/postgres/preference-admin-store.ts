@@ -15,7 +15,7 @@ const KINDS = {
   categories: { votes: 'category_votes', column: 'category_id', label: 't.label', archivable: true, scope: ` and t.id <> '${fallbackCategoryId}'`, articles: '(select count(*) from articles x where x.category_id = t.id)' },
 } as const;
 
-const WEIGHT_COLUMNS: Record<keyof SignalWeights, string> = { target: 'signal_weight_target', article: 'signal_weight_article', summaryOpened: 'signal_weight_summary_opened', favorite: 'signal_weight_favorite', karakeep: 'signal_weight_karakeep', mail: 'signal_weight_mail', skip: 'signal_weight_skip' };
+const WEIGHT_COLUMNS: Record<keyof SignalWeights, string> = { target: 'signal_weight_target', article: 'signal_weight_article', summaryOpened: 'signal_weight_summary_opened', contentOpened: 'signal_weight_content_opened', favorite: 'signal_weight_favorite', karakeep: 'signal_weight_karakeep', mail: 'signal_weight_mail', skip: 'signal_weight_skip' };
 const SETTINGS_COLUMNS = ['preference_half_life_days', ...Object.values(WEIGHT_COLUMNS)].join(', ');
 type SettingsRow = Record<string, number>;
 export interface PreferenceSettings { halfLifeDays: number; weights: SignalWeights }

@@ -60,10 +60,11 @@ export const articles = pgTable("articles", {
   /** Local only; never written to FreshRSS. */
   isFavorite: boolean("is_favorite").notNull().default(false),
   /** Implicit feedback (state, not a log): when the article was last marked read, opened in the reader,
-   *  had its summary expanded, and became a favourite. `read_at` is null for articles read before it existed. */
+   *  had its summary or raw text expanded, and became a favourite. `read_at` is null for articles read before it existed. */
   readAt: time("read_at"),
   openedAt: time("opened_at"),
   summaryOpenedAt: time("summary_opened_at"),
+  contentOpenedAt: time("content_opened_at"),
   favoritedAt: time("favorited_at"),
   mailState: text("mail_state").notNull().default("not_selected"),
   mailSelectedAt: time("mail_selected_at"),
@@ -117,6 +118,7 @@ export const appSettings = pgTable("app_settings", {
   signalWeightTarget: doublePrecision("signal_weight_target").notNull().default(5),
   signalWeightArticle: doublePrecision("signal_weight_article").notNull().default(3),
   signalWeightSummaryOpened: doublePrecision("signal_weight_summary_opened").notNull().default(0.5),
+  signalWeightContentOpened: doublePrecision("signal_weight_content_opened").notNull().default(0.5),
   signalWeightFavorite: doublePrecision("signal_weight_favorite").notNull().default(1),
   signalWeightKarakeep: doublePrecision("signal_weight_karakeep").notNull().default(1.5),
   signalWeightMail: doublePrecision("signal_weight_mail").notNull().default(1.5),
@@ -143,7 +145,7 @@ export const appSettings = pgTable("app_settings", {
   check("settings_default_direction", sql`${t.defaultDirection} in ('asc', 'desc')`),
   check("settings_summary_prompt", sql`length(trim(${t.summaryPrompt})) > 0 and length(${t.summaryPrompt}) <= 8000`),
   check("settings_preference_half_life", sql`${t.preferenceHalfLifeDays} > 0 and ${t.preferenceHalfLifeDays} < 'Infinity'::float8`),
-  check("settings_signal_weights", sql`${t.signalWeightTarget} > 0 and ${t.signalWeightTarget} < 'Infinity'::float8 and ${t.signalWeightArticle} > 0 and ${t.signalWeightArticle} < 'Infinity'::float8 and ${t.signalWeightSummaryOpened} >= 0 and ${t.signalWeightSummaryOpened} < 'Infinity'::float8 and ${t.signalWeightFavorite} >= 0 and ${t.signalWeightFavorite} < 'Infinity'::float8 and ${t.signalWeightKarakeep} >= 0 and ${t.signalWeightKarakeep} < 'Infinity'::float8 and ${t.signalWeightMail} >= 0 and ${t.signalWeightMail} < 'Infinity'::float8 and ${t.signalWeightSkip} <= 0 and ${t.signalWeightSkip} > '-Infinity'::float8`),
+  check("settings_signal_weights", sql`${t.signalWeightTarget} > 0 and ${t.signalWeightTarget} < 'Infinity'::float8 and ${t.signalWeightArticle} > 0 and ${t.signalWeightArticle} < 'Infinity'::float8 and ${t.signalWeightSummaryOpened} >= 0 and ${t.signalWeightSummaryOpened} < 'Infinity'::float8 and ${t.signalWeightContentOpened} >= 0 and ${t.signalWeightContentOpened} < 'Infinity'::float8 and ${t.signalWeightFavorite} >= 0 and ${t.signalWeightFavorite} < 'Infinity'::float8 and ${t.signalWeightKarakeep} >= 0 and ${t.signalWeightKarakeep} < 'Infinity'::float8 and ${t.signalWeightMail} >= 0 and ${t.signalWeightMail} < 'Infinity'::float8 and ${t.signalWeightSkip} <= 0 and ${t.signalWeightSkip} > '-Infinity'::float8`),
   check("settings_tag_catalog_limit", sql`${t.tagCatalogLimit} between 10 and 1000`),
   check("settings_tag_new_per_article", sql`${t.tagNewPerArticle} between 0 and 10`),
   check("settings_tag_cleanup_target", sql`${t.tagCleanupTarget} >= 1 and ${t.tagCleanupTarget} < ${t.tagCatalogLimit}`),
