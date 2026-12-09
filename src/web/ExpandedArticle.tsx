@@ -5,6 +5,7 @@ import { ArticleContent } from './ArticleContent';
 import { ArticleProcessing } from './ArticleProcessing';
 import type { Filters, OnFilter } from './filters';
 import { ChevronIcon, ExternalLinkIcon } from './icons';
+import { reportOpened } from './signals';
 import { Summary, useSummary } from './Summary';
 import { karakeepStatus, type KarakeepApi } from './useKarakeep';
 import { VideoPlayer } from './VideoPlayer';
@@ -62,7 +63,12 @@ export function ExpandedArticle({ article, online, token, actions, scores, score
         onCategoryChanged={onCategoryChanged} onCatalogChanged={() => setCatalogVersion(n => n + 1)} />
     </div>
     <div className={`${section} space-y-1`}>
-      <details onToggle={event => setRawOpen(event.currentTarget.open)} className="group">
+      <details onToggle={event => {
+        const next = event.currentTarget.open;
+        setRawOpen(next);
+        // Reading the raw text is the same deeper engagement as opening the summary.
+        if (next) reportOpened(article.id, 'summary-opened', online);
+      }} className="group">
         <summary className={disclosure}><span aria-hidden="true" className="text-slate-500 transition-transform group-open:rotate-90"><ChevronIcon /></span>Rohtext</summary>
         {rawOpen && <div id={`raw-${article.id}`} className="pt-1 pl-6.5"><ArticleContent articleId={article.id} online={online} token={token} /></div>}
       </details>

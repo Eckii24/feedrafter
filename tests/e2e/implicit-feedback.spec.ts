@@ -61,6 +61,14 @@ test('a saved summary stays collapsed until opened; a summary requested here ope
   await expect.poll(() => signals(state.calls)).toContain(`POST /api/v1/articles/${uuid(2)}/summary-opened`);
 });
 
+test('expanding the raw text counts as the same signal as opening the summary', async ({ page }) => {
+  const state = await start(page);
+  await page.getByRole('button', { name: /Erster Artikel/ }).click();
+  await expect.poll(() => signals(state.calls)).toEqual([`POST /api/v1/articles/${uuid(1)}/opened`]);
+  await page.locator('summary', { hasText: 'Rohtext' }).click();
+  await expect.poll(() => signals(state.calls)).toEqual([`POST /api/v1/articles/${uuid(1)}/opened`, `POST /api/v1/articles/${uuid(1)}/summary-opened`]);
+});
+
 test('a summary that exists without being requested here (automatic or bulk) stays collapsed and unreported', async ({ page }) => {
   const state = await start(page);
   await page.getByRole('button', { name: /Erster Artikel/ }).click();

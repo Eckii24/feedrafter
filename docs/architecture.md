@@ -132,7 +132,7 @@ Persönliche Präferenzen für Quellen, Kategorien und Schlagwörter (je ein **T
 |---|---|---|---|
 | 1 | Eigene Stimme auf das Ziel | Stimme × 5 | `voted_at` |
 | 2 | Artikel-👍/👎 (`article_votes`) | Stimme × 3 | `voted_at` |
-| 3 | Stärkstes positives Signal (Maximum, keine Summe; bei Gleichstand das jüngste) | Zusammenfassung geöffnet 0,5 · Favorit 1 · Karakeep 1,5 · Mail 1,5 | Zeitpunkt dieses Signals |
+| 3 | Stärkstes positives Signal (Maximum, keine Summe; bei Gleichstand das jüngste) | Zusammenfassung oder Rohtext geöffnet 0,5 · Favorit 1 · Karakeep 1,5 · Mail 1,5 | Zeitpunkt dieses Signals |
 | 4 | Gelesen (`read_at`) ohne Öffnen (`opened_at` leer) | −1 („Skip“) | `read_at` |
 | 5 | sonst | 0 | – |
 

@@ -213,7 +213,7 @@ test('signal strengths: all seven load, a sign error stays local, a save sends t
   expect(await skip.evaluate(input => (input as HTMLInputElement).validity.rangeOverflow)).toBe(true);
   expect(patches).toEqual([]);
   await form.getByRole('spinbutton', { name: 'Gelesen ohne Öffnen' }).fill('-2');
-  await form.getByRole('spinbutton', { name: 'Zusammenfassung geöffnet' }).fill('0');
+  await form.getByRole('spinbutton', { name: 'Zusammenfassung/Rohtext geöffnet' }).fill('0');
   await form.getByRole('button', { name: 'Stärken speichern' }).click();
   await expect(form.getByText('Stärken gespeichert.')).toBeVisible();
   expect(patches).toEqual([{ weights: { target: 5, article: 3, summaryOpened: 0, favorite: 1, karakeep: 1.5, mail: 1.5, skip: -2 } }]);

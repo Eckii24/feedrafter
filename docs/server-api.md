@@ -38,7 +38,7 @@ Items include original metadata and the stored article content where available. 
 
 `PUT /api/v1/articles/:id/vote` accepts exactly `{ "value": -1|0|1 }` and sets the article vote (refreshing `votedAt`); `DELETE` (JSON body such as `{}`) removes it. Both return the feedback body above; an unknown article returns 404. The article vote counts for every target of the article without its own vote; a non-zero article vote sets `hasFeedback`.
 
-`POST /api/v1/articles/:id/opened` and `POST /api/v1/articles/:id/summary-opened` (body `{}`) record the first time the reader expanded the article or its summary and return `{ "ok": true }`. They are idempotent (the first time is kept, never cleared), do not mark the article read and broadcast nothing; unknown articles return 404. Read-state changes (`PATCH /api/v1/articles/:id`, `POST /api/v1/articles/read-state`, Karakeep) maintain `read_at`; favourites maintain `favorited_at`.
+`POST /api/v1/articles/:id/opened` and `POST /api/v1/articles/:id/summary-opened` (body `{}`) record the first time the reader expanded the article, or its summary or raw text, and return `{ "ok": true }`. They are idempotent (the first time is kept, never cleared), do not mark the article read and broadcast nothing; unknown articles return 404. Read-state changes (`PATCH /api/v1/articles/:id`, `POST /api/v1/articles/read-state`, Karakeep) maintain `read_at`; favourites maintain `favorited_at`.
 
 ## Preference administration
 
