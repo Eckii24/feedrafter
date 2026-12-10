@@ -55,17 +55,20 @@ export async function recoverInterruptedInference(db: Database): Promise<{ reque
   });
 }
 
-type SweepResult = { resumed: number; enqueued: number; released: number };
+type SweepResult = { resumed: number; enqueued: number; released: number; retired: number };
 
 /**
  * Periodic, idempotent sweep:
  * 1. paused tasks whose limit resolves by waiting become `retry_wait` after backoff;
  * 2. `queued`/`retry_wait` tasks without a live job get one (crash-safe enqueue);
- * 3. scores waiting on a terminally failed tags step are released (AC6).
- * It never touches failed, uncertain or auth-paused work.
+ * 3. scores waiting on a terminally failed tags step are released (AC6);
+ * 4. tags/scores waiting on a prerequisite that can never hand off (superseded, uncertain dispatch,
+ *    needs input) are retired as `prerequisite_ended`. Waiting steps behind a retryable failure
+ *    stay so the explicit pipeline retry can take them over.
+ * It never touches failed, uncertain or auth-paused work itself.
  */
 export async function sweepInference(db: Database, boss: PgBoss, now = new Date()): Promise<SweepResult> {
-  const result: SweepResult = { resumed: 0, enqueued: 0, released: 0 };
+  const result: SweepResult = { resumed: 0, enqueued: 0, released: 0, retired: 0 };
   const paused = await db.select({ id: processingTasks.id, errorCode: processingTasks.errorCode, attemptCount: processingTasks.attemptCount, updatedAt: processingTasks.updatedAt })
     .from(processingTasks).where(and(eq(processingTasks.state, 'paused_budget'), sql`${processingTasks.action} in ('category','tags','scores')`,
       sql`${processingTasks.errorCode} in ('concurrency_limit','daily_limit','provider_rate_limited')`)).limit(200);
@@ -98,7 +101,29 @@ export async function sweepInference(db: Database, boss: PgBoss, now = new Date(
     where tag.action='tags' and tag.state in ('failed','needs_input','paused_auth') and s.action='scores' and s.state='waiting_dependency' limit 100`);
   const jobs = new ArticleJobs(db, boss);
   for (const { id } of blocked.rows) result.released += await jobs.releaseScoresAfterTagFailure(id, now);
+  result.retired = await retireOrphanedSteps(db, now);
   return result;
+}
+
+/**
+ * Terminal prerequisite states never change, so retiring is race-free: activation requires the
+ * prerequisite to publish, which a superseded/failed/needs_input task no longer does. A retryable
+ * failure (category/tags `failed`, not `dispatch_uncertain`) keeps its waiting chain for the retry.
+ * Repeats so a retired tags step also retires its scores in the same sweep.
+ */
+export async function retireOrphanedSteps(db: Database, now = new Date()): Promise<number> {
+  let total = 0;
+  for (let round = 0; round < 3; round++) {
+    const rows = await db.execute(sql`update processing_tasks s set state='superseded', error_code='prerequisite_ended', updated_at=${now}, ended_at=${now}
+      from processing_tasks p
+      where s.prerequisite_id = p.id and s.action in ('tags','scores') and s.state = 'waiting_dependency' and s.job_id is null
+        and (p.state = 'superseded' or (p.state in ('failed','needs_input')
+          and not (p.state = 'failed' and p.action in ('category','tags') and p.error_code is distinct from 'dispatch_uncertain')))
+      returning s.id`);
+    total += rows.rows.length;
+    if (!rows.rows.length) break;
+  }
+  return total;
 }
 
 /** Runs the sweep every interval until closed. Failures are logged without content. */

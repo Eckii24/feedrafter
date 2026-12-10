@@ -5,7 +5,7 @@ import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
 import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';
 import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
-import { assertInferenceQueuesProvisioned, recoverInterruptedInference, resumeDelayMs, sweepInference } from '../../src/server/adapters/postgres/inference-recovery.js';
+import { assertInferenceQueuesProvisioned, recoverInterruptedInference, resumeDelayMs, retireOrphanedSteps, sweepInference } from '../../src/server/adapters/postgres/inference-recovery.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;
 let boss: PgBoss;
@@ -67,6 +67,26 @@ describe('inference recovery', () => {
     // Idempotent: a second sweep adds no duplicate jobs.
     await sweepInference(db.db, boss);
     for (const id of [due, rate, orphan]) expect(await liveJobs(id)).toBe(1);
+  });
+
+  it('retires waiting steps behind a prerequisite that can never hand off, keeps retryable chains', async () => {
+    const chain = async (state: string, errorCode: string | null) => {
+      const category = await task({ action: 'category', state, errorCode });
+      const { article_id: article } = (await db.pool.query('select article_id from processing_tasks where id=$1', [category])).rows[0];
+      const insert = async (action: string, prerequisite: string, target: string | null) => (await db.pool.query(`insert into processing_tasks(article_id,action,score_target_id,generation,state,prerequisite_id,created_at,updated_at)
+        values ($1,$2,$3,1,'waiting_dependency',$4,now(),now()) returning id`, [article, action, target, prerequisite])).rows[0].id as string;
+      const tags = await insert('tags', category, null);
+      const score = await insert('scores', tags, '10000000-0000-4000-8000-000000000001');
+      return { tags, score };
+    };
+    const superseded = await chain('superseded', 'stale_basis');
+    const uncertain = await chain('failed', 'dispatch_uncertain');
+    const blocked = await chain('needs_input', 'context_too_large');
+    const retryable = await chain('failed', 'provider_failure');
+    expect(await retireOrphanedSteps(db.db)).toBe(6);
+    for (const { tags, score } of [superseded, uncertain, blocked]) for (const id of [tags, score]) expect(await state(id)).toMatchObject({ state: 'superseded', error_code: 'prerequisite_ended' });
+    for (const id of [retryable.tags, retryable.score]) expect((await state(id)).state).toBe('waiting_dependency');
+    expect(await retireOrphanedSteps(db.db)).toBe(0);
   });
 
   it('requeues only interrupted work that never reserved provider usage', async () => {

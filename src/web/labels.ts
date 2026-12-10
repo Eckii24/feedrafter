@@ -33,6 +33,7 @@ const errors: Record<string, string> = {
   invalid_category_answer: 'Die Kategorie-Antwort war ungültig.',
   content_missing: 'Es gibt noch keinen gespeicherten Text.',
   stale_basis: 'Durch eine neuere Bearbeitung überholt.',
+  prerequisite_ended: 'Die Vorstufe ist ohne Ergebnis beendet; dieser Schritt entfällt.',
   invalid_handoff: 'Die Verarbeitungskette ist inkonsistent.',
   processing_ineligible: 'Nur Artikel und Videos mit Adresse können verarbeitet werden.',
 };
