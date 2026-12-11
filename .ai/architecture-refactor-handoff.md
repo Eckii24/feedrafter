@@ -1,7 +1,7 @@
 # Architecture refactor, reading list, explanations — Handoff
 
 - Updated: 2026-12-11 (second session)
-- Workspace: `/home/matthias/feedrafter`, branch `master`, HEAD `915a4aa` (this file is uncommitted)
+- Workspace: `/home/matthias/feedrafter`, branch `master`, HEAD `b252d9a` plus this update
 - Baseline before this work: `69b1ac2`
 - Canonical plan: [.ai/architecture-refactor-plan.md](architecture-refactor-plan.md) (German; decisions, module map, operation-catalog design, data model)
 
@@ -11,9 +11,9 @@ The refactor is committed: server and web code are organized into feature module
 
 **Chat is deferred by user decision.** There is no chat runtime, no provider key and no deployment change for chat.
 
-**Status 2026-12-11 (second session):** views regression fixed (`eea2fc8`), full integration/API suite green serially, local Compose stack rebuilt and migrated to 0030, stray test containers removed. Production is not migrated.
+**Status 2026-12-11 (end of second session):** views regression fixed; UX items 4 done; server smells 5 done except the hand-written `reader-mock.ts`; six more read operations. Full integration/API suite green serially (83 files, 1192 tests), Playwright 211 passed, unit 1068 passed. Local Compose stack rebuilt and running `b252d9a` with all four compose files. Production is not migrated (0028–0030 pending there).
 
-**Restart action:** pick from the UX items and server smells (open points 4–5), or deploy to production after a matched backup.
+**Local stack command (all four files, never only `compose.local.yaml`):** `docker compose --env-file .env.local -f compose.local.yaml -f compose.local.tailscale.yaml -f compose.local.freshrss.yaml -f compose.local.karakeep.yaml …`. With only the base file, APP_ORIGIN becomes 127.0.0.1 (Tailscale access gets 403) and FreshRSS/Karakeep are off.
 
 ## Goal and scope
 
@@ -50,6 +50,11 @@ Commits from `69b1ac2` to `21e7d0d`:
 | `21e7d0d` | README and `docs/api.md` updated for manual URLs |
 | `eea2fc8` | Fix: `useReaderViews(online && reader)` so saved views changed in settings appear on return (button and browser Back); e2e regression test in `reader-ux.spec.ts` |
 | `915a4aa` | `context-persistence.test.ts` expects the 0030 `input_snapshot` column |
+| `e9a74fb` | UX: dismissable error banner, list retry, empty-state actions, filter panel "Fertig", scrolling settings tabs, `useConfirm` (`src/web/lib/confirm.tsx`) replaces `window.confirm`, darker light slate-500 |
+| `9fb8fe2` | Unsaved settings guard (`src/web/lib/unsaved.ts`): button, browser Back, "Artikel anzeigen", beforeunload |
+| `e75fd61` | Strict (non-coercing) body validation (`kernel/http/validation.ts`), manual type guards removed; framework 4xx keep status (404/405/406/413/415/429) |
+| `19162e8` | No SQL in HTTP handlers; `ScoreStore.saveSuccessful` removed (tests seed via `tests/helpers/scores.ts`); `pref_articles` skips unread articles without votes/signals |
+| `b252d9a` | Read operations `reader.listViews`, `catalog.listScores`, `feeds.listSources`, `preferences.explainTag\|Source\|Category`; modules return operations, `app.ts` lists them |
 
 ## Decisions and rationale
 
@@ -90,7 +95,7 @@ All results below were observed on the commit named.
 1. **Resolved:** `--no-file-parallelism tests/integration tests/api` → 83 files, 1196 tests passed (1 stale expectation fixed in `915a4aa`), ~26 min, no hang. Playwright `--workers=1` → 204 passed (after `vite build`; Playwright serves `dist` via `vite preview`).
 2. **Deployment:** local Compose stack rebuilt, migrated (31 migrations, 0000–0030) and healthy; backup in `~/feedrafter-backups/20261211-171032-pre-0028/` (old images were not retained; rollback = rebuild `21e7d0d` + restore). Local `.env.local` has Karakeep vars but `compose.local.yaml` does not pass them, so `karakeepAvailable: false` while the backend default is `karakeep` — switch to native under Allgemein → Leseliste or wire the env. **Production not migrated.** Before deploying: matched backup (DB + data volume), `migrate`, then start app and worker. See `docs/operations.md`.
 3. **Resolved:** the four stray test containers were removed with approval.
-4. **UX review items not yet done** (scout review, code-based, not checked in a browser):
+4. **UX review items: done** in `e9a74fb`/`9fb8fe2` (all items below). Original list:
    - the error banner cannot be dismissed and has no retry;
    - native `window.confirm` (`CatalogSettings.tsx`, `ViewSettings.tsx`, `ArticleMenu.tsx`, `BulkBar.tsx`) alongside custom dialogs;
    - ~~settings show the stale dot on every visit~~ resolved: the dot is now set only by live changes received while in settings;
@@ -100,17 +105,17 @@ All results below were observed on the commit named.
    - empty state without actions;
    - `text-slate-500` contrast.
    - The scout's claim of a missing manifest is **wrong**: vite-plugin-pwa generates it.
-5. **Server smells** from the expert review (status after the refactor not re-checked):
+5. **Server smells: done** in `e75fd61`/`19162e8`, except `tests/helpers/reader-mock.ts` still duplicating the API contract. Original list:
    - every 4xx is mapped to 400 `INVALID_REQUEST`;
    - manual body-type guards exist because of Ajv coercion;
    - SQL inside HTTP handlers;
    - `score-store.ts` `saveSuccessful` is used only by tests;
    - `PREFERENCE_ARTICLES` materializes every article per call (explanations add more calls);
    - `tests/helpers/reader-mock.ts` duplicates the API contract by hand.
-6. **Not yet migrated to the catalog:** only reader search and lookup are operations. The remaining routes are still classic Fastify routes.
+6. **Operation catalog:** 8 read operations (see `docs/api.md`). Writes remain intentionally absent; other read routes can follow the same pattern.
 7. Chat, an own RSS processor and a browser share target were not started. Native list saves as a preference signal are deferred.
 8. `.vitest/json/output.json` is tracked and gets modified by the npm test scripts. Use the Vitest CLI with `--reporter=default`, or restore the file.
 
 ## Next action
 
-Choose the next slice with the user: UX items (open point 4), server smells (5), or more operations in the catalog (6). Before a production deploy: matched backup, `migrate`, start app and worker (`docs/operations.md`).
+Decide with the user: production deploy (matched backup, `migrate` for 0028–0030, start app and worker; `docs/operations.md`), replacing the hand-written `reader-mock.ts` with a contract-derived mock, or the deferred items (chat, own RSS processor, native list saves as preference signal).
