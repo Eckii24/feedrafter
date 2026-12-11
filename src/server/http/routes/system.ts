@@ -1,14 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import { readActivity } from '../../adapters/postgres/activity-store.js';
 import { CatalogStore } from '../../adapters/postgres/catalog-store.js';
-import { TaskStore } from '../../adapters/postgres/task-store.js';
+import { TaskStore } from '../../kernel/queue/task-store.js';
 import { UsageStore } from '../../adapters/postgres/usage-store.js';
-import { WORKER_NAME } from '../../adapters/postgres/worker-heartbeat.js';
+import { WORKER_NAME } from '../../kernel/queue/worker-heartbeat.js';
 import type { HttpDependencies } from '../app.js';
 import { registerBudgetRoutes } from '../budgets.js';
 import { registerModelRoutes } from '../models.js';
-import { notFound, type EventHub } from '../plumbing.js';
-import { commonResponses, idParams, nullableString, runDto, runSchema, uuid } from '../schemas.js';
+import { notFound, type EventHub } from '../../kernel/http/plumbing.js';
+import { commonResponses, idParams, nullableString, runDto, runSchema, uuid } from '../../kernel/http/schemas.js';
 
 /** OpenAPI document, health, budgets and model roles, worker activity, task status and the live event stream. */
 export function registerSystemRoutes(app: FastifyInstance, deps: HttpDependencies, events: EventHub, migrationVersion: string) {

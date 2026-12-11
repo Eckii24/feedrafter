@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { assignTags } from '../../src/server/application/assign-tags.js';
-import type { AiPort } from '../../src/server/ports/ai.js';
+import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 
 const taskId = '12345678-1234-1234-1234-123456789abc';
 const model = { kind: 'unverified' as const, model: { provider: 'local', model: 'm' }, limits: { contextTokens: 32000, outputTokens: 4096, framingTokens: 1024, maxRequestBytes: 20000 } };

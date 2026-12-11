@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { ScoreReaderStore } from '../../adapters/postgres/score-reader-store.js';
 import type { HttpDependencies } from '../app.js';
-import { notFound } from '../plumbing.js';
-import { commonResponses, idParams, nullableString, uuid } from '../schemas.js';
+import { notFound } from '../../kernel/http/plumbing.js';
+import { commonResponses, idParams, nullableString, uuid } from '../../kernel/http/schemas.js';
 
 const scoreResultItem = { type: 'object', additionalProperties: false, required: ['scoreTargetId', 'name', 'active', 'deleted', 'value', 'calculatedAt', 'contentRevision', 'assignmentRevision', 'stale', 'condensed', 'limited', 'latestTask'], properties: {
   scoreTargetId: uuid, name: { type: 'string' }, active: { type: 'boolean' }, deleted: { type: 'boolean' },

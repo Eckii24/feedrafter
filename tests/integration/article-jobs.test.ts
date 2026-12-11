@@ -4,11 +4,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { PgBoss } from 'pg-boss';
 import type { PoolClient } from 'pg';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { createDatabase } from '../../src/server/adapters/postgres/client.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { createDatabase } from '../../src/server/kernel/db/client.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ArticleJobs } from '../../src/server/adapters/postgres/article-jobs.js';
 import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
-import { TaskStore } from '../../src/server/adapters/postgres/task-store.js';
+import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
 import { CategoryTaskInputStore } from '../../src/server/adapters/postgres/category-task-input-store.js';
 import { TagTaskInputStore } from '../../src/server/adapters/postgres/tag-task-input-store.js';
 import { ScoreTaskInputStore } from '../../src/server/adapters/postgres/score-task-input-store.js';
@@ -18,7 +18,7 @@ import { ScoreAdmission } from '../../src/server/adapters/postgres/score-admissi
 import { categorize } from '../../src/server/application/categorize.js';
 import { assignTags } from '../../src/server/application/assign-tags.js';
 import { runStoredScoreTask } from '../../src/server/application/run-stored-score-task.js';
-import type { AiPort } from '../../src/server/ports/ai.js';
+import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 import { articleFingerprint, readChainMetadata, readHandoffReceipt } from '../../src/server/domain/article-handoff.js';
 import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
 

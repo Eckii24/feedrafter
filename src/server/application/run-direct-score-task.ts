@@ -1,10 +1,10 @@
 import type { ScoreStore } from '../adapters/postgres/score-store.js';
-import type { TaskStore } from '../adapters/postgres/task-store.js';
-import type { AiPort } from '../ports/ai.js';
+import type { TaskStore } from '../kernel/queue/task-store.js';
+import type { AiPort } from '../kernel/ai/ai.js';
 import { processContextChunks, type ScoreContextTask } from './process-context-chunks.js';
 import type { ContextStore } from '../adapters/postgres/context-store.js';
-import { copyRequestModel } from './score-context-request.js';
-import { UsageAbortError, UsageAttemptError } from './usage.js';
+import { copyRequestModel } from '../kernel/ai/request-model.js';
+import { UsageAbortError, UsageAttemptError } from '../kernel/ai/usage-service.js';
 
 export type DirectScoreTaskResult = { kind: 'published' | 'superseded' | 'paused_budget' | 'paused_auth' | 'needs_input' | 'failed' | 'ownership_lost' };
 

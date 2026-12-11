@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { expect, it, vi } from 'vitest';
-import { createPiCodexGenerator } from '../../src/server/adapters/pi/runtime.js';
-import { UsageService } from '../../src/server/application/usage.js';
-import { evidenceWirePayload, validEvidencePayload } from '../../src/server/adapters/pi/evidence-output.js';
-import type { UsageAdmissionPort } from '../../src/server/ports/usage.js';
+import { createPiCodexGenerator } from '../../src/server/kernel/ai/pi/runtime.js';
+import { UsageService } from '../../src/server/kernel/ai/usage-service.js';
+import { evidenceWirePayload, validEvidencePayload } from '../../src/server/kernel/ai/pi/evidence-output.js';
+import type { UsageAdmissionPort } from '../../src/server/kernel/ai/usage-port.js';
 
 it('constructs a strict required single evidence tool before any network send', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pi-evidence-'));

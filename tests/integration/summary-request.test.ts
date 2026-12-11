@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { eventually } from '../helpers/article-processing-fixture.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { recoverInterruptedSummaries, startSummaryWorker, SummaryRequests } from '../../src/server/adapters/postgres/summary-jobs.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
-import { UsageAttemptError } from '../../src/server/application/usage.js';
-import type { AiPort } from '../../src/server/ports/ai.js';
+import { UsageAttemptError } from '../../src/server/kernel/ai/usage-service.js';
+import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 import { defaultSummaryPrompt } from '../../src/shared/summaries.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;

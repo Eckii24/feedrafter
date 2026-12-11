@@ -6,8 +6,8 @@ import { articleFingerprint, decodeChainMetadataV1, decodeHandoffReceiptV1, read
 import { CatalogStore, RejectTagCandidate, type CategoryCandidate, type CategoryPublication, type TagCandidate, type TagPublication } from './catalog-store.js';
 import { enqueueScoreTask } from './score-admission.js';
 import { tagFailureStates } from './score-handoff.js';
-import type { Database } from './client.js';
-import { articleContents, articles, catalogEpoch, categories, processingTasks, scoreDefinitions } from './schema/index.js';
+import type { Database } from '../../kernel/db/client.js';
+import { articleContents, articles, catalogEpoch, categories, processingTasks, scoreDefinitions } from '../../kernel/db/schema/index.js';
 
 const unfinished = ['waiting_dependency', 'queued', 'running', 'retry_wait', 'paused_budget', 'paused_auth', 'needs_input'];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

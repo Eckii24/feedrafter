@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ContextStore } from '../../src/server/adapters/postgres/context-store.js';
 import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
 import { prepareContext, type ContextInput } from '../../src/server/application/prepare-context.js';

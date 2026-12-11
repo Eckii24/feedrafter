@@ -1,15 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, sql } from 'drizzle-orm';
-import type { Database } from './client.js';
-import { appSettings, articleContents, articles, articleSummaries, processingTasks } from './schema/index.js';
+import type { Database } from '../../kernel/db/client.js';
+import { appSettings, articleContents, articles, articleSummaries, processingTasks } from '../../kernel/db/schema/index.js';
 import { SummaryStore } from './summary-store.js';
 import { summarizeArticle } from '../../application/summarize-article.js';
-import { UsageAbortError, UsageAttemptError } from '../../application/usage.js';
-import type { RequestModel } from '../../application/score-context-request.js';
-import type { AiPort } from '../../ports/ai.js';
+import { UsageAbortError, UsageAttemptError } from '../../kernel/ai/usage-service.js';
+import type { RequestModel } from '../../kernel/ai/request-model.js';
+import type { AiPort } from '../../kernel/ai/ai.js';
 import { isSummarizableContentQuality } from '../../domain/content-quality.js';
 import { defaultSummaryPrompt, validateSummaryPrompt } from '../../../shared/summaries.js';
-import { startPollLoop } from './poll-loop.js';
+import { startPollLoop } from '../../kernel/queue/poll-loop.js';
 
 const unfinished = ['queued', 'running'];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -1,4 +1,5 @@
 import type { KarakeepCreateResult, KarakeepLookupResult, KarakeepPort } from '../../ports/karakeep.js';
+import { karakeepOrigin } from '../../kernel/config/config.js';
 import { parseCreate, parseLookup, validOriginalUrl } from './schemas.js';
 
 const MAX_RESPONSE_BYTES = 1024 * 1024;
@@ -19,17 +20,10 @@ export class KarakeepClient implements KarakeepPort {
   private readonly transport: typeof fetch;
 
   constructor(options: KarakeepClientOptions) {
-    let base: URL;
-    try {
-      if (!/^https?:\/\/[^/?#\\\s]+\/?$/i.test(options.baseUrl)) throw new Error();
-      base = new URL(options.baseUrl);
-    } catch { throw new Error('Invalid Karakeep configuration'); }
-    if (!['http:', 'https:'].includes(base.protocol) || !base.hostname || base.username || base.password ||
-        base.pathname !== '/' || base.search || base.hash ||
-        !/^[A-Za-z0-9\-._~+/]+=*$/.test(options.token) ||
-        !Number.isSafeInteger(options.timeoutMs ?? 30_000) || (options.timeoutMs ?? 30_000) < 1 ||
+    const origin = karakeepOrigin(options.baseUrl, options.token);
+    if (!Number.isSafeInteger(options.timeoutMs ?? 30_000) || (options.timeoutMs ?? 30_000) < 1 ||
         (options.timeoutMs ?? 30_000) > 2_147_483_647) throw new Error('Invalid Karakeep configuration');
-    this.origin = base.origin;
+    this.origin = origin;
     this.token = options.token;
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.transport = options.transport ?? fetch;

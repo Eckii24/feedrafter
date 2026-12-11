@@ -1,11 +1,11 @@
 import { fallbackCategoryId } from '../../shared/taxonomy.js';
 import type { CategoryTaskInputStore } from '../adapters/postgres/category-task-input-store.js';
 import type { CatalogStore, CategoryOrigin } from '../adapters/postgres/catalog-store.js';
-import type { TaskStore } from '../adapters/postgres/task-store.js';
-import type { AiPort, ClassificationRequest } from '../ports/ai.js';
-import type { RequestModel } from './score-context-request.js';
+import type { TaskStore } from '../kernel/queue/task-store.js';
+import type { AiPort, ClassificationRequest } from '../kernel/ai/ai.js';
+import type { RequestModel } from '../kernel/ai/request-model.js';
 import { boundedArticleRequest } from './bounded-article-request.js';
-import { UsageAbortError, UsageAttemptError } from './usage.js';
+import { UsageAbortError, UsageAttemptError } from '../kernel/ai/usage-service.js';
 
 type Result = { kind: 'published' | 'superseded' | 'paused_budget' | 'paused_auth' | 'needs_input' | 'failed' | 'ownership_lost' };
 type Dependencies = {

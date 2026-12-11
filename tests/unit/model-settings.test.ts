@@ -9,7 +9,7 @@ const luna = { provider: 'openai-codex', model: 'gpt-6-luna' };
 describe('served models', () => {
   it('match the pairs the Pi runtime pins, so the page never offers one the runtime refuses', () => {
     // The runtime still carries its own literals; this fails when one side moves without the other.
-    const runtime = readFileSync(new URL('../../src/server/adapters/pi/runtime.ts', import.meta.url), 'utf8');
+    const runtime = readFileSync(new URL('../../src/server/kernel/ai/pi/runtime.ts', import.meta.url), 'utf8');
     expect(runtime).toContain(`model.provider !== '${servedModels.classifier.provider}' || model.id !== '${servedModels.classifier.model}'`);
     expect(runtime).toContain(`model.provider !== '${servedModels.generator.provider}' || model.id !== '${servedModels.generator.model}'`);
   });

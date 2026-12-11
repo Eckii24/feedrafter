@@ -1,6 +1,6 @@
-import type { AiPort, ClassificationRequest } from '../ports/ai.js';
+import type { AiPort, ClassificationRequest } from '../kernel/ai/ai.js';
 import type { ArticleQualityClassifier } from './prepare-article.js';
-import { copyRequestModel, measureRequest, validateRequestModel, type RequestModel } from './score-context-request.js';
+import { copyRequestModel, measureRequest, validateRequestModel, type RequestModel } from '../kernel/ai/request-model.js';
 
 export class QualityClassifierPause extends Error {
   readonly kind: 'paused_budget' | 'paused_auth' | 'paused_configuration';

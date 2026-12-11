@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 
 describe('published article content API', () => {

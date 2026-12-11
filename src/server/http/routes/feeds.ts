@@ -1,10 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { ImportStore } from '../../adapters/postgres/import-store.js';
 import { sourceIconUrl } from '../../adapters/postgres/source-icon-store.js';
-import { TaskStore } from '../../adapters/postgres/task-store.js';
+import { TaskStore } from '../../kernel/queue/task-store.js';
 import type { HttpDependencies } from '../app.js';
-import { notFound, type EventHub } from '../plumbing.js';
-import { commonResponses, errorSchema, idParams, nullableString, runDto, runSchema, uuid } from '../schemas.js';
+import { notFound, type EventHub } from '../../kernel/http/plumbing.js';
+import { commonResponses, errorSchema, idParams, nullableString, runDto, runSchema, uuid } from '../../kernel/http/schemas.js';
 
 const settingsSchema = { type: 'object', required: ['importEnabled', 'importIntervalSeconds', 'nextImportAt', 'freshrssMarkRead'], properties: { importEnabled: { type: 'boolean' }, importIntervalSeconds: { type: 'integer' }, nextImportAt: nullableString, freshrssMarkRead: { type: 'boolean' } } } as const;
 const importSettingsBody = (row: { importEnabled: boolean; importIntervalSeconds: number; nextImportAt: Date | null; freshrssMarkRead: boolean }) =>

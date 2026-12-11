@@ -1,7 +1,7 @@
 import { desc, eq, sql } from 'drizzle-orm';
-import type { Database } from './client.js';
-import { processingRuns, workerHeartbeats } from './schema/index.js';
-import { WORKER_NAME } from './worker-heartbeat.js';
+import type { Database } from '../../kernel/db/client.js';
+import { processingRuns, workerHeartbeats } from '../../kernel/db/schema/index.js';
+import { WORKER_NAME } from '../../kernel/queue/worker-heartbeat.js';
 
 const actions = ['prepare', 'category', 'tags', 'scores', 'summary'];
 const actionList = sql.raw(actions.map(action => `'${action}'`).join(', '));

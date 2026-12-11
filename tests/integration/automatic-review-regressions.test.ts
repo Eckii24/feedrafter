@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { PgBoss } from 'pg-boss';
 import { createUsageDatabase } from '../helpers/usage-database.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
 import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
 import { ImportJobs, processAutomaticImportsOnce, recoverInterruptedAutomaticImports, runImport } from '../../src/server/adapters/postgres/import-jobs.js';

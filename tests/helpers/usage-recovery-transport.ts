@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { Duplex } from 'node:stream';
 import pg from 'pg';
-import { PostgresUsageAdmissionStore } from '../../src/server/adapters/postgres/usage-admission-store.js';
+import { PostgresUsageAdmissionStore } from '../../src/server/kernel/ai/usage-admission-store.js';
 
 const [connectionString, phase] = process.argv.slice(2);
 const pool = new pg.Pool({ connectionString, max: 1 });

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { CatalogStore } from '../../src/server/adapters/postgres/catalog-store.js';
 import { refreshTagCleanup, tagCleanupGroups } from '../../src/server/adapters/postgres/tag-cleanup.js';
 import { buildHttpApp } from '../../src/server/http/app.js';

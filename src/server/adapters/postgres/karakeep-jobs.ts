@@ -3,8 +3,8 @@ import { and, eq, sql } from 'drizzle-orm';
 import { fromDrizzle, type PgBoss } from 'pg-boss';
 import { validOriginalUrl } from '../karakeep/schemas.js';
 import type { KarakeepPort } from '../../ports/karakeep.js';
-import type { Database } from './client.js';
-import { articles, processingTasks } from './schema/index.js';
+import type { Database } from '../../kernel/db/client.js';
+import { articles, processingTasks } from '../../kernel/db/schema/index.js';
 import { readStateValues } from './reader-store.js';
 
 export const KARAKEEP_QUEUE = 'karakeep';

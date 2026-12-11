@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { runDirectScoreTask } from '../../src/server/application/run-direct-score-task.js';
 import type { ScoreContextTask } from '../../src/server/application/process-context-chunks.js';
-import { UsageAccountingError, UsageAttemptError, UsageService } from '../../src/server/application/usage.js';
-import type { UsageAdmissionPort } from '../../src/server/ports/usage.js';
-import type { AiPort } from '../../src/server/ports/ai.js';
-import type { TaskStore } from '../../src/server/adapters/postgres/task-store.js';
+import { UsageAccountingError, UsageAttemptError, UsageService } from '../../src/server/kernel/ai/usage-service.js';
+import type { UsageAdmissionPort } from '../../src/server/kernel/ai/usage-port.js';
+import type { AiPort } from '../../src/server/kernel/ai/ai.js';
+import type { TaskStore } from '../../src/server/kernel/queue/task-store.js';
 
 const at = new Date('2026-03-01Z');
 const model = { model: { provider: 'fixture', model: 'test' }, limits: { contextTokens: 2000, outputTokens: 20, framingTokens: 10 }, countTokens: (s: string) => Buffer.byteLength(s) };

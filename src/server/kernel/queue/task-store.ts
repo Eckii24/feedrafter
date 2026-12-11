@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import type { Database } from "./client.js";
-import { articles, processingRuns, processingTasks } from "./schema/index.js";
+import type { Database } from "../db/client.js";
+import { articles, processingRuns, processingTasks } from "../db/schema/index.js";
 
 export class TaskStore {
   constructor(private readonly db: Database) {}

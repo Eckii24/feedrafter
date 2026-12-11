@@ -1,13 +1,13 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { linkedScoreFixture } from '../helpers/linked-score-fixture.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { CatalogStore } from '../../src/server/adapters/postgres/catalog-store.js';
 import { ScoreStore } from '../../src/server/adapters/postgres/score-store.js';
 import { ScoreTaskInputStore } from '../../src/server/adapters/postgres/score-task-input-store.js';
 import { SummaryJobs, SummaryRequests } from '../../src/server/adapters/postgres/summary-jobs.js';
 import { runStoredScoreTask } from '../../src/server/application/run-stored-score-task.js';
-import type { AiPort } from '../../src/server/ports/ai.js';
+import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 import type { ScoreDefinitionInput } from '../../src/shared/scores.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;

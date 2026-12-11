@@ -3,13 +3,13 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createDatabase } from "../../src/server/adapters/postgres/client.js";
-import { migrateDatabase } from "../../src/server/adapters/postgres/migrate.js";
+import { createDatabase } from "../../src/server/kernel/db/client.js";
+import { migrateDatabase } from "../../src/server/kernel/db/migrate.js";
 import { ImportStore } from "../../src/server/adapters/postgres/import-store.js";
 import { ReaderStore } from "../../src/server/adapters/postgres/reader-store.js";
 import { listReaderArticles } from "../../src/server/adapters/postgres/reader-query.js";
 import { buildHttpApp } from "../../src/server/http/app.js";
-import { TaskStore } from "../../src/server/adapters/postgres/task-store.js";
+import { TaskStore } from "../../src/server/kernel/queue/task-store.js";
 import type { FreshRssEntry } from "../../src/server/ports/freshrss.js";
 import { scanUnread } from "../../src/server/application/scan-unread.js";
 

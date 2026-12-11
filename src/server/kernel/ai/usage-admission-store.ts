@@ -1,8 +1,8 @@
 import type pg from 'pg';
 import { modelRoleNames } from '../../../shared/settings.js';
-import type { Clock } from '../../domain/clock.js';
-import { effectiveLimit, type AdmissionResult, type BucketCeiling, type ReservationIntent, type TerminalUsage, type UsageReservation } from '../../domain/usage.js';
-import type { UsageAdmissionPort, UsageOwner } from '../../ports/usage.js';
+import type { Clock } from '../clock/clock.js';
+import { effectiveLimit, type AdmissionResult, type BucketCeiling, type ReservationIntent, type TerminalUsage, type UsageReservation } from './usage.js';
+import type { UsageAdmissionPort, UsageOwner } from './usage-port.js';
 import { withUsageOwner, type UsageOwnerSession } from './usage-owner.js';
 
 type OwnerState = { session: UsageOwnerSession; signal: AbortSignal; used: boolean; pending?: Promise<unknown>; reservation?: UsageReservation; invalid?: boolean };

@@ -1,4 +1,4 @@
-import type { AdmissionResult, ReservationIntent, TerminalUsage, UsageReservation } from '../domain/usage.js';
+import type { AdmissionResult, ReservationIntent, TerminalUsage, UsageReservation } from './usage.js';
 
 export interface UsageOwner { readonly token: string; readonly signal: AbortSignal }
 export interface UsageAdmissionPort {

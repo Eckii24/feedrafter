@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ceilingsByBucket } from '../../src/server/config.js';
-import { effectiveLimit } from '../../src/server/domain/usage.js';
+import { ceilingsByBucket } from '../../src/server/kernel/config/config.js';
+import { effectiveLimit } from '../../src/server/kernel/ai/usage.js';
 
 describe('effectiveLimit', () => {
   it('uses the stricter of saved limit and server ceiling, and null on both sides is unlimited', () => {

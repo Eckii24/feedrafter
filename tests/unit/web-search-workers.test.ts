@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { PublicWeb } from '../../src/server/ports/public-web.js';
+import type { PublicWeb } from '../../src/server/kernel/net/public-web.js';
 
 const workers = vi.hoisted(() => [] as Array<{ emit: (event: string, ...args: unknown[]) => boolean; terminate: ReturnType<typeof vi.fn>; execArgv: string[] }>);
 vi.mock('node:worker_threads', () => ({
@@ -10,7 +10,7 @@ vi.mock('node:worker_threads', () => ({
     constructor(_url: URL, options: { execArgv: string[] }) { super(); this.execArgv = options.execArgv; workers.push(this); }
   },
 }));
-import { createWebSearch } from '../../src/server/adapters/web/search.js';
+import { createWebSearch } from '../../src/server/kernel/net/search.js';
 
 const get: PublicWeb['get'] = async () => ({ status: 200, headers: {}, body: Buffer.from('page'), finalUrl: 'https://example.com/' });
 afterEach(() => { vi.useRealTimers(); workers.length = 0; });

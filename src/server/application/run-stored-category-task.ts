@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { TaskStore } from '../adapters/postgres/task-store.js';
+import type { TaskStore } from '../kernel/queue/task-store.js';
 import { categorize } from './categorize.js';
 
 type KernelDependencies = Parameters<typeof categorize>[2];

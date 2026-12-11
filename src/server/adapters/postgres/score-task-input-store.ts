@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { PREFERENCE_ARTICLES, preferenceMeta, preferenceTargets } from './preference-sql.js';
 import type { ScoreContextTask } from '../../application/process-context-chunks.js';
-import { copyRequestModel, validateRequestModel, type RequestModel } from '../../application/score-context-request.js';
+import { copyRequestModel, validateRequestModel, type RequestModel } from '../../kernel/ai/request-model.js';
 import { captureScoreHandoff } from './score-handoff.js';
 import { validateScoreLevels, type ScoreLevels } from '../../../shared/scores.js';
 import { fallbackCategoryId } from '../../../shared/taxonomy.js';

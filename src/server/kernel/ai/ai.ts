@@ -1,5 +1,5 @@
-import type { ModelReference, ModelRole } from '../../shared/settings.js';
-import type { ModelUsageBucket } from '../domain/usage.js';
+import type { ModelReference, ModelRole } from '../../../shared/settings.js';
+import type { ModelUsageBucket } from './usage.js';
 
 export type AiScope = { bucket: ModelUsageBucket; taskId?: string; turnId?: string; signal: AbortSignal };
 

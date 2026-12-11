@@ -2,8 +2,8 @@ import { and, inArray, sql } from 'drizzle-orm';
 import { PgBoss } from 'pg-boss';
 import type pg from 'pg';
 import type { FreshRssPort } from '../../ports/freshrss.js';
-import type { Database } from './client.js';
-import { processingRuns } from './schema/index.js';
+import type { Database } from '../../kernel/db/client.js';
+import { processingRuns } from '../../kernel/db/schema/index.js';
 import { ImportJobs, IMPORT_QUEUE, runImport, WAKE_QUEUE } from './import-jobs.js';
 
 /** Administrative setup only. Normal runtime must start with migrations disabled. */

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { Readable } from 'node:stream';
-import { createPublicWeb } from '../../src/server/adapters/web/request.js';
+import { createPublicWeb } from '../../src/server/kernel/net/request.js';
 import { fetchYouTubeTranscript } from '../../src/server/adapters/web/youtube-transcript.js';
 
 it('rejects POST redirects without sending the request body to another target', async () => {

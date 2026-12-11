@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { systemClock } from '../../src/server/domain/clock.js';
+import { systemClock } from '../../src/server/kernel/clock/clock.js';
 
 describe('systemClock', () => {
   it('returns the current instant', () => {

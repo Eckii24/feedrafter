@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
 import { CatalogStore } from '../../src/server/adapters/postgres/catalog-store.js';
 import { TagTaskInputStore } from '../../src/server/adapters/postgres/tag-task-input-store.js';
 import { TagPolicyStore } from '../../src/server/adapters/postgres/tag-policy-store.js';
 import { refreshTagCleanup, tagCleanupGroups } from '../../src/server/adapters/postgres/tag-cleanup.js';
-import { TaskStore } from '../../src/server/adapters/postgres/task-store.js';
+import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
 import { assignTags } from '../../src/server/application/assign-tags.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
-import type { AiPort } from '../../src/server/ports/ai.js';
+import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;
 let app: Awaited<ReturnType<typeof buildHttpApp>>;

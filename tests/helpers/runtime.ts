@@ -1,4 +1,4 @@
-import type { AppConfig, ServeConfig } from '../../src/server/config.js';
+import type { AppConfig, ServeConfig } from '../../src/server/kernel/config/config.js';
 import { buildApplication } from '../../src/server/composition-root.js';
 import type { LocalOverrides } from '../../src/server/local-processing.js';
 import { startWorker, type WorkerHandle } from '../../src/server/worker.js';

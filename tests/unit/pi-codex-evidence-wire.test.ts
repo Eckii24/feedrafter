@@ -3,12 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { expect, it, vi } from 'vitest';
-import { createPiCodexGenerator } from '../../src/server/adapters/pi/runtime.js';
-import { UsageService } from '../../src/server/application/usage.js';
-import type { UsageAdmissionPort } from '../../src/server/ports/usage.js';
+import { createPiCodexGenerator } from '../../src/server/kernel/ai/pi/runtime.js';
+import { UsageService } from '../../src/server/kernel/ai/usage-service.js';
+import type { UsageAdmissionPort } from '../../src/server/kernel/ai/usage-port.js';
 
 const fixture = vi.hoisted(() => ({ body: '', sends: 0 }));
-vi.mock('../../src/server/adapters/pi/single-send-transport.js', () => ({ createSingleSendFetch: () => Object.assign(async () => { fixture.sends++; return new Response(fixture.body, { status: 200, headers: { 'content-type': 'text/event-stream' } }); }, { bodyCompleted: true }) }));
+vi.mock('../../src/server/kernel/ai/pi/single-send-transport.js', () => ({ createSingleSendFetch: () => Object.assign(async () => { fixture.sends++; return new Response(fixture.body, { status: 200, headers: { 'content-type': 'text/event-stream' } }); }, { bodyCompleted: true }) }));
 const event = (data: unknown) => `data: ${JSON.stringify(data)}\n\n`;
 const call = (name = 'submit_score_evidence', args = '{"items":[]}') => ({ type: 'function_call', id: 'fc_1', call_id: 'call_1', name, arguments: args });
 const stream = (item: ReturnType<typeof call> & { status?: unknown }, done = true) => event({ type: 'response.output_item.added', output_index: 0, item: { ...item, arguments: '' } }) + (done ? event({ type: 'response.output_item.done', output_index: 0, item }) : '') + event({ type: 'response.done', response: { status: 'completed', usage: { input_tokens: 3, output_tokens: 2 } } });

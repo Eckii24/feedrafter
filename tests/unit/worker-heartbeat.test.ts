@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { startWorkerHeartbeat } from '../../src/server/adapters/postgres/worker-heartbeat.js';
+import { startWorkerHeartbeat } from '../../src/server/kernel/queue/worker-heartbeat.js';
 
 const isBeat = (text: string) => text.startsWith('update worker_heartbeats');
 

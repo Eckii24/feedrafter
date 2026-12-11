@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';
 import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
 import { assertInferenceQueuesProvisioned, recoverInterruptedInference, resumeDelayMs, retireOrphanedSteps, sweepInference } from '../../src/server/adapters/postgres/inference-recovery.js';

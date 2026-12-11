@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { runImport } from '../../src/server/adapters/postgres/import-jobs.js';
 import { ICON_TTL_MS, SourceIcons } from '../../src/server/adapters/postgres/source-icon-store.js';
 import { ICON_MAX_BYTES } from '../../src/server/adapters/freshrss/icons.js';

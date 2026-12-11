@@ -1,4 +1,4 @@
-import { measureRequest, type RequestModel } from './score-context-request.js';
+import { measureRequest, type RequestModel } from '../kernel/ai/request-model.js';
 
 /** Preserve complete content when it fits. Otherwise sample only byte-sized local
  * requests: tokenizer-based limits can be non-monotonic and remain fail-closed. */

@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { latestMigrationVersion } from '../../src/server/adapters/postgres/migrate.js';
+import { latestMigrationVersion } from '../../src/server/kernel/db/migrate.js';
 import { buildHttpApp, type HttpDependencies } from '../../src/server/http/app.js';
 
 const journalWith = async (entries: unknown) => {

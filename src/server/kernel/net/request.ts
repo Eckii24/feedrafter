@@ -5,7 +5,7 @@ import { isIP } from 'node:net';
 import { Readable, Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
-import type { PublicWeb, PublicWebOptions } from '../../ports/public-web.js';
+import type { PublicWeb, PublicWebOptions } from './public-web.js';
 import { isPublicAddress } from './public-address.js';
 import { publicUrl } from './public-url.js';
 

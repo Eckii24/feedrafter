@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { InvalidCursor } from './reader-query.js';
+import { InvalidRequest } from '../../kernel/http/errors.js';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Cursor = { v: 1; selectedAt: string; id: string };
@@ -9,7 +9,7 @@ function decodeCursor(value: string): Cursor {
     const c = JSON.parse(Buffer.from(value, 'base64url').toString()) as Cursor;
     if (c.v !== 1 || typeof c.id !== 'string' || !uuidPattern.test(c.id) || typeof c.selectedAt !== 'string' || c.selectedAt.startsWith('0000-') || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(c.selectedAt) || !Number.isFinite(Date.parse(c.selectedAt)) || new Date(c.selectedAt).toISOString().slice(0, 23) !== c.selectedAt.slice(0, 23)) throw new Error();
     return c;
-  } catch { throw new InvalidCursor('Invalid cursor'); }
+  } catch { throw new InvalidRequest('Invalid cursor'); }
 }
 
 export class MailStore {

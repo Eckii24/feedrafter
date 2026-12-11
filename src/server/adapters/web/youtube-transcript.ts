@@ -1,5 +1,5 @@
-import type { PublicWeb } from '../../ports/public-web.js';
-import { publicUrl } from './public-url.js';
+import type { PublicWeb } from '../../kernel/net/public-web.js';
+import { publicUrl } from '../../kernel/net/public-url.js';
 import { youtubeVideoId } from '../../domain/article-kind.js';
 import { normalizeTranscriptCues, type TranscriptCue } from '../../domain/transcript-cues.js';
 

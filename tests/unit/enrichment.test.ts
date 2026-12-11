@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { validateModelRoleSettings, validateScore } from "../../src/server/domain/enrichment.js";
-import { validateBudgetSettings } from "../../src/shared/settings.js";
-import { validateScoreDefinition } from "../../src/shared/scores.js";
+import { validateBudgetSettings, validateModelRoleSettings } from "../../src/shared/settings.js";
+import { validateScore, validateScoreDefinition } from "../../src/shared/scores.js";
 import { normalizeTagLabel } from "../../src/shared/taxonomy.js";
 
 describe("enrichment domain", () => {

@@ -9,19 +9,18 @@ import { join } from 'node:path';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
-import { createPiGenerator } from '../../src/server/adapters/pi/generator.js';
-import { createPiInputTokenCounter } from '../../src/server/adapters/pi/runtime.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
-import { PostgresUsageAdmissionStore } from '../../src/server/adapters/postgres/usage-admission-store.js';
+import { createPiGenerator, createPiInputTokenCounter } from '../../src/server/kernel/ai/pi/runtime.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
+import { PostgresUsageAdmissionStore } from '../../src/server/kernel/ai/usage-admission-store.js';
 import { CatalogStore } from '../../src/server/adapters/postgres/catalog-store.js';
 import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
 import { TagTaskInputStore } from '../../src/server/adapters/postgres/tag-task-input-store.js';
-import { TaskStore } from '../../src/server/adapters/postgres/task-store.js';
+import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
 import { assignTags } from '../../src/server/application/assign-tags.js';
-import type { AiPort } from '../../src/server/ports/ai.js';
-import { UsageService } from '../../src/server/application/usage.js';
-import { systemClock } from '../../src/server/domain/clock.js';
-import type { GenerationRequest } from '../../src/server/ports/ai.js';
+import type { AiPort } from '../../src/server/kernel/ai/ai.js';
+import { UsageService } from '../../src/server/kernel/ai/usage-service.js';
+import { systemClock } from '../../src/server/kernel/clock/clock.js';
+import type { GenerationRequest } from '../../src/server/kernel/ai/ai.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 
 const interception = vi.hoisted(() => ({ port: 0 }));
@@ -234,7 +233,7 @@ describe('real Pi generation with a single verified TLS send', () => {
   });
   it('settles an OAuth refresh rejection as auth and pauses cross-role without another refresh, row or wire', async () => {
     vi.resetModules();
-    const { UsageService: FreshUsageService } = await import('../../src/server/application/usage.js');
+    const { UsageService: FreshUsageService } = await import('../../src/server/kernel/ai/usage-service.js');
     const fresh = await createPiGenerator(new FreshUsageService(new PostgresUsageAdmissionStore(db.pool, systemClock)), [{ role: 'summary', primary: request.model, fallback: null }, { role: 'category', primary: request.model, fallback: null }]);
     const original = process.env.OPENAI_API_KEY; delete process.env.OPENAI_API_KEY;
     const authPath = join(dir, 'auth.json');
@@ -303,7 +302,7 @@ describe('real Pi generation with a single verified TLS send', () => {
   });
   it.each([401, 403])('pauses the shared physical model after HTTP %i', async status => {
     vi.resetModules();
-    const { UsageService: FreshUsageService } = await import('../../src/server/application/usage.js');
+    const { UsageService: FreshUsageService } = await import('../../src/server/kernel/ai/usage-service.js');
     const fresh = await createPiGenerator(new FreshUsageService(new PostgresUsageAdmissionStore(db.pool, systemClock)), [{ role: 'summary', primary: request.model, fallback: null }, { role: 'category', primary: request.model, fallback: null }]);
     const before = accepted; const attempt = fresh.generate(request, scope()); const rejection = expect(attempt).rejects.toMatchObject({ kind: 'auth' }); const received = await next(); received.response.writeHead(status); received.response.end('auth'); await rejection;
     expect(await fresh.generate({ ...request, role: 'category' }, scope())).toEqual({ kind: 'paused_auth' }); expect(accepted - before).toBe(1);

@@ -1,7 +1,7 @@
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { Readable } from 'node:stream';
-import type { AttemptDispatchPermit } from '../../application/usage.js';
+import type { AttemptDispatchPermit } from '../usage-service.js';
 
 /** One exact POST route and one dispatch, including the entire streamed response lifetime. */
 export function createSingleSendFetch(options: {

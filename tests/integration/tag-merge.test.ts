@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
 import { PreferenceStore } from '../../src/server/adapters/postgres/preference-store.js';
 import { CatalogStore } from '../../src/server/adapters/postgres/catalog-store.js';

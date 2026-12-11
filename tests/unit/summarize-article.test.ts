@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { summarizeArticle, type SummaryInput } from '../../src/server/application/summarize-article.js';
-import type { AiPort } from '../../src/server/ports/ai.js';
-import type { VerifiedModel } from '../../src/server/application/score-context-request.js';
+import type { AiPort } from '../../src/server/kernel/ai/ai.js';
+import type { VerifiedModel } from '../../src/server/kernel/ai/request-model.js';
 
 function fixture(): SummaryInput & { generator: VerifiedModel } {
   return { articleId: 'article', taskId: 'task', executionToken: 'token', generation: 3, contentRevision: 2, title: 'title', content: 'full article', quality: 'usable', limitation: null, prompt: 'Summarize faithfully', bucket: 'interactive', signal: new AbortController().signal,

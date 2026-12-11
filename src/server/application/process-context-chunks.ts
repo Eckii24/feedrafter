@@ -1,11 +1,12 @@
 import { IncompatibleContextPlanError, type ContextStore } from '../adapters/postgres/context-store.js';
 import type { ScoreHandoff } from '../adapters/postgres/score-handoff.js';
-import type { AiOutcome, AiPort, JsonObject } from '../ports/ai.js';
+import type { AiOutcome, AiPort, JsonObject } from '../kernel/ai/ai.js';
 import { prepareContext, selectContext, type ContextInput, type ContextPlan } from './prepare-context.js';
-import { copyRequestModel, measureRequest, renderScoreRequest, requestPlannerLimits, validateRequestModel, type RequestModel } from './score-context-request.js';
-export type { VerifiedModel } from './score-context-request.js';
-import { UsageAttemptError } from './usage.js';
-import { modelLabel, scoreLongText, type LongTextScoreResult } from './score-long-text.js';
+import { copyRequestModel, measureRequest, modelLabel, validateRequestModel, type RequestModel } from '../kernel/ai/request-model.js';
+import { renderScoreRequest, requestPlannerLimits } from './score-context-request.js';
+export type { VerifiedModel } from '../kernel/ai/request-model.js';
+import { UsageAttemptError } from '../kernel/ai/usage-service.js';
+import { scoreLongText, type LongTextScoreResult } from './score-long-text.js';
 import type { ScoreLevels } from '../../shared/scores.js';
 
 export type ScoreContextTask = Readonly<{

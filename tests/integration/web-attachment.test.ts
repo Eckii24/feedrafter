@@ -5,10 +5,10 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';
 import { provisionImportQueues } from '../../src/server/adapters/postgres/import-runner.js';
 import { KARAKEEP_QUEUE } from '../../src/server/adapters/postgres/karakeep-jobs.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
 import { buildApplication } from '../../src/server/composition-root.js';
-import type { ServeConfig } from '../../src/server/config.js';
+import type { ServeConfig } from '../../src/server/kernel/config/config.js';
 import { eventually } from '../helpers/article-processing-fixture.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 

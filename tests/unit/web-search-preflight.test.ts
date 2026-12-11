@@ -10,7 +10,7 @@ async function run(body: string, provider: string) {
   Object.assign(threads.workerData, { body: Buffer.from(body), provider });
   dom.html.mockImplementation(() => { throw new Error('DOM entered'); });
   dom.xml.mockImplementation(() => { throw new Error('DOM entered'); });
-  await import('../../src/server/adapters/web/search-worker.js');
+  await import('../../src/server/kernel/net/search-worker.js');
   expect(dom.post).toHaveBeenCalledWith({ error: true });
 }
 describe('search raw complexity preflight', () => {

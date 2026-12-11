@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { ScoreTaskInputStore, ScoreTaskModels } from '../adapters/postgres/score-task-input-store.js';
 import type { ScoreStore } from '../adapters/postgres/score-store.js';
-import type { TaskStore } from '../adapters/postgres/task-store.js';
+import type { TaskStore } from '../kernel/queue/task-store.js';
 import type { ContextStore } from '../adapters/postgres/context-store.js';
-import type { AiPort } from '../ports/ai.js';
+import type { AiPort } from '../kernel/ai/ai.js';
 import { runDirectScoreTask, type DirectScoreTaskResult } from './run-direct-score-task.js';
 
 type Dependencies = {

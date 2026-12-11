@@ -3,7 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { CatalogStore } from '../../src/server/adapters/postgres/catalog-store.js';
 import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ScoreStore } from '../../src/server/adapters/postgres/score-store.js';
 import { ScoreTaskInputStore } from '../../src/server/adapters/postgres/score-task-input-store.js';
 import { registerModelRoutes } from '../../src/server/http/models.js';

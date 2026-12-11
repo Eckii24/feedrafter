@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPublicAddress } from '../../src/server/adapters/web/public-address.js';
+import { isPublicAddress } from '../../src/server/kernel/net/public-address.js';
 
 describe('public address policy snapshot', () => {
   it('checks every IPv4 /8 allocation using addresses outside special subranges', () => {

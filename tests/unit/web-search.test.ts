@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createWebSearch } from '../../src/server/adapters/web/search.js';
-import type { PublicWeb, PublicWebResponse } from '../../src/server/ports/public-web.js';
+import { createWebSearch } from '../../src/server/kernel/net/search.js';
+import type { PublicWeb, PublicWebResponse } from '../../src/server/kernel/net/public-web.js';
 
 const html = `<div id="links" class="results"><div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa%23part"> First &amp; title </a><div class="result__snippet"> One <b>two</b> </div></div><div class="result"><a class="result__a" href="https://example.com/a">Duplicate</a></div><div class="result"><a class="result__a" href="http://127.0.0.1/">unsafe</a></div><div class="result"><a class="result__a" href="https://duckduckgo.com/l/?uddg=http%3A%2F%2Flocalhost">redirect</a></div><div class="result"><a class="result__a" href="https://www.bing.com/ck/a">bing</a></div></div>`;
 const rss = `<?xml version="1.0"?><rss version="2.0"><channel><item><title><![CDATA[Hello & world]]></title><link>https://example.org/?a=1&amp;b=2#x</link><description><![CDATA[<b>Great</b> &amp; useful]]></description></item></channel></rss>`;

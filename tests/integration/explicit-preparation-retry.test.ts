@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import * as processing from '../../src/server/adapters/postgres/explicit-article-processing.js';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
-import { PostgresUsageAdmissionStore } from '../../src/server/adapters/postgres/usage-admission-store.js';
+import { PostgresUsageAdmissionStore } from '../../src/server/kernel/ai/usage-admission-store.js';
 import { createArticleQualityClassifier } from '../../src/server/application/classify-article-quality.js';
-import { UsageService } from '../../src/server/application/usage.js';
+import { UsageService } from '../../src/server/kernel/ai/usage-service.js';
 import { articleProcessingFixture } from '../helpers/article-processing-fixture.js';
 
 type Deps = Parameters<typeof processing.runNextExplicitPreparation>[0];

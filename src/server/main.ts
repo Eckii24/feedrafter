@@ -1,8 +1,8 @@
 import { PgBoss } from 'pg-boss';
-import { loadConfig, loadServeConfig } from './config.js';
+import { loadConfig, loadServeConfig } from './kernel/config/config.js';
 import { buildApplication } from './composition-root.js';
-import { createDatabase } from './adapters/postgres/client.js';
-import { migrateDatabase } from './adapters/postgres/migrate.js';
+import { createDatabase } from './kernel/db/client.js';
+import { migrateDatabase } from './kernel/db/migrate.js';
 import { provisionImportQueues } from './adapters/postgres/import-runner.js';
 import { KARAKEEP_QUEUE } from './adapters/postgres/karakeep-jobs.js';
 import { provisionScoreQueue } from './adapters/postgres/score-admission.js';

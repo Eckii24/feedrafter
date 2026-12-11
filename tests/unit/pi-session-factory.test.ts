@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { normalizeContext } from '@earendil-works/pi-ai';
 import { expect, it, vi } from 'vitest';
-import { createPiSessionFactory } from '../../src/server/adapters/pi/sessions.js';
+import { createPiSessionFactory } from '../../src/server/kernel/ai/pi/runtime.js';
 
 const observed = vi.hoisted(() => ({ created: undefined as import('@earendil-works/pi-coding-agent').CreateAgentSessionResult | undefined }));
 vi.mock('@earendil-works/pi-coding-agent', async (importOriginal) => {

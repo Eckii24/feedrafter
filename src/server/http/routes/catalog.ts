@@ -8,8 +8,8 @@ import type { ScoreDefinitionInput } from '../../../shared/scores.js';
 import { TAG_POLICY_BOUNDS, type TagPolicy } from '../../../shared/tag-policy.js';
 import { fallbackCategoryId, normalizeTagLabel } from '../../../shared/taxonomy.js';
 import type { HttpDependencies } from '../app.js';
-import { notFound, type EventHub } from '../plumbing.js';
-import { commonResponses, errorSchema, idParams, nullableString, okResponse, scoreBooleanFields, uuid } from '../schemas.js';
+import { notFound, type EventHub } from '../../kernel/http/plumbing.js';
+import { commonResponses, errorSchema, idParams, nullableString, okResponse, scoreBooleanFields, uuid } from '../../kernel/http/schemas.js';
 
 const catalogLabel = { type: 'string', description: 'After normalization, 1–200 characters; must not contain NUL.' } as const;
 const catalogCreateBody = { type: 'object', additionalProperties: false, required: ['label'], properties: { label: catalogLabel } } as const;

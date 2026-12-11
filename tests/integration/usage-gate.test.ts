@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createSingleSendFetch } from '../../src/server/adapters/pi/single-send-transport.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
-import { PostgresUsageAdmissionStore } from '../../src/server/adapters/postgres/usage-admission-store.js';
-import { UsageService, type AttemptDispatchPermit } from '../../src/server/application/usage.js';
-import type { ReservationIntent, TerminalUsage } from '../../src/server/domain/usage.js';
+import { createSingleSendFetch } from '../../src/server/kernel/ai/pi/single-send-transport.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
+import { PostgresUsageAdmissionStore } from '../../src/server/kernel/ai/usage-admission-store.js';
+import { UsageService, type AttemptDispatchPermit } from '../../src/server/kernel/ai/usage-service.js';
+import type { ReservationIntent, TerminalUsage } from '../../src/server/kernel/ai/usage.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;

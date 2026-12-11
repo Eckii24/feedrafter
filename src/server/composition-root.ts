@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { PgBoss } from 'pg-boss';
-import { createDatabase } from './adapters/postgres/client.js';
+import { createDatabase } from './kernel/db/client.js';
 import { ArticleJobs, type ReclassifyScope } from './adapters/postgres/article-jobs.js';
 import { enqueueExplicitArticles, enqueueFailedPreparationRetry } from './adapters/postgres/explicit-article-processing.js';
 import { ImportJobs } from './adapters/postgres/import-jobs.js';
@@ -10,7 +10,7 @@ import { ScoreAdmission } from './adapters/postgres/score-admission.js';
 import { SourceIcons } from './adapters/postgres/source-icon-store.js';
 import { SummaryRequests } from './adapters/postgres/summary-jobs.js';
 import { buildHttpApp, type HttpDependencies } from './http/app.js';
-import { ceilingsByBucket, type ServeConfig } from './config.js';
+import { ceilingsByBucket, type ServeConfig } from './kernel/config/config.js';
 import { summaryModelEnabled } from './local-processing.js';
 
 const RETRY_MS = 3000;

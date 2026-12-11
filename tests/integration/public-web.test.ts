@@ -4,7 +4,7 @@ import { createServer as createHttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { getCACertificates, setDefaultCACertificates, type TLSSocket } from 'node:tls';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createPublicWeb, pinnedTransport } from '../../src/server/adapters/web/request.js';
+import { createPublicWeb, pinnedTransport } from '../../src/server/kernel/net/request.js';
 
 const key = readFileSync('tests/fixtures/public-web/test-key.pem');
 const cert = readFileSync('tests/fixtures/public-web/test-cert.pem');

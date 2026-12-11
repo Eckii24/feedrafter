@@ -1,7 +1,7 @@
 import type { AssistantMessage, AssistantMessageEvent } from '@earendil-works/pi-ai';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 import { describe, expect, it, vi } from 'vitest';
-import { AdmittedStream } from '../../src/server/adapters/pi/admitted-stream.js';
+import { AdmittedStream } from '../../src/server/kernel/ai/pi/admitted-stream.js';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

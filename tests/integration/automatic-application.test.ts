@@ -4,9 +4,9 @@ import { provisionImportQueues } from '../../src/server/adapters/postgres/import
 import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';
 import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { startRuntime } from '../helpers/runtime.js';
-import type { UsageService } from '../../src/server/application/usage.js';
+import type { UsageService } from '../../src/server/kernel/ai/usage-service.js';
 import { eventually } from '../helpers/article-processing-fixture.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 

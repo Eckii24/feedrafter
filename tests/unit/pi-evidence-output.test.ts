@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evidenceTool, evidenceToolText, validEvidencePayload } from '../../src/server/adapters/pi/evidence-output.js';
+import { evidenceTool, evidenceToolText, validEvidencePayload } from '../../src/server/kernel/ai/pi/evidence-output.js';
 
 describe('Codex evidence tool boundary', () => {
   const tool = { type: 'function', name: 'submit_score_evidence', description: evidenceTool.description, parameters: evidenceTool.parameters, strict: true };

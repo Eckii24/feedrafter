@@ -2,8 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import { MailStore } from '../../adapters/postgres/mail-store.js';
 import { ReaderStore } from '../../adapters/postgres/reader-store.js';
 import type { HttpDependencies } from '../app.js';
-import { notFound, type EventHub } from '../plumbing.js';
-import { articleDto, articleSchema, commonResponses, errorSchema, idParams, nullableString, uuid } from '../schemas.js';
+import { notFound, type EventHub } from '../../kernel/http/plumbing.js';
+import { articleDto, articleSchema } from '../article-schema.js';
+import { commonResponses, errorSchema, idParams, nullableString, uuid } from '../../kernel/http/schemas.js';
 
 const mailContentSchema = { type: 'object', required: ['status', 'text', 'quality', 'limitation', 'failureCode', 'sourceUrl', 'capturedAt'], properties: { status: { enum: ['missing', 'limited', 'available'] }, text: nullableString, quality: nullableString, limitation: nullableString, failureCode: nullableString, sourceUrl: nullableString, capturedAt: nullableString } } as const;
 const missingContentSchema = { type: 'object', required: ['status', 'text'], properties: { status: { const: 'missing' }, text: { type: 'null' } } } as const;

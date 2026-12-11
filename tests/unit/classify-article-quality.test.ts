@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createArticleQualityClassifier } from '../../src/server/application/classify-article-quality.js';
-import type { VerifiedModel } from '../../src/server/application/score-context-request.js';
-import type { AiPort } from '../../src/server/ports/ai.js';
+import type { VerifiedModel } from '../../src/server/kernel/ai/request-model.js';
+import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 
 const verified = (): VerifiedModel => ({ model: { provider: 'fixture', model: 'classifier' }, limits: { contextTokens: 1000, outputTokens: 10, framingTokens: 5 }, countTokens: value => Buffer.byteLength(value) });
 const input = { text: 'article text', sourceUrl: 'https://example.com/private' };

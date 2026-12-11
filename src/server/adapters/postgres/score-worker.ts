@@ -1,13 +1,13 @@
 import type pg from 'pg';
 import type { PgBoss } from 'pg-boss';
 import { runStoredScoreTask } from '../../application/run-stored-score-task.js';
-import type { AiPort } from '../../ports/ai.js';
-import type { Database } from './client.js';
+import type { AiPort } from '../../kernel/ai/ai.js';
+import type { Database } from '../../kernel/db/client.js';
 import { SCORE_QUEUE } from './score-admission.js';
 import type { SummaryRequests } from './summary-jobs.js';
 import { ScoreStore } from './score-store.js';
 import { ScoreTaskInputStore, type ScoreTaskModels } from './score-task-input-store.js';
-import { TaskStore } from './task-store.js';
+import { TaskStore } from '../../kernel/queue/task-store.js';
 import { ContextStore } from './context-store.js';
 
 export type ScoreWorkerDependencies = {

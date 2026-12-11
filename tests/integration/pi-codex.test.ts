@@ -9,11 +9,11 @@ import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { zstdDecompressSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
-import { createPiCodexGenerator } from '../../src/server/adapters/pi/runtime.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
-import { PostgresUsageAdmissionStore } from '../../src/server/adapters/postgres/usage-admission-store.js';
-import { UsageService } from '../../src/server/application/usage.js';
-import { systemClock } from '../../src/server/domain/clock.js';
+import { createPiCodexGenerator } from '../../src/server/kernel/ai/pi/runtime.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
+import { PostgresUsageAdmissionStore } from '../../src/server/kernel/ai/usage-admission-store.js';
+import { UsageService } from '../../src/server/kernel/ai/usage-service.js';
+import { systemClock } from '../../src/server/kernel/clock/clock.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 
 const interception = vi.hoisted(() => ({ port: 0 }));

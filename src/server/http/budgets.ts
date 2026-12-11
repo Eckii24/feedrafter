@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { bucketPolicies, maxBucketConcurrency, maxDailyRequests, validateBudgetPatch, type BudgetPatch } from '../../shared/budgets.js';
 import { usageBuckets, type UsageBucket } from '../../shared/settings.js';
 import type { UsageStore } from '../adapters/postgres/usage-store.js';
-import { effectiveLimit, type BucketCeiling } from '../domain/usage.js';
+import { effectiveLimit, type BucketCeiling } from '../kernel/ai/usage.js';
 
 /** Emergency ceilings from the server environment per bucket; a bucket or dimension without one is not limited by the server. */
 export type BucketCeilings = Partial<Record<UsageBucket, BucketCeiling>>;

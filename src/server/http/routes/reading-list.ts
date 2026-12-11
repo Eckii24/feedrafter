@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { HttpDependencies } from '../app.js';
-import { notFound, type EventHub } from '../plumbing.js';
-import { commonResponses, errorSchema, idParams, uuid } from '../schemas.js';
+import { notFound, type EventHub } from '../../kernel/http/plumbing.js';
+import { commonResponses, errorSchema, idParams, uuid } from '../../kernel/http/schemas.js';
 
 /** Karakeep availability and saving an article to Karakeep. */
 export function registerReadingListRoutes(app: FastifyInstance, deps: HttpDependencies, events: EventHub) {

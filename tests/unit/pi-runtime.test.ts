@@ -1,10 +1,8 @@
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { validateClassificationAnswers, validateClassificationRequest, validateGenerationRequest } from '../../src/server/adapters/pi/runtime.js';
-import { createPiClassifier } from '../../src/server/adapters/pi/classifier.js';
-import { createPiGenerator } from '../../src/server/adapters/pi/generator.js';
-import type { UsageService } from '../../src/server/application/usage.js';
-import type { ClassificationQuestion, ClassificationRequest } from '../../src/server/ports/ai.js';
+import { createPiClassifier, createPiGenerator, validateClassificationAnswers, validateClassificationRequest, validateGenerationRequest } from '../../src/server/kernel/ai/pi/runtime.js';
+import type { UsageService } from '../../src/server/kernel/ai/usage-service.js';
+import type { ClassificationQuestion, ClassificationRequest } from '../../src/server/kernel/ai/ai.js';
 
 const questions: Record<string, ClassificationQuestion> = {
   b: { type: 'bool', instructions: 'bool', criteria: { true: 'yes', false: 'no' } },
@@ -35,7 +33,7 @@ describe('shared Pi runtime boundary', () => {
     await expect(store.read('openai')).rejects.toThrow('Command credentials are disabled');
     expect(originalRead).not.toHaveBeenCalled();
     expect(store.modify).toHaveBeenCalledOnce();
-    const boundary = await import('../../src/server/adapters/pi/runtime.js');
+    const boundary = await import('../../src/server/kernel/ai/pi/runtime.js');
     expect(boundary).not.toHaveProperty('createPiRuntime');
     expect(boundary).not.toHaveProperty('selectPhysicalModel');
     expect(boundary).not.toHaveProperty('preflightConfiguredAuth');

@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
-import { createPiClassifier } from '../../src/server/adapters/pi/runtime.js';
-import type { UsageService } from '../../src/server/application/usage.js';
-import { loadConfig } from '../../src/server/config.js';
+import { createPiClassifier } from '../../src/server/kernel/ai/pi/runtime.js';
+import type { UsageService } from '../../src/server/kernel/ai/usage-service.js';
+import { loadConfig } from '../../src/server/kernel/config/config.js';
 
 it('uses the required TypeSafe file, never executes copied commands, and preserves Pi OAuth rotation', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pi-policy-'));

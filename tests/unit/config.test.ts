@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadConfig, loadServeConfig } from '../../src/server/config.js';
+import { loadConfig, loadServeConfig } from '../../src/server/kernel/config/config.js';
 const base = { DATABASE_URL: 'postgresql://localhost/test', APP_ORIGIN: 'http://localhost:3000' };
 describe('configuration', () => {
   it('keeps optional FreshRSS disabled and rejects empty or malformed inputs', () => {

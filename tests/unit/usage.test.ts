@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { UsageAbortError, UsageAccountingError, UsageAttemptError, UsageService, type AttemptDispatchPermit, type InvokeResult } from '../../src/server/application/usage.js';
-import type { UsageAdmissionPort, UsageOwner } from '../../src/server/ports/usage.js';
-import type { ReservationIntent, TerminalUsage } from '../../src/server/domain/usage.js';
+import { UsageAbortError, UsageAccountingError, UsageAttemptError, UsageService, type AttemptDispatchPermit, type InvokeResult } from '../../src/server/kernel/ai/usage-service.js';
+import type { UsageAdmissionPort, UsageOwner } from '../../src/server/kernel/ai/usage-port.js';
+import type { ReservationIntent, TerminalUsage } from '../../src/server/kernel/ai/usage.js';
 
 const terminal = <S extends TerminalUsage['status']>(status: S): TerminalUsage & { status: S } => ({ status, inputTokens: null, outputTokens: null, costUsd: null, tokensSource: 'unknown', costSource: 'unknown', outcomeCode: null });
 const intent: ReservationIntent = { bucket: 'automatic', role: 'summary', provider: 'unit-provider', model: 'unit-model' };

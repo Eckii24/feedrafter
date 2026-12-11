@@ -1,14 +1,12 @@
-import type { AiOutcome, AiPort, GenerationRequest } from '../ports/ai.js';
+import type { AiOutcome, AiPort, GenerationRequest } from '../kernel/ai/ai.js';
 import type { ScoreCandidate, ScoreContextTask } from './process-context-chunks.js';
 import { selectContext } from './prepare-context.js';
-import { measureRequest, PREFERENCE_SCALE_NOTE } from './score-context-request.js';
+import { measureRequest, modelLabel } from '../kernel/ai/request-model.js';
+import { PREFERENCE_SCALE_NOTE } from './score-context-request.js';
 import { defaultScoreLevels } from '../../shared/scores.js';
-import { UsageAttemptError } from './usage.js';
+import { UsageAttemptError } from '../kernel/ai/usage-service.js';
 
 export type LongTextScoreResult = AiOutcome<ScoreCandidate> | { kind: 'needs_input'; reason: 'context_too_large' } | { kind: 'invalid_answer' };
-
-/** Model identity recorded with every published score. */
-export const modelLabel = (model: { provider: string; model: string }) => `${model.provider}/${model.model}`;
 
 /**
  * Long-text path (AC5): when the complete classifier request does not fit, the

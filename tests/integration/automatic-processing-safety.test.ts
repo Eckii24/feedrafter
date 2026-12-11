@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
 import { PgBoss } from 'pg-boss';
 import { createUsageDatabase } from '../helpers/usage-database.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
 import { ImportJobs, processAutomaticImportsOnce, runImport } from '../../src/server/adapters/postgres/import-jobs.js';
 import { provisionImportQueues } from '../../src/server/adapters/postgres/import-runner.js';

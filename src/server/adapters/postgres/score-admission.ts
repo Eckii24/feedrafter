@@ -1,8 +1,8 @@
 import { and, eq, inArray, isNull, max, sql } from 'drizzle-orm';
 import { captureScoreHandoff } from './score-handoff.js';
 import { fromDrizzle, type PgBoss } from 'pg-boss';
-import type { Database } from './client.js';
-import { articleContents, articles, catalogEpoch, processingTasks, scoreDefinitions } from './schema/index.js';
+import type { Database } from '../../kernel/db/client.js';
+import { articleContents, articles, catalogEpoch, processingTasks, scoreDefinitions } from '../../kernel/db/schema/index.js';
 
 export const SCORE_QUEUE = 'score';
 const unfinished = ['waiting_dependency', 'queued', 'running', 'retry_wait', 'paused_budget', 'paused_auth', 'needs_input'];

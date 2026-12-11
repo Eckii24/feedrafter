@@ -1,10 +1,10 @@
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { decodePreparationReceiptV1 } from "../../domain/article-handoff.js";
-import type { Database } from "./client.js";
+import type { Database } from "../../kernel/db/client.js";
 import type { ArticleFeedEvidence, FeedEvidence } from "../../application/prepare-article.js";
-import { articleContents, articleFeedContents, contentChunks, chunkResults } from "./schema/enrichment.js";
-import { articles, sources } from "./schema/import.js";
-import { processingTasks } from "./schema/processing.js";
+import { articleContents, articleFeedContents, contentChunks, chunkResults } from "../../kernel/db/schema/enrichment.js";
+import { articles, sources } from "../../kernel/db/schema/import.js";
+import { processingTasks } from "../../kernel/db/schema/processing.js";
 
 type Content = Omit<typeof articleContents.$inferInsert, "articleId" | "revision">;
 export type ContentExecutionContext = {

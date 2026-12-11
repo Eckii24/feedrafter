@@ -1,4 +1,4 @@
-import type { ModelReference, ModelRole } from '../../shared/settings.js';
+import type { ModelReference, ModelRole } from '../../../shared/settings.js';
 
 export type ModelUsageBucket = 'automatic' | 'interactive' | 'classifier';
 export type ReservationIntent = ModelReference & { bucket: ModelUsageBucket; role: ModelRole; taskId?: string; turnId?: string };

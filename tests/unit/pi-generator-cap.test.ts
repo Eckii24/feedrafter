@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { expect, it, vi } from 'vitest';
-import { createPiGenerator } from '../../src/server/adapters/pi/generator.js';
-import { UsageService } from '../../src/server/application/usage.js';
-import type { UsageAdmissionPort } from '../../src/server/ports/usage.js';
+import { createPiGenerator } from '../../src/server/kernel/ai/pi/runtime.js';
+import { UsageService } from '../../src/server/kernel/ai/usage-service.js';
+import type { UsageAdmissionPort } from '../../src/server/kernel/ai/usage-port.js';
 
 const network = vi.hoisted(() => ({ sends: 0 }));
 vi.mock('node:https', async (original) => ({ ...await original<typeof import('node:https')>(), request: () => { network.sends++; throw new Error('Unexpected network'); } }));

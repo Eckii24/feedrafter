@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { it, vi } from 'vitest';
-import { createPiGenerator, createPiInputTokenCounter } from '../../src/server/adapters/pi/runtime.js';
-import { UsageService, type AttemptResult, type AttemptScope, type InvokeResult } from '../../src/server/application/usage.js';
-import type { ReservationIntent, UsageReservation } from '../../src/server/domain/usage.js';
-import type { GenerationRequest } from '../../src/server/ports/ai.js';
-import type { UsageAdmissionPort } from '../../src/server/ports/usage.js';
+import { createPiGenerator, createPiInputTokenCounter } from '../../src/server/kernel/ai/pi/runtime.js';
+import { UsageService, type AttemptResult, type AttemptScope, type InvokeResult } from '../../src/server/kernel/ai/usage-service.js';
+import type { ReservationIntent, UsageReservation } from '../../src/server/kernel/ai/usage.js';
+import type { GenerationRequest } from '../../src/server/kernel/ai/ai.js';
+import type { UsageAdmissionPort } from '../../src/server/kernel/ai/usage-port.js';
 
 const enabled = process.env.RUN_LIVE_SUMMARY_PARITY === '1';
 

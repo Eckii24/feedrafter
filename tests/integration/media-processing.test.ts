@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
 import { enqueueExplicitArticles, runNextExplicitPreparation } from '../../src/server/adapters/postgres/explicit-article-processing.js';
-import { createPublicWeb } from '../../src/server/adapters/web/request.js';
+import { createPublicWeb } from '../../src/server/kernel/net/request.js';
 import { articleProcessingFixture } from '../helpers/article-processing-fixture.js';
 
 it('prepares synthetic video transcripts and hands them off to the fenced job chain', async () => {

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { prepareContext } from '../../src/server/application/prepare-context.js';
 import { processContextChunks, type ScoreContextTask } from '../../src/server/application/process-context-chunks.js';
-import { UsageAttemptError } from '../../src/server/application/usage.js';
-import type { AiPort, ClassificationRequest } from '../../src/server/ports/ai.js';
+import { UsageAttemptError } from '../../src/server/kernel/ai/usage-service.js';
+import type { AiPort, ClassificationRequest } from '../../src/server/kernel/ai/ai.js';
 import type { ScoreHandoff } from '../../src/server/adapters/postgres/score-handoff.js';
 
 const count = (s: string) => Buffer.byteLength(s, 'utf8');

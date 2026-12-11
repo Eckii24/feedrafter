@@ -5,8 +5,8 @@ import { ReaderStore } from '../../adapters/postgres/reader-store.js';
 import type { VoteValue } from '../../domain/preferences.js';
 import { SIGNAL_WEIGHT_KEYS, type SignalWeights } from '../../../shared/preferences.js';
 import type { HttpDependencies } from '../app.js';
-import { notFound, type EventHub } from '../plumbing.js';
-import { commonResponses, idParams, nullableString, uuid } from '../schemas.js';
+import { notFound, type EventHub } from '../../kernel/http/plumbing.js';
+import { commonResponses, idParams, nullableString, uuid } from '../../kernel/http/schemas.js';
 
 /** Preference settings and lists, manual offsets, per-article feedback and the article vote. */
 export function registerPreferenceRoutes(app: FastifyInstance, deps: HttpDependencies, events: EventHub) {

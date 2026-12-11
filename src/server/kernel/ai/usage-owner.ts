@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
-import type { UsageOwner } from '../../ports/usage.js';
+import type { UsageOwner } from './usage-port.js';
 
 /** Adapter-only session state. Application code receives only owner. */
 export interface UsageOwnerSession {

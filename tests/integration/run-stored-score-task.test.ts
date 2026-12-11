@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { linkedScoreFixture } from '../helpers/linked-score-fixture.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
 import { ScoreStore } from '../../src/server/adapters/postgres/score-store.js';
 import { ScoreTaskInputStore } from '../../src/server/adapters/postgres/score-task-input-store.js';
-import { TaskStore } from '../../src/server/adapters/postgres/task-store.js';
+import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
 import { runStoredScoreTask } from '../../src/server/application/run-stored-score-task.js';
-import { UsageAttemptError } from '../../src/server/application/usage.js';
-import type { AiPort } from '../../src/server/ports/ai.js';
+import { UsageAttemptError } from '../../src/server/kernel/ai/usage-service.js';
+import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;
 let context: string;

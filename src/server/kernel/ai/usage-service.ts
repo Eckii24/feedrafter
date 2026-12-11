@@ -1,6 +1,6 @@
-import { modelRoleNames } from '../../shared/settings.js';
-import type { ModelUsageBucket, ReservationIntent, TerminalUsage } from '../domain/usage.js';
-import type { UsageAdmissionPort } from '../ports/usage.js';
+import { modelRoleNames } from '../../../shared/settings.js';
+import type { ModelUsageBucket, ReservationIntent, TerminalUsage } from './usage.js';
+import type { UsageAdmissionPort } from './usage-port.js';
 
 export type AttemptScope = { bucket: ModelUsageBucket; taskId?: string; turnId?: string; signal: AbortSignal };
 /** A transport must consume this synchronously immediately before its one transmission. */

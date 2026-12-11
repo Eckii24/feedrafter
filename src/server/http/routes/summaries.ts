@@ -3,8 +3,8 @@ import { SummarySettings } from '../../adapters/postgres/summary-jobs.js';
 import { SummaryStore } from '../../adapters/postgres/summary-store.js';
 import { MAX_SUMMARY_PROMPT } from '../../../shared/summaries.js';
 import type { HttpDependencies } from '../app.js';
-import { notFound } from '../plumbing.js';
-import { commonResponses, idParams, nullableString, uuid } from '../schemas.js';
+import { notFound } from '../../kernel/http/plumbing.js';
+import { commonResponses, idParams, nullableString, uuid } from '../../kernel/http/schemas.js';
 
 // Latest explicit request (null when none): a running request never hides an older saved summary.
 const summaryRequestSchema = { oneOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, required: ['taskId', 'state', 'errorCode', 'updatedAt'], properties: { taskId: { type: 'string', format: 'uuid' }, state: { type: 'string' }, errorCode: nullableString, updatedAt: { type: 'string', format: 'date-time' } } }] } as const;

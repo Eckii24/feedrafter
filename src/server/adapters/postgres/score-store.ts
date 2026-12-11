@@ -2,11 +2,11 @@ import { eq, and, gt } from "drizzle-orm";
 import { isDeepStrictEqual } from 'node:util';
 import { captureScoreHandoff } from './score-handoff.js';
 import type { ScoreCandidate } from "../../application/process-context-chunks.js";
-import { validateScore } from "../../domain/enrichment.js";
-import type { Database } from "./client.js";
-import { articleContents, articleScores, catalogEpoch, scoreDefinitions } from "./schema/enrichment.js";
-import { articles } from "./schema/import.js";
-import { processingTasks } from "./schema/processing.js";
+import { validateScore } from "../../../shared/scores.js";
+import type { Database } from "../../kernel/db/client.js";
+import { articleContents, articleScores, catalogEpoch, scoreDefinitions } from "../../kernel/db/schema/enrichment.js";
+import { articles } from "../../kernel/db/schema/import.js";
+import { processingTasks } from "../../kernel/db/schema/processing.js";
 import type { SummaryRequests } from "./summary-jobs.js";
 
 export type SuccessfulScore = typeof articleScores.$inferInsert;

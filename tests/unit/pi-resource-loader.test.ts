@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createEmptyResourceLoader } from "../../src/server/adapters/pi/resource-loader.js";
+import { createEmptyResourceLoader } from "../../src/server/kernel/ai/pi/resource-loader.js";
 
 describe("Pi resource isolation", () => {
   it("provides only the application prompt and ignores added resource paths", async () => {

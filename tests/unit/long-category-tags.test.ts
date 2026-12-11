@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { categorize } from '../../src/server/application/categorize.js';
 import { assignTags } from '../../src/server/application/assign-tags.js';
-import type { AiPort } from '../../src/server/ports/ai.js';
+import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 
 const model = { kind: 'unverified' as const, model: { provider: 'local', model: 'm' }, limits: { contextTokens: 32000, outputTokens: 4096, framingTokens: 1024, maxRequestBytes: 20000 } };
 const content = 'BEGINNING ' + '😀é"\\\n'.repeat(10000) + ' MIDDLE ' + '漢字'.repeat(10000) + ' ENDING';

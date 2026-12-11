@@ -2,13 +2,13 @@ import type pg from 'pg';
 import type { PgBoss } from 'pg-boss';
 import { runStoredCategoryTask } from '../../application/run-stored-category-task.js';
 import { runStoredTagTask } from '../../application/run-stored-tag-task.js';
-import type { RequestModel } from '../../application/score-context-request.js';
-import type { AiPort } from '../../ports/ai.js';
+import type { RequestModel } from '../../kernel/ai/request-model.js';
+import type { AiPort } from '../../kernel/ai/ai.js';
 import { ArticleJobs } from './article-jobs.js';
 import { CategoryTaskInputStore } from './category-task-input-store.js';
-import type { Database } from './client.js';
+import type { Database } from '../../kernel/db/client.js';
 import { TagTaskInputStore } from './tag-task-input-store.js';
-import { TaskStore } from './task-store.js';
+import { TaskStore } from '../../kernel/queue/task-store.js';
 
 const CATEGORY_QUEUE = 'category';
 const TAGS_QUEUE = 'tags';

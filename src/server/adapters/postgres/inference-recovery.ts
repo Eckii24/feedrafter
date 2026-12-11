@@ -1,10 +1,10 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { fromDrizzle, type PgBoss } from 'pg-boss';
 import type pg from 'pg';
-import type { Database } from './client.js';
+import type { Database } from '../../kernel/db/client.js';
 import { ArticleJobs } from './article-jobs.js';
 import { SCORE_QUEUE } from './score-admission.js';
-import { processingTasks } from './schema/index.js';
+import { processingTasks } from '../../kernel/db/schema/index.js';
 
 /** Inference actions and the pg-boss queue that executes each. */
 export const inferenceQueues = { category: 'category', tags: 'tags', scores: SCORE_QUEUE } as const;

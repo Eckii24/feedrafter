@@ -1,9 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
-import { PostgresUsageAdmissionStore } from '../../src/server/adapters/postgres/usage-admission-store.js';
-import type { ModelUsageBucket, ReservationIntent } from '../../src/server/domain/usage.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
+import { PostgresUsageAdmissionStore } from '../../src/server/kernel/ai/usage-admission-store.js';
+import type { ModelUsageBucket, ReservationIntent } from '../../src/server/kernel/ai/usage.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;

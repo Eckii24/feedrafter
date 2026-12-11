@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createPublicWeb, type TransportSeam } from '../../src/server/adapters/web/request.js';
-import { publicUrl } from '../../src/server/adapters/web/public-url.js';
+import { createPublicWeb, type TransportSeam } from '../../src/server/kernel/net/request.js';
+import { publicUrl } from '../../src/server/kernel/net/public-url.js';
 
 const resolvePublic = async () => ['8.8.8.8', '2606:4700:4700::1111'];
 const response = (body: Buffer | string, headers = {}, status = 200) => ({ status, headers, body: Readable.from([body]) });

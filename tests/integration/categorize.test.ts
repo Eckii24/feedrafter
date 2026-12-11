@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
 import { CatalogStore } from '../../src/server/adapters/postgres/catalog-store.js';
 import { CategoryTaskInputStore } from '../../src/server/adapters/postgres/category-task-input-store.js';
-import { TaskStore } from '../../src/server/adapters/postgres/task-store.js';
+import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
 import { categorize } from '../../src/server/application/categorize.js';
-import type { VerifiedModel } from '../../src/server/application/score-context-request.js';
-import { UsageAttemptError } from '../../src/server/application/usage.js';
+import type { VerifiedModel } from '../../src/server/kernel/ai/request-model.js';
+import { UsageAttemptError } from '../../src/server/kernel/ai/usage-service.js';
 import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
-import type { AiPort, ClassificationRequest } from '../../src/server/ports/ai.js';
+import type { AiPort, ClassificationRequest } from '../../src/server/kernel/ai/ai.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;
 let context: string;

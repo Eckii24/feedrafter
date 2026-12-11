@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { sql, type SQL } from 'drizzle-orm';
-import type { Database } from './client.js';
+import type { Database } from '../../kernel/db/client.js';
+import { InvalidRequest } from '../../kernel/http/errors.js';
 import { articleHasFeedback, articleKarakeepState } from './reader-store.js';
 import { fallbackCategoryId } from '../../../shared/taxonomy.js';
 import { bandRange, defaultScoreThresholds, parseGroupKey, scoreBands, validThresholds, type GroupBy, type ScoreBand, type ScoreThresholds } from '../../../shared/grouping.js';
-import { appSettings, articles, articleScores, articleSummaries, articleTags, categories, scoreDefinitions, sources as sourceTable, tags as tagTable } from './schema/index.js';
+import { appSettings, articles, articleScores, articleSummaries, articleTags, categories, scoreDefinitions, sources as sourceTable, tags as tagTable } from '../../kernel/db/schema/index.js';
 
 export interface ReaderQuery {
   read: 'unread' | 'read' | 'all'; sort: 'date' | 'title' | 'score'; direction: 'asc' | 'desc'; limit: number;
@@ -18,7 +19,8 @@ export interface ReaderQuery {
 type Cursor = { v: 1; fingerprint: string; date: string; id: string; title: string | null }
   | { v: 2; fingerprint: string; date: string; id: string; titleHash: string | null }
   | { v: 3; fingerprint: string; date: string; id: string; score: number | null };
-export class InvalidCursor extends Error {}
+/** Invalid reader cursor, filter or sort combination. */
+export class InvalidCursor extends InvalidRequest {}
 const dateKey = sql`coalesce(${articles.publishedAt}, ${articles.importedAt})`;
 const titleKey = sql`lower(${articles.title})`;
 /** The distinct IDs of a comma-separated filter value, sorted so the cursor fingerprint ignores their order. */

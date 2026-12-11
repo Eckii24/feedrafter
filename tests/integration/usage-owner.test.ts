@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { withUsageOwner } from '../../src/server/adapters/postgres/usage-owner.js';
+import { withUsageOwner } from '../../src/server/kernel/ai/usage-owner.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;

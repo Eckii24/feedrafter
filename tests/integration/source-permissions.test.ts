@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { SourcePermissionStore } from '../../src/server/adapters/postgres/source-permission-store.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import { prepareArticle } from '../../src/server/application/prepare-article.js';

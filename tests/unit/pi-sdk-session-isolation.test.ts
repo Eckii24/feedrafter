@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { Type } from 'typebox';
 import { createAgentSession, ModelRuntime, SessionManager, SettingsManager, type ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { expect, it, vi } from 'vitest';
-import { createEmptyResourceLoader } from '../../src/server/adapters/pi/resource-loader.js';
+import { createEmptyResourceLoader } from '../../src/server/kernel/ai/pi/resource-loader.js';
 
 it('characterizes pinned Pi exact custom tools and empty resources across controlled restore', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'feedrafter-pi-session-'));

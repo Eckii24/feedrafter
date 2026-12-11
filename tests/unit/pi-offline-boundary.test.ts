@@ -6,8 +6,8 @@ import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { expect, it, vi } from 'vitest';
-import { createPiClassifier } from '../../src/server/adapters/pi/classifier.js';
-import type { UsageService } from '../../src/server/application/usage.js';
+import { createPiClassifier } from '../../src/server/kernel/ai/pi/runtime.js';
+import type { UsageService } from '../../src/server/kernel/ai/usage-service.js';
 
 it('preflights the real private Pi runtime offline without credential resolution or commands', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'feedrafter-pi-offline-'));

@@ -3,15 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, it } from 'vitest';
 import { PgBoss } from 'pg-boss';
-import { createDatabase } from '../../src/server/adapters/postgres/client.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { createDatabase } from '../../src/server/kernel/db/client.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { provisionImportQueues } from '../../src/server/adapters/postgres/import-runner.js';
 import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';
 import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
 import { startRuntime } from '../helpers/runtime.js';
 import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
-import type { AiPort } from '../../src/server/ports/ai.js';
+import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 
 const docker = (...args: string[]) => execFileSync('docker', ['--host', 'unix:///var/run/docker.sock', ...args], { encoding: 'utf8' }).trim();
 

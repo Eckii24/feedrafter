@@ -1,6 +1,6 @@
 import { and, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
-import type { Database } from "./client.js";
-import { articles, articleSummaries, articleVotes, categoryVotes, processingTasks, sourceVotes, tagVotes } from "./schema/index.js";
+import type { Database } from "../../kernel/db/client.js";
+import { articles, articleSummaries, articleVotes, categoryVotes, processingTasks, sourceVotes, tagVotes } from "../../kernel/db/schema/index.js";
 
 /** Legacy neutral votes do not count as reader feedback; detached non-neutral votes (tag or category no longer assigned) do. */
 export type KarakeepState = 'none' | 'pending' | 'saved' | 'uncertain';

@@ -3,8 +3,8 @@ import { SourcePermissionStore } from '../../adapters/postgres/source-permission
 import { normalizePermissionHost } from '../../domain/source-permission.js';
 import type { HttpDependencies } from '../app.js';
 import { registerArticleContentRoute } from '../article-content.js';
-import { notFound, type EventHub } from '../plumbing.js';
-import { commonResponses, idParams, nullableString, okResponse, uuid } from '../schemas.js';
+import { notFound, type EventHub } from '../../kernel/http/plumbing.js';
+import { commonResponses, idParams, nullableString, okResponse, uuid } from '../../kernel/http/schemas.js';
 
 /** Article content, explicit preparation (start, status, retry) and source fallback permissions. */
 export function registerContentRoutes(app: FastifyInstance, deps: HttpDependencies, events: EventHub) {

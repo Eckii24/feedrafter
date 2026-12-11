@@ -1,8 +1,7 @@
 import { isIP } from 'node:net';
 import { lstatSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import type { BucketCeiling } from './domain/usage.js';
-import { KarakeepClient } from './adapters/karakeep/client.js';
+import type { BucketCeiling } from '../ai/usage.js';
 
 /** `extraOrigins`: further exact browser origins accepted besides `origin` (APP_EXTRA_ORIGINS), e.g. an SSH tunnel. */
 type Base = { databaseUrl: string; origin: string; extraOrigins?: string[]; host: string; port: number; trustedProxies: string[] };
@@ -97,6 +96,22 @@ export function loadServeConfig(env: NodeJS.ProcessEnv): ServeConfig {
   return { ...parseBase(env), ...(fresh ? { fresh } : {}), karakeepEnabled, localProcessingEnabled, ...(localProcessingEnabled ? { localCeilings: parseCeilings(env) } : {}) };
 }
 
+/**
+ * Karakeep root URL (scheme and authority only) and bearer token syntax; returns the origin.
+ * Shared by worker config validation and the Karakeep client, so both accept exactly the same values.
+ */
+export function karakeepOrigin(baseUrl: string, token: string): string {
+  let base: URL;
+  try {
+    if (!/^https?:\/\/[^/?#\\\s]+\/?$/i.test(baseUrl)) throw new Error();
+    base = new URL(baseUrl);
+  } catch { throw new Error('Invalid Karakeep configuration'); }
+  if (!['http:', 'https:'].includes(base.protocol) || !base.hostname || base.username || base.password ||
+      base.pathname !== '/' || base.search || base.hash ||
+      !/^[A-Za-z0-9\-._~+/]+=*$/.test(token)) throw new Error('Invalid Karakeep configuration');
+  return base.origin;
+}
+
 /** Worker process: full validation, including every secret it executes with. */
 export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   const base = parseBase(env);
@@ -112,7 +127,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
       token = readFileSync(path, 'utf8').replace(/\r?\n$/, '');
     } else token = value(env, 'KARAKEEP_TOKEN');
     karakeep = { baseUrl: value(env, 'KARAKEEP_BASE_URL'), token };
-    new KarakeepClient(karakeep); // Validate exactly the authority and bearer syntax used by the client.
+    karakeepOrigin(karakeep.baseUrl, karakeep.token); // Validate exactly the authority and bearer syntax used by the client.
   }
   let localProcessing: AppConfig['localProcessing'];
   if (flag(env, 'LOCAL_PROCESSING_ENABLED')) {

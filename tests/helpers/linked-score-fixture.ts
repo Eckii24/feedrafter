@@ -3,7 +3,7 @@ import type { createUsageDatabase } from './usage-database.js';
 import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
 import { CatalogStore } from '../../src/server/adapters/postgres/catalog-store.js';
 import { TagTaskInputStore } from '../../src/server/adapters/postgres/tag-task-input-store.js';
-import { TaskStore } from '../../src/server/adapters/postgres/task-store.js';
+import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
 import { articleFingerprint } from '../../src/server/domain/article-handoff.js';
 
 // Consumer-only: real receipts precede synthetic scheduling linkage. Not release evidence.

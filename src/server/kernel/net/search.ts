@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import type { IncomingHttpHeaders } from 'node:http';
-import type { PublicWeb } from '../../ports/public-web.js';
-import type { SearchResponse, SearchResult, WebSearch } from '../../ports/web-search.js';
+import type { PublicWeb } from './public-web.js';
+import type { SearchResponse, SearchResult, WebSearch } from './web-search.js';
 import { publicUrl } from './public-url.js';
 
 const MAX_BYTES = 2 * 1024 * 1024;

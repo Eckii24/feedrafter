@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { DEFAULT_PREFERENCE_HALF_LIFE_DAYS, decay, validateHalfLifeDays, validateManualOffset, type VoteValue } from '../../domain/preferences.js';
 import { PREFERENCE_ARTICLES, preferenceMeta, preferenceTargets, type PreferenceType } from './preference-sql.js';
-import { InvalidCursor } from './reader-query.js';
+import { InvalidRequest } from '../../kernel/http/errors.js';
 import { fallbackCategoryId } from '../../../shared/taxonomy.js';
 import { DEFAULT_SIGNAL_WEIGHTS, SIGNAL_WEIGHT_KEYS, validateSignalWeight, type SignalWeights } from '../../../shared/preferences.js';
 
@@ -35,7 +35,7 @@ function parseCursor(value: string, kind: string, query: PreferenceQuery, includ
     const c = JSON.parse(Buffer.from(value, 'base64url').toString()) as Cursor;
     if (!c || c.v !== 2 || c.kind !== kind || c.query !== (query.query ?? '') || c.sort !== query.sort || c.direction !== query.direction || c.includeArchived !== includeArchived || typeof c.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(c.id) || typeof c.asOf !== 'string' || c.asOf.startsWith('0000-') || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(c.asOf) || !Number.isFinite(Date.parse(c.asOf)) || new Date(c.asOf).toISOString() !== c.asOf || typeof c.settings !== 'string' || (query.sort === 'name' ? c.key !== null : typeof c.key !== 'number' || !Number.isFinite(c.key))) throw new Error();
     return c;
-  } catch { throw new InvalidCursor('Invalid cursor'); }
+  } catch { throw new InvalidRequest('Invalid cursor'); }
 }
 
 export class PreferenceAdminStore {
@@ -109,13 +109,13 @@ export class PreferenceAdminStore {
       await client.query('begin isolation level repeatable read read only');
       const now = (await client.query<{ as_of: Date }>(`select date_trunc('milliseconds', clock_timestamp()) as as_of`)).rows[0]!.as_of;
       const settings = settingsFromRow((await client.query<SettingsRow>(`select ${SETTINGS_COLUMNS} from app_settings where id = 1`)).rows[0]);
-      if (cursor && (cursor.settings !== fingerprint(settings) || Date.parse(cursor.asOf) > now.getTime())) throw new InvalidCursor('Stale cursor');
+      if (cursor && (cursor.settings !== fingerprint(settings) || Date.parse(cursor.asOf) > now.getTime())) throw new InvalidRequest('Stale cursor');
       const asOf = cursor ? new Date(cursor.asOf) : now;
       const { label, scope } = KINDS[kind];
       let anchor: string | number | null = cursor?.key ?? null;
       if (cursor && query.sort === 'name') {
         const found = await client.query<{ label: string }>(`select ${label} as label from ${kind} t where t.id = $1${scope}`, [cursor.id]);
-        if (!found.rowCount) throw new InvalidCursor('Stale cursor');
+        if (!found.rowCount) throw new InvalidRequest('Stale cursor');
         anchor = found.rows[0]!.label;
       }
       const { votes: voteTable, column: voteColumn } = KINDS[kind];

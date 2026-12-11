@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { ContextStore } from '../../src/server/adapters/postgres/context-store.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { processContextChunks, type ScoreContextTask } from '../../src/server/application/process-context-chunks.js';
 import { runDirectScoreTask } from '../../src/server/application/run-direct-score-task.js';
-import type { AiPort } from '../../src/server/ports/ai.js';
-import { UsageAttemptError } from '../../src/server/application/usage.js';
+import type { AiPort } from '../../src/server/kernel/ai/ai.js';
+import { UsageAttemptError } from '../../src/server/kernel/ai/usage-service.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 
 const countTokens = (text: string) => Buffer.byteLength(text);

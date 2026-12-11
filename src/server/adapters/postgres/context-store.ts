@@ -3,11 +3,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import { prepareContext, type ContextInput, type ContextPlan } from '../../application/prepare-context.js';
 import type { ChunkCompletion, ChunkEvidence } from '../../domain/context-reduction.js';
-import { isPostgresJsonText } from '../../domain/postgres-json-text.js';
-import type { Database } from './client.js';
-import { articleContents, chunkResults, contentChunks, contextCheckpoints, contextPlans } from './schema/enrichment.js';
-import { articles } from './schema/import.js';
-import { processingTasks } from './schema/processing.js';
+import { isPostgresJsonText } from '../../kernel/db/postgres-json-text.js';
+import type { Database } from '../../kernel/db/client.js';
+import { articleContents, chunkResults, contentChunks, contextCheckpoints, contextPlans } from '../../kernel/db/schema/enrichment.js';
+import { articles } from '../../kernel/db/schema/import.js';
+import { processingTasks } from '../../kernel/db/schema/processing.js';
 
 type ChunkPlan = Extract<ContextPlan, { kind: 'chunks' }>;
 export class IncompatibleContextPlanError extends Error {

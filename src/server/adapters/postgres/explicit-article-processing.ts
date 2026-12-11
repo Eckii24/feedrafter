@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { prepareArticle, type ArticleQualityClassifier } from '../../application/prepare-article.js';
-import type { PublicWeb } from '../../ports/public-web.js';
+import type { PublicWeb } from '../../kernel/net/public-web.js';
 import { ArticleJobs } from './article-jobs.js';
-import type { Database } from './client.js';
+import type { Database } from '../../kernel/db/client.js';
 import { ContentStore } from './content-store.js';
-import { articleContents, articles, processingTasks } from './schema/index.js';
-import { startPollLoop } from './poll-loop.js';
+import { articleContents, articles, processingTasks } from '../../kernel/db/schema/index.js';
+import { startPollLoop } from '../../kernel/queue/poll-loop.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ARTICLES = 20;

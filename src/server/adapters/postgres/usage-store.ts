@@ -1,8 +1,8 @@
 import { and, eq, gte, lte } from "drizzle-orm";
 import { validateBudgetPatch, type BudgetPatch } from "../../../shared/budgets.js";
 import { validateBudgetSettings, type BudgetSettings, type UsageBucket } from "../../../shared/settings.js";
-import type { Database } from "./client.js";
-import { budgetSettings, requestCounters, usageLedger } from "./schema/enrichment.js";
+import type { Database } from "../../kernel/db/client.js";
+import { budgetSettings, requestCounters, usageLedger } from "../../kernel/db/schema/enrichment.js";
 
 export class UsageStore {
   constructor(private readonly db: Database) {}

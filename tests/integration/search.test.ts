@@ -1,8 +1,8 @@
 import { Readable } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
-import { createPublicWeb, type TransportSeam } from '../../src/server/adapters/web/request.js';
-import { createWebSearch } from '../../src/server/adapters/web/search.js';
+import { createPublicWeb, type TransportSeam } from '../../src/server/kernel/net/request.js';
+import { createWebSearch } from '../../src/server/kernel/net/search.js';
 
 describe('search through pinned public web (offline transport)', () => {
   it('pins validated DNS and applies the 2 MiB decompressed cap before fallback', async () => {

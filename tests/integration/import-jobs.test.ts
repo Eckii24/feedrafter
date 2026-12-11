@@ -4,12 +4,12 @@ import { get, request } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createDatabase } from '../../src/server/adapters/postgres/client.js';
+import { createDatabase } from '../../src/server/kernel/db/client.js';
 import { ImportJobs } from '../../src/server/adapters/postgres/import-jobs.js';
 import { provisionImportQueues, recoverImports, startImportWorkers } from '../../src/server/adapters/postgres/import-runner.js';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
-import { TaskStore } from '../../src/server/adapters/postgres/task-store.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
+import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import type { FreshRssEntry, FreshRssPort } from '../../src/server/ports/freshrss.js';
 
@@ -61,7 +61,7 @@ describe('real import coordinator', () => {
     const committedContext = await store.ensureContext('committed-before-worker', 'account');
     const producer = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
       import { PgBoss } from 'pg-boss';
-      import { createDatabase } from './src/server/adapters/postgres/client.ts';
+      import { createDatabase } from './src/server/kernel/db/client.ts';
       import { ImportJobs } from './src/server/adapters/postgres/import-jobs.ts';
       const db = createDatabase(process.env.TEST_DATABASE_URL);
       const boss = new PgBoss({ connectionString: process.env.TEST_DATABASE_URL });

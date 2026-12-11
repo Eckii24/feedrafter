@@ -2,7 +2,7 @@ import { isProcessableContentQuality } from '../../domain/content-quality.js';
 import type pg from 'pg';
 import { fallbackCategoryId } from '../../../shared/taxonomy.js';
 import { articleFingerprint, readChainMetadata, readPreparationReceipt, type ChainMetadataV1 } from '../../domain/article-handoff.js';
-import { copyRequestModel, validateRequestModel, type RequestModel } from '../../application/score-context-request.js';
+import { copyRequestModel, validateRequestModel, type RequestModel } from '../../kernel/ai/request-model.js';
 
 export type CategoryTaskInput = {
   basis: { taskId: string; executionToken: string; articleId: string; generation: number; prerequisiteId: string | null; contentRevision: number; contentText: string; assignmentRevision: number; catalogEpoch: number; articleInputHash?: string; chainRoot?: ChainMetadataV1 };

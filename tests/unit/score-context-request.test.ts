@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { measureRequest, measureVerifiedRequest, renderFinalEvidenceState, PREFERENCE_SCALE_NOTE, renderScoreRequest, requestPlannerLimits, validateRequestModel, validateVerifiedModel } from '../../src/server/application/score-context-request.js';
+import { measureRequest, measureVerifiedRequest, validateRequestModel, validateVerifiedModel } from '../../src/server/kernel/ai/request-model.js';
+import { renderFinalEvidenceState, PREFERENCE_SCALE_NOTE, renderScoreRequest, requestPlannerLimits } from '../../src/server/application/score-context-request.js';
 
 describe('score request renderer', () => {
   it('preserves the exact classifier envelope and selected state order', () => {

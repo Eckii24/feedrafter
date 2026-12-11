@@ -2,8 +2,8 @@ import swagger from '@fastify/swagger';
 import fastifyStatic from '@fastify/static';
 import type { FastifyInstance } from 'fastify';
 import { resolve } from 'node:path';
-import { InvalidCursor } from '../adapters/postgres/reader-query.js';
-import type { HttpDependencies } from './app.js';
+import type pg from 'pg';
+import { InvalidRequest } from './errors.js';
 import { scoreBooleanFields, scoreTextFields } from './schemas.js';
 
 export const notFound = (requestId: string) => ({ error: { code: 'NOT_FOUND', message: 'Not found', requestId } });
@@ -13,7 +13,7 @@ export async function registerSwagger(app: FastifyInstance) {
 }
 
 /** Live event stream (SSE): connected clients, heartbeat, worker-activity polling and broadcasts. */
-export function createEventHub(app: FastifyInstance, deps: Pick<HttpDependencies, 'pool'>) {
+export function createEventHub(app: FastifyInstance, deps: { pool: pg.Pool }) {
   const clients = new Set<import('node:http').ServerResponse>();
   // Worker progress is visible only in the database. Each poll sends at most one activity.changed;
   // articleIds lists changed task articles (import-only changes send none). Clients reload authoritative state.
@@ -61,7 +61,7 @@ export function createEventHub(app: FastifyInstance, deps: Pick<HttpDependencies
 export type EventHub = ReturnType<typeof createEventHub>;
 
 /** Security headers, host/origin/CSRF checks and JSON body type checks Fastify would otherwise coerce. */
-export function registerSecurityHooks(app: FastifyInstance, deps: Pick<HttpDependencies, 'origin' | 'extraOrigins'>) {
+export function registerSecurityHooks(app: FastifyInstance, deps: { origin: string; extraOrigins?: string[] }) {
   const allowedOrigins = [deps.origin, ...(deps.extraOrigins ?? [])].map(item => { const url = new URL(item); return { origin: url.origin, host: url.host.toLowerCase() }; });
   app.addHook('onRequest', async (request, reply) => {
     reply.header('content-security-policy', "default-src 'self'; script-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'").header('referrer-policy', 'no-referrer').header('x-content-type-options', 'nosniff');
@@ -126,7 +126,7 @@ export function registerSecurityHooks(app: FastifyInstance, deps: Pick<HttpDepen
 export function registerErrorHandler(app: FastifyInstance) {
   app.setErrorHandler((error, request, reply) => {
     const e = error as { validation?: unknown; statusCode?: number };
-    const status = error instanceof InvalidCursor || e.validation || (e.statusCode && e.statusCode >= 400 && e.statusCode < 500) ? 400 : 500;
+    const status = error instanceof InvalidRequest || e.validation || (e.statusCode && e.statusCode >= 400 && e.statusCode < 500) ? 400 : 500;
     void reply.code(status).send({ error: { code: status === 400 ? 'INVALID_REQUEST' : 'INTERNAL_ERROR', message: status === 400 ? 'Invalid request' : 'Internal error', requestId: request.id } });
   });
 }

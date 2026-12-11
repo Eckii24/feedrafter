@@ -1,18 +1,18 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ModelsError, type CredentialStore } from '@earendil-works/pi-ai';
-import { UsageService, type InvokeResult } from '../../application/usage.js';
-import type { TerminalUsage } from '../../domain/usage.js';
-import type { AiOutcome, ClassificationResult, GenerationResult } from '../../ports/ai.js';
-import type { InputTokenCount, InputTokenCounter } from '../../ports/input-token-counter.js';
+import { UsageService, type InvokeResult } from '../usage-service.js';
+import type { TerminalUsage } from '../usage.js';
+import type { AiOutcome, ClassificationResult, GenerationResult } from '../ai.js';
+import type { InputTokenCount, InputTokenCounter } from '../input-token-counter.js';
 import { createSingleSendFetch } from './single-send-transport.js';
 import { createAgentSession, ModelRuntime, SessionManager, SettingsManager, type CreateModelRuntimeOptions } from '@earendil-works/pi-coding-agent';
 import { AdmittedStream } from './admitted-stream.js';
 import { createEmptyResourceLoader } from './resource-loader.js';
 import { evidenceTool, evidenceToolText, evidenceWirePayload, validEvidencePayload } from './evidence-output.js';
 import type { ClassifierModel, ClassifierApi, Model, Api } from '@earendil-works/pi-ai';
-import { modelRoleNames, type ModelReference, type ModelRole, type ModelRoleSettings } from '../../../shared/settings.js';
-import type { ReservationIntent } from '../../domain/usage.js';
-import type { AiScope, ClassificationAnswer, ClassificationQuestion, ClassificationRequest, GenerationRequest, RestrictedSession, SessionOptions } from '../../ports/ai.js';
+import { modelRoleNames, type ModelReference, type ModelRole, type ModelRoleSettings } from '../../../../shared/settings.js';
+import type { ReservationIntent } from '../usage.js';
+import type { AiScope, ClassificationAnswer, ClassificationQuestion, ClassificationRequest, GenerationRequest, RestrictedSession, SessionOptions } from '../ai.js';
 
 const runtimeOptions: CreateModelRuntimeOptions = {
   // modelsPath:null also selects Pi's in-memory model store; modelsStorePath is ignored there.

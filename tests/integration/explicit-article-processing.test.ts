@@ -5,7 +5,7 @@ import { enqueueExplicitArticles, runNextExplicitPreparation } from '../../src/s
 import { startAutomaticImportProcessing } from '../../src/server/adapters/postgres/import-jobs.js';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
 import { ScoreAdmission } from '../../src/server/adapters/postgres/score-admission.js';
-import { TaskStore } from '../../src/server/adapters/postgres/task-store.js';
+import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
 import { articleProcessingFixture } from '../helpers/article-processing-fixture.js';
 
 it('enqueues explicit processing without fetching, lets the worker run it once, and never recovers or retries implicitly', async () => {

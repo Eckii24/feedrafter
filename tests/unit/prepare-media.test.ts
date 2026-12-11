@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { Readable } from 'node:stream';
-import { createPublicWeb } from '../../src/server/adapters/web/request.js';
+import { createPublicWeb } from '../../src/server/kernel/net/request.js';
 import { prepareArticle } from '../../src/server/application/prepare-article.js';
 
 it('records unavailable YouTube captions without publishing page HTML as article content', async () => {

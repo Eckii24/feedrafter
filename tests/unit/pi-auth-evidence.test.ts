@@ -1,8 +1,8 @@
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { ModelsError } from '@earendil-works/pi-ai';
 import { describe, expect, it, vi } from 'vitest';
-import type { UsageService } from '../../src/server/application/usage.js';
-import { createPiClassifier, createPiGenerator, refusalKind } from '../../src/server/adapters/pi/runtime.js';
+import type { UsageService } from '../../src/server/kernel/ai/usage-service.js';
+import { createPiClassifier, createPiGenerator, refusalKind } from '../../src/server/kernel/ai/pi/runtime.js';
 
 it('retains only typed auth evidence through Pi-style error conversion for both capabilities', async () => {
   const getAuth = vi.fn();

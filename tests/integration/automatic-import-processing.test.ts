@@ -3,7 +3,7 @@ import { ImportJobs, runImport } from '../../src/server/adapters/postgres/import
 import { provisionImportQueues } from '../../src/server/adapters/postgres/import-runner.js';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
-import { migrateDatabase } from '../../src/server/adapters/postgres/migrate.js';
+import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { PgBoss } from 'pg-boss';
 import * as automatic from '../../src/server/adapters/postgres/import-jobs.js';
 import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';

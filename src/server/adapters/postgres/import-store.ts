@@ -1,8 +1,8 @@
 import { and, eq, sql } from "drizzle-orm";
 import { articleKindForUrl } from "../../domain/article-kind.js";
 import type { FreshRssEntry, FreshRssSubscription } from "../../ports/freshrss.js";
-import type { Database } from "./client.js";
-import { acknowledgements, appSettings, articleFeedContents, articles, importContexts, sources } from "./schema/index.js";
+import type { Database } from "../../kernel/db/client.js";
+import { acknowledgements, appSettings, articleFeedContents, articles, importContexts, sources } from "../../kernel/db/schema/index.js";
 
 export type ImportTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 export type ImportedArticleIdentity = { id: string; inserted: boolean };
