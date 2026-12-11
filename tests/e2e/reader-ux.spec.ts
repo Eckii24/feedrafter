@@ -402,6 +402,23 @@ test.describe('saved views', () => {
     expect(Object.fromEntries(queries[0]!)).toMatchObject({ read: 'unread', sort: 'date', direction: 'desc' });
   });
 
+  test('views changed while the settings are open are shown on return (button and browser Back)', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    const views = page.getByRole('group', { name: 'Ansichten' });
+    await expect(views.getByRole('button')).toHaveText(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten']);
+    const settings = page.getByRole('button', { name: 'Einstellungen', exact: true });
+    await settings.click();
+    state.views = [...state.views, { id: uuid(520), name: 'Neu', filters: viewFilters({ read: 'all' }) }];
+    await page.getByRole('button', { name: '← Zurück zur Liste', exact: true }).click();
+    await expect(views.getByRole('button')).toHaveText(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten', 'Neu']);
+    await settings.click();
+    state.views = state.views.filter(view => view.name !== 'Gelesen');
+    await page.goBack();
+    await expect(views.getByRole('button')).toHaveText(['Ungelesen', 'Alle', '★ Favoriten', 'Neu']);
+  });
+
   test('a start view sorted by a score that is not active falls back to date with the notice', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const state = await mockReader(page, articles());

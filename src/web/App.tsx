@@ -52,7 +52,8 @@ export default function App() {
   // Filters in the URL (a bookmark, a reload, "Artikel anzeigen" in the settings) win over the start view.
   const [filters, setFilters] = useState<Filters>(() => filtersFromSearch(window.location.search) ?? defaultFilters);
   // The first saved view is the start view. The list waits until the views arrived or failed.
-  const views = useReaderViews(online);
+  // Read again on every return from the settings, where views can be added, renamed, reordered or deleted.
+  const views = useReaderViews(online && reader);
   // The view last chosen; it can be overwritten with the current filters.
   const [viewId, setViewId] = useState<string | null>(null);
   const [defaultsApplied, setDefaultsApplied] = useState(false);
