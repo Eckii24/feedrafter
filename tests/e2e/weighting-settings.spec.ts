@@ -89,6 +89,26 @@ test('tags: the vote list is hidden by default, shows contributions and removes 
   await checkVoteList(page, state, editor, 'Stimmen anzeigen (2)', 'Kubernetes', { path: `/api/v1/articles/{article}/feedback/tags/${kubernetes}`, before: /Präferenz0,00 · 2 Signale · Stimmen \+1 \/ −1/, after: /Präferenz0,00 · 1 Signal · Stimmen \+1 \/ −0/, row: editor });
 });
 
+test('tag preferences explain the result and reveal the contributing articles on demand', async ({ page }) => {
+  await seed(page);
+  await page.route(`**/api/v1/preferences/tags/${kubernetes}/explanation`, route => route.fulfill({ json: {
+    preference: 1, asOf: ago(0), halfLifeDays: 30, baseline: 0, smoothedRate: 0.125, deviation: 0.125,
+    signalTotal: 0.75, exposure: 1, manualOffset: 0, offsetContribution: 0, smoothing: 5,
+    signals: [{ signal: 'summaryOpened', count: 1, contribution: 0.75, exposure: 1 }],
+    articles: [{ articleId: uuid(1), title: 'Artikel Eins', signal: 'summaryOpened', at: ago(0), value: 0.75, decay: 1, contribution: 0.75 }], truncated: false,
+  } }));
+  await openTab(page, 'Kategorien & Schlagwörter');
+  await tagsSection(page).getByRole('button', { name: /^Kubernetes/ }).click();
+  const editor = tagsSection(page).getByRole('group', { name: 'Kubernetes', exact: true });
+  const toggle = editor.getByRole('button', { name: 'Präferenz erklären' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(editor.getByText('Präferenz +1,00', { exact: true })).toBeVisible();
+  await expect(editor.getByRole('list', { name: 'Signalaufteilung' })).toContainText('Zusammenfassung geöffnet');
+  await editor.getByText('Artikelbeiträge (1)', { exact: true }).click();
+  await expect(editor.getByText('Artikel Eins', { exact: true })).toBeVisible();
+});
+
 test('sources: the vote list is hidden by default, shows contributions and removes votes one by one', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const state = await seed(page);

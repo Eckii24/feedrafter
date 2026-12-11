@@ -34,18 +34,18 @@ const decay = (at: string) => `(case when ${at} >= m.as_of then 1::float8
 
 /** Target-independent article state: article vote, strongest positive signal (ties: most recent), skip. */
 export const PREFERENCE_ARTICLES = `pref_articles as materialized (
-    select a.id, a.is_read, a.read_at, a.opened_at, a.imported_at, av.value as av_value, av.voted_at as av_at, pos.c as pos_c, pos.t as pos_t
+    select a.id, a.is_read, a.read_at, a.opened_at, a.imported_at, av.value as av_value, av.voted_at as av_at, pos.c as pos_c, pos.t as pos_t, pos.signal as pos_signal
     from articles a cross join pref_meta m
     left join article_votes av on av.article_id = a.id
     left join (select k.article_id, max(coalesce(k.ended_at, k.updated_at)) as at from processing_tasks k where k.action = 'karakeep' and k.state = 'succeeded' group by k.article_id) kk on kk.article_id = a.id
     left join lateral (
-      select x.c, x.t from (values
-        (m.w_summary, a.summary_opened_at),
-        (m.w_content, a.content_opened_at),
-        (m.w_favorite, a.favorited_at),
-        (m.w_karakeep, kk.at),
-        (m.w_mail, a.mail_selected_at)
-      ) x(c, t) where x.t is not null order by x.c desc, x.t desc limit 1
+      select x.c, x.t, x.signal from (values
+        (m.w_summary, a.summary_opened_at, 'summaryOpened', 1),
+        (m.w_content, a.content_opened_at, 'contentOpened', 2),
+        (m.w_favorite, a.favorited_at, 'favorite', 3),
+        (m.w_karakeep, kk.at, 'karakeep', 4),
+        (m.w_mail, a.mail_selected_at, 'mail', 5)
+      ) x(c, t, signal, priority) where x.t is not null order by x.c desc, x.t desc, x.priority limit 1
     ) pos on true
   )`;
 
@@ -71,25 +71,29 @@ const TARGETS = {
 export function preferenceTargets(type: PreferenceType): string {
   const { table, scope, pairs, votes, column } = TARGETS[type];
   const p = `pref_${type}`;
+  const at = 'case e.stage when 1 then e.tv_at when 2 then e.av_at when 3 then e.pos_t when 4 then e.read_at else coalesce(e.read_at, e.imported_at) end';
   return `${p}_contributions as (
-    select x.target_id as id,
+    select x.target_id as id, x.article_id,
       case when v.value is not null then 1 when not x.attached then 5 when a.av_value is not null then 2 when a.pos_c is not null then 3
         when a.read_at is not null and a.opened_at is null then 4 else 5 end as stage,
-      x.attached, v.value as tv, v.voted_at as tv_at, a.is_read, a.read_at, a.opened_at, a.imported_at, a.av_value, a.av_at, a.pos_c, a.pos_t
+      x.attached, v.value as tv, v.voted_at as tv_at, a.is_read, a.read_at, a.opened_at, a.imported_at, a.av_value, a.av_at, a.pos_c, a.pos_t, a.pos_signal
     from (select article_id, target_id, bool_or(attached) as attached from (${pairs}) u group by article_id, target_id) x
     join pref_articles a on a.id = x.article_id
     left join ${votes} v on v.article_id = x.article_id and v.${column} = x.target_id
   ),
   ${p}_exposed as (
-    select e.id, e.stage < 5 as is_signal,
+    select e.id, e.article_id, e.stage < 5 as is_signal, ${at} as at,
+      case e.stage when 1 then 'target' when 2 then 'article' when 3 then e.pos_signal when 4 then 'skip' else 'neutral' end as signal,
       case e.stage when 1 then e.tv * m.w_target when 2 then e.av_value * m.w_article when 3 then e.pos_c when 4 then m.w_skip else 0::float8 end as c,
-      ${decay(`case e.stage when 1 then e.tv_at when 2 then e.av_at when 3 then e.pos_t when 4 then e.read_at else coalesce(e.read_at, e.imported_at) end`)} as d
+      ${decay(at)} as d
     from ${p}_contributions e cross join pref_meta m
     where e.stage < 5 or (e.attached and e.is_read)
   ),
   ${p}_base as (select coalesce(sum(c * d) / nullif(sum(d), 0), 0::float8) as b from ${p}_exposed),
   ${p}_raw as (
     select t.id, coalesce(x.signals, 0)::int as signals,
+      coalesce(x.n, 0) as numerator, coalesce(x.e, 0) as exposure, b.b as baseline,
+      t.manual_offset, t.manual_offset * m.w_target as offset_contribution,
       case when coalesce(x.e, 0) + abs(t.manual_offset) > 0
         then (coalesce(x.n, 0) + t.manual_offset * m.w_target + ${PREFERENCE_SMOOTHING} * b.b) / (coalesce(x.e, 0) + abs(t.manual_offset) + ${PREFERENCE_SMOOTHING}) - b.b end as deviation
     from ${table} t cross join pref_meta m cross join ${p}_base b

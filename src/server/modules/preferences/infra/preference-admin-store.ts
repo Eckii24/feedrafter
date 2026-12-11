@@ -1,5 +1,6 @@
 import type pg from 'pg';
-import { DEFAULT_PREFERENCE_HALF_LIFE_DAYS, decay, validateHalfLifeDays, validateManualOffset, type VoteValue } from '../domain/preferences.js';
+import type { PreferenceExplanation } from '../../../../shared/preference-explanation.js';
+import { DEFAULT_PREFERENCE_HALF_LIFE_DAYS, PREFERENCE_SMOOTHING, decay, validateHalfLifeDays, validateManualOffset, type VoteValue } from '../domain/preferences.js';
 import { PREFERENCE_ARTICLES, preferenceMeta, preferenceTargets, type PreferenceType } from './preference-sql.js';
 import { InvalidRequest } from '../../../kernel/http/errors.js';
 import { fallbackCategoryId } from '../../../../shared/taxonomy.js';
@@ -98,6 +99,32 @@ export class PreferenceAdminStore {
       const items = result.rows.slice(0, VOTE_LIST_LIMIT).map(row => ({ articleId: row.article_id, title: row.title, value: row.value, votedAt: row.voted_at.toISOString(), contribution: row.value * settings.weights.target * decay(asOf, row.voted_at, settings.halfLifeDays) }));
       return { asOf: asOf.toISOString(), halfLifeDays: settings.halfLifeDays, truncated: result.rows.length > VOTE_LIST_LIMIT, items };
     } catch (error) { await client.query('rollback'); throw error; } finally { client.release(); }
+  }
+
+  /** One snapshot, using the same evidence, aggregates and rank as the preference lists. */
+  async explain(kind: PreferenceKind, id: string): Promise<PreferenceExplanation | null> {
+    const type = TYPE[kind];
+    const p = `pref_${type}`;
+    const limit = 30;
+    const { rows } = await this.pool.query<Omit<PreferenceExplanation, 'asOf'> & { asOf: Date }>(`
+      with ${preferenceMeta('statement_timestamp()')}, ${PREFERENCE_ARTICLES}, ${preferenceTargets(type)},
+      evidence as (select article_id, signal, at, c, d, c * d as contribution from ${p}_exposed where id = $1),
+      breakdown as (select signal, count(*)::int as count, sum(contribution) as contribution, sum(d) as exposure from evidence group by signal),
+      examples as (
+        select article_id as "articleId", left(a.title, 300) as title, signal, at, c as value, d as decay, contribution
+        from evidence join articles a on a.id = evidence.article_id
+        order by abs(contribution) desc, at desc, article_id limit $2
+      )
+      select p.preference, m.as_of as "asOf", m.half_life as "halfLifeDays", r.baseline,
+        r.baseline + r.deviation as "smoothedRate", p.deviation,
+        r.numerator as "signalTotal", r.exposure, r.manual_offset as "manualOffset",
+        r.offset_contribution as "offsetContribution", ${PREFERENCE_SMOOTHING} as smoothing,
+        coalesce((select jsonb_agg(b order by b.signal) from breakdown b), '[]') as signals,
+        coalesce((select jsonb_agg(e order by abs(e.contribution) desc, e.at desc, e."articleId") from examples e), '[]') as articles,
+        (select count(*) > $2 from evidence) as truncated
+      from ${p} p join ${p}_raw r using (id) cross join pref_meta m where p.id = $1`, [id, limit]);
+    const row = rows[0];
+    return row ? { ...row, asOf: row.asOf.toISOString() } : null;
   }
 
   async list(kind: PreferenceKind, query: PreferenceQuery) {

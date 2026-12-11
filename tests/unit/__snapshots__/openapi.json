@@ -10209,6 +10209,404 @@
         }
       }
     },
+    "/api/v1/preferences/categories/{id}/explanation": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "articles": {
+                      "items": {
+                        "properties": {
+                          "articleId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "contribution": {
+                            "type": "number"
+                          },
+                          "decay": {
+                            "type": "number"
+                          },
+                          "signal": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "target"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "article"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "summaryOpened"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "contentOpened"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "favorite"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "karakeep"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "mail"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "skip"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "neutral"
+                                ],
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "title": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "articleId",
+                          "title",
+                          "signal",
+                          "at",
+                          "value",
+                          "decay",
+                          "contribution"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "asOf": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "baseline": {
+                      "type": "number"
+                    },
+                    "deviation": {
+                      "nullable": true,
+                      "type": "number"
+                    },
+                    "exposure": {
+                      "type": "number"
+                    },
+                    "halfLifeDays": {
+                      "type": "number"
+                    },
+                    "manualOffset": {
+                      "type": "number"
+                    },
+                    "offsetContribution": {
+                      "type": "number"
+                    },
+                    "preference": {
+                      "type": "number"
+                    },
+                    "signalTotal": {
+                      "type": "number"
+                    },
+                    "signals": {
+                      "items": {
+                        "properties": {
+                          "contribution": {
+                            "type": "number"
+                          },
+                          "count": {
+                            "type": "integer"
+                          },
+                          "exposure": {
+                            "type": "number"
+                          },
+                          "signal": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "target"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "article"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "summaryOpened"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "contentOpened"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "favorite"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "karakeep"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "mail"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "skip"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "neutral"
+                                ],
+                                "type": "string"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "signal",
+                          "count",
+                          "contribution",
+                          "exposure"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "smoothedRate": {
+                      "nullable": true,
+                      "type": "number"
+                    },
+                    "smoothing": {
+                      "type": "number"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "preference",
+                    "asOf",
+                    "halfLifeDays",
+                    "baseline",
+                    "smoothedRate",
+                    "deviation",
+                    "signalTotal",
+                    "exposure",
+                    "manualOffset",
+                    "offsetContribution",
+                    "smoothing",
+                    "signals",
+                    "articles",
+                    "truncated"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Explain the current preference from its signals, adjustment, baseline and rank"
+      }
+    },
     "/api/v1/preferences/categories/{id}/votes": {
       "get": {
         "parameters": [
@@ -10721,6 +11119,404 @@
         }
       }
     },
+    "/api/v1/preferences/sources/{id}/explanation": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "articles": {
+                      "items": {
+                        "properties": {
+                          "articleId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "contribution": {
+                            "type": "number"
+                          },
+                          "decay": {
+                            "type": "number"
+                          },
+                          "signal": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "target"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "article"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "summaryOpened"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "contentOpened"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "favorite"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "karakeep"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "mail"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "skip"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "neutral"
+                                ],
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "title": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "articleId",
+                          "title",
+                          "signal",
+                          "at",
+                          "value",
+                          "decay",
+                          "contribution"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "asOf": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "baseline": {
+                      "type": "number"
+                    },
+                    "deviation": {
+                      "nullable": true,
+                      "type": "number"
+                    },
+                    "exposure": {
+                      "type": "number"
+                    },
+                    "halfLifeDays": {
+                      "type": "number"
+                    },
+                    "manualOffset": {
+                      "type": "number"
+                    },
+                    "offsetContribution": {
+                      "type": "number"
+                    },
+                    "preference": {
+                      "type": "number"
+                    },
+                    "signalTotal": {
+                      "type": "number"
+                    },
+                    "signals": {
+                      "items": {
+                        "properties": {
+                          "contribution": {
+                            "type": "number"
+                          },
+                          "count": {
+                            "type": "integer"
+                          },
+                          "exposure": {
+                            "type": "number"
+                          },
+                          "signal": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "target"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "article"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "summaryOpened"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "contentOpened"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "favorite"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "karakeep"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "mail"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "skip"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "neutral"
+                                ],
+                                "type": "string"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "signal",
+                          "count",
+                          "contribution",
+                          "exposure"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "smoothedRate": {
+                      "nullable": true,
+                      "type": "number"
+                    },
+                    "smoothing": {
+                      "type": "number"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "preference",
+                    "asOf",
+                    "halfLifeDays",
+                    "baseline",
+                    "smoothedRate",
+                    "deviation",
+                    "signalTotal",
+                    "exposure",
+                    "manualOffset",
+                    "offsetContribution",
+                    "smoothing",
+                    "signals",
+                    "articles",
+                    "truncated"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Explain the current preference from its signals, adjustment, baseline and rank"
+      }
+    },
     "/api/v1/preferences/sources/{id}/votes": {
       "get": {
         "parameters": [
@@ -11231,6 +12027,404 @@
             "description": "Default Response"
           }
         }
+      }
+    },
+    "/api/v1/preferences/tags/{id}/explanation": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "articles": {
+                      "items": {
+                        "properties": {
+                          "articleId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "contribution": {
+                            "type": "number"
+                          },
+                          "decay": {
+                            "type": "number"
+                          },
+                          "signal": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "target"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "article"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "summaryOpened"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "contentOpened"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "favorite"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "karakeep"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "mail"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "skip"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "neutral"
+                                ],
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "title": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "articleId",
+                          "title",
+                          "signal",
+                          "at",
+                          "value",
+                          "decay",
+                          "contribution"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "asOf": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "baseline": {
+                      "type": "number"
+                    },
+                    "deviation": {
+                      "nullable": true,
+                      "type": "number"
+                    },
+                    "exposure": {
+                      "type": "number"
+                    },
+                    "halfLifeDays": {
+                      "type": "number"
+                    },
+                    "manualOffset": {
+                      "type": "number"
+                    },
+                    "offsetContribution": {
+                      "type": "number"
+                    },
+                    "preference": {
+                      "type": "number"
+                    },
+                    "signalTotal": {
+                      "type": "number"
+                    },
+                    "signals": {
+                      "items": {
+                        "properties": {
+                          "contribution": {
+                            "type": "number"
+                          },
+                          "count": {
+                            "type": "integer"
+                          },
+                          "exposure": {
+                            "type": "number"
+                          },
+                          "signal": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "target"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "article"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "summaryOpened"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "contentOpened"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "favorite"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "karakeep"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "mail"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "skip"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "enum": [
+                                  "neutral"
+                                ],
+                                "type": "string"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "signal",
+                          "count",
+                          "contribution",
+                          "exposure"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "smoothedRate": {
+                      "nullable": true,
+                      "type": "number"
+                    },
+                    "smoothing": {
+                      "type": "number"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "preference",
+                    "asOf",
+                    "halfLifeDays",
+                    "baseline",
+                    "smoothedRate",
+                    "deviation",
+                    "signalTotal",
+                    "exposure",
+                    "manualOffset",
+                    "offsetContribution",
+                    "smoothing",
+                    "signals",
+                    "articles",
+                    "truncated"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Explain the current preference from its signals, adjustment, baseline and rank"
       }
     },
     "/api/v1/preferences/tags/{id}/votes": {

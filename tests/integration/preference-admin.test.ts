@@ -5,6 +5,8 @@ import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import { DEFAULT_SIGNAL_WEIGHTS } from '../../src/shared/preferences.js';
+import type { PreferenceExplanation } from '../../src/shared/preference-explanation.js';
+import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;
 beforeAll(async () => { db = await createUsageDatabase(); await migrateDatabase(db.pool); }, 30000);
@@ -74,6 +76,18 @@ it('administers preferences, including detached votes, search, sorting, cursors 
     expect(feed.items[0]).toMatchObject({ id: source, manualOffset: -3, positive: 1, negative: 0 });
     // The negative offset outweighs the source's own +1 vote: below the (vote-only) average.
     expect(feed.items[0]).toMatchObject({ preference: -1, signals: 1 });
+    const response = await get(`/preferences/tags/${alpha}/explanation`);
+    expect(response.statusCode).toBe(200);
+    const explanation = response.json<PreferenceExplanation>();
+    expect(explanation).toMatchObject({ preference: page.items[0].preference, halfLifeDays: 30, manualOffset: 4.25, baseline: 0, truncated: false });
+    expect(explanation.exposure).toBeCloseTo(0.5);
+    expect(explanation.signalTotal).toBeCloseTo(DEFAULT_SIGNAL_WEIGHTS.target * 0.5);
+    expect(explanation.smoothedRate).toBeCloseTo((explanation.signalTotal + explanation.offsetContribution) / (explanation.exposure + 4.25 + explanation.smoothing));
+    expect(explanation.signals).toMatchObject([{ signal: 'target', count: 1, contribution: explanation.signalTotal }]);
+    expect(explanation.articles).toMatchObject([{ articleId: article, signal: 'target', value: DEFAULT_SIGNAL_WEIGHTS.target, contribution: explanation.signalTotal }]);
+    expect((await get(`/preferences/tags/${gamma}/explanation`)).json()).toMatchObject({ preference: 0, smoothedRate: null, deviation: null, articles: [] });
+    expect((await get(`/preferences/sources/${source}/explanation`)).json()).toMatchObject({ preference: feed.items[0].preference });
+    expect((await get(`/preferences/categories/${fallbackCategoryId}/explanation`)).statusCode).toBe(404);
     expect((await patch('/settings/preferences', { halfLifeDays: 0.001 })).statusCode).toBe(200);
     // Votes have decayed away: only alpha's offset remains as evidence; beta drops out of the ranking.
     const decayed = (await get('/preferences/tags?query=admin')).json().items as { id: string; preference: number }[];

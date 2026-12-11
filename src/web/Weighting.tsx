@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { mutation, request } from './api';
 import { dateText, signedContribution } from './format';
 import type { PreferenceKind } from './preferences';
+import { PreferenceExplanation } from './PreferenceExplanation';
 
 type Vote = { articleId: string; title: string | null; value: -1 | 0 | 1; votedAt: string; contribution: number };
 type Votes = { items: Vote[]; truncated: boolean };
@@ -112,5 +113,6 @@ export function Votes({ kind, id, name, votes, online, disabled, onChanged }: {
       ? <button ref={button} type="button" aria-expanded={open} aria-controls={listId} disabled={!online} onClick={() => setOpen(value => !value)} className={toggle}>Stimmen anzeigen ({votes})</button>
       : <p className="text-sm text-slate-600">Keine Stimmen</p>}
     {open && <div id={listId}><VoteList kind={kind} id={id} name={name} online={online} disabled={disabled} toggleRef={button} onChanged={onChanged} /></div>}
+    <PreferenceExplanation key={`${kind}:${id}`} kind={kind} id={id} online={online} />
   </div>;
 }
