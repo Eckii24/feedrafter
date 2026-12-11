@@ -1,16 +1,16 @@
 import { expect, it } from 'vitest';
-import { ImportJobs, runImport } from '../../src/server/adapters/postgres/import-jobs.js';
-import { provisionImportQueues } from '../../src/server/adapters/postgres/import-runner.js';
-import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
+import { ImportJobs, runImport } from '../../src/server/modules/feeds/infra/import-jobs.js';
+import { provisionImportQueues } from '../../src/server/modules/feeds/infra/import-runner.js';
+import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { PgBoss } from 'pg-boss';
-import * as automatic from '../../src/server/adapters/postgres/import-jobs.js';
+import * as automatic from '../../src/server/modules/enrichment/infra/automatic-import-processing.js';
 import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';
 import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
 import { articleProcessingFixture, eventually } from '../helpers/article-processing-fixture.js';
-import { FreshRssClient } from '../../src/server/adapters/freshrss/client.js';
-import { startImportWorkers } from '../../src/server/adapters/postgres/import-runner.js';
+import { FreshRssClient } from '../../src/server/modules/feeds/infra/freshrss/client.js';
+import { startImportWorkers } from '../../src/server/modules/feeds/infra/import-runner.js';
 
 it('atomically persists opt-in processing intent with an imported article, but not for an ordinary import', async () => {
   const f = await createUsageDatabase();

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
-import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
+import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
 import { enqueueExplicitArticles, runNextExplicitPreparation } from '../../src/server/adapters/postgres/explicit-article-processing.js';
 import { createPublicWeb } from '../../src/server/kernel/net/request.js';
 import { articleProcessingFixture } from '../helpers/article-processing-fixture.js';

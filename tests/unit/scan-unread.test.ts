@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scanUnread } from '../../src/server/application/scan-unread.js';
+import { scanUnread } from '../../src/server/modules/feeds/application/scan-unread.js';
 
 describe('unread pagination', () => {
   it('rejects a non-adjacent repeated continuation rather than looping', async () => {

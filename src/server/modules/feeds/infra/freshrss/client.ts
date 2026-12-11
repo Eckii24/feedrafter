@@ -1,4 +1,4 @@
-import type { FreshRssEntry, FreshRssPage, FreshRssPort, FreshRssSubscription } from '../../ports/freshrss.js';
+import type { FeedEntry, FeedPage, FeedSource, FeedSubscription } from '../../application/feed-source.js';
 import { sendExactReadAcknowledgement } from './acknowledgement-protocol.js';
 import { feedHtmlToText } from './feed-text.js';
 import { idForm, isValidContinuation, parseReadStates, parseSubscriptions } from './schemas.js';
@@ -29,7 +29,7 @@ function bodyHtml(item: ObjectValue): string | null {
   return candidates.sort((a, b) => b.length - a.length)[0] ?? null;
 }
 
-function parseItem(value: unknown): FreshRssEntry {
+function parseItem(value: unknown): FeedEntry {
   const item = object(value);
   if (typeof item.id !== 'string' || item.id.length === 0) throw new Error('Invalid FreshRSS response');
   let publishedAt: Date | null = null;
@@ -90,7 +90,7 @@ export interface FreshRssClientOptions {
 }
 
 /** `markRead` is the only mutation; the import worker calls it only when the `freshrss_mark_read` setting is on. */
-export class FreshRssClient implements FreshRssPort {
+export class FreshRssClient implements FeedSource {
   private readonly baseUrl: string;
   private readonly transport: typeof fetch;
   private token: string | undefined;
@@ -131,7 +131,7 @@ export class FreshRssClient implements FreshRssPort {
     return this.token;
   }
 
-  async listUnreadPage(continuation?: string, signal?: AbortSignal): Promise<FreshRssPage> {
+  async listUnreadPage(continuation?: string, signal?: AbortSignal): Promise<FeedPage> {
     if (continuation !== undefined && !isValidContinuation(continuation)) throw new Error('Invalid FreshRSS continuation');
     const token = await this.authenticate(signal);
     const query = new URLSearchParams({ xt: 'user/-/state/com.google/read', n: '100' });
@@ -147,7 +147,7 @@ export class FreshRssClient implements FreshRssPort {
     return { items: data.items.map(parseItem), continuation: next === undefined ? null : next as string };
   }
 
-  async listSubscriptions(signal?: AbortSignal): Promise<FreshRssSubscription[]> {
+  async listSubscriptions(signal?: AbortSignal): Promise<FeedSubscription[]> {
     const token = await this.authenticate(signal);
     const text = await this.request('/reader/api/0/subscription/list?output=json', {
       method: 'GET', headers: { Authorization: `GoogleLogin auth=${token}` },

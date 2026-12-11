@@ -1,4 +1,4 @@
-import type { FreshRssSubscription } from '../../ports/freshrss.js';
+import type { FeedSubscription } from '../../application/feed-source.js';
 import { iconKeyFromAdvertisedUrl } from './icons.js';
 
 const READ_CATEGORY = 'user/-/state/com.google/read';
@@ -46,7 +46,7 @@ export function parseReadStates(text: string, ids: readonly string[]): ReadonlyM
 }
 
 /** Duplicate or malformed feeds are ambiguous: reject the whole response. */
-export function parseSubscriptions(text: string): FreshRssSubscription[] {
+export function parseSubscriptions(text: string): FeedSubscription[] {
   let data: unknown;
   try { data = JSON.parse(text) as unknown; } catch { throw new Error('Invalid FreshRSS response'); }
   if (typeof data !== 'object' || data === null || Array.isArray(data)) throw new Error('Invalid FreshRSS response');

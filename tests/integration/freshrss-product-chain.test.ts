@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { FreshRssClient } from '../../src/server/adapters/freshrss/client.js';
-import { provisionImportQueues, startImportWorkers } from '../../src/server/adapters/postgres/import-runner.js';
-import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
+import { FreshRssClient } from '../../src/server/modules/feeds/infra/freshrss/client.js';
+import { provisionImportQueues, startImportWorkers } from '../../src/server/modules/feeds/infra/import-runner.js';
+import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
 import { articleProcessingFixture, eventually } from '../helpers/article-processing-fixture.js';
 
 it('connects a FreshRSS fixture to the real import queue and manually prepared article chain', async () => {

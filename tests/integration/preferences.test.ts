@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase } from '../../src/server/kernel/db/client.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
+import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 
 const docker = (...args: string[]) => execFileSync('docker', ['--host', 'unix:///var/run/docker.sock', ...args], { encoding: 'utf8' }).trim();

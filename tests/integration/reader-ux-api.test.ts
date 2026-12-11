@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
+import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
 import { listReaderArticles } from '../../src/server/adapters/postgres/reader-query.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
-import type { FreshRssEntry } from '../../src/server/ports/freshrss.js';
+import type { FeedEntry } from '../../src/server/modules/feeds/application/feed-source.js';
 
 const host = { host: 'localhost:3000', origin: 'http://localhost:3000' };
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;
@@ -86,7 +86,7 @@ describe('favorites', () => {
 
   it('survives a re-import of the same entry and a bulk read-state change', async () => {
     const store = new ImportStore(db.db);
-    const entry: FreshRssEntry = { id: `fav-${randomUUID()}`, title: 'Imported', url: 'https://example.test/x', author: null, publishedAt: new Date('2026-03-01T00:00:00Z'), feedId: 'feed/fav', feedTitle: 'Imported feed' };
+    const entry: FeedEntry = { id: `fav-${randomUUID()}`, title: 'Imported', url: 'https://example.test/x', author: null, publishedAt: new Date('2026-03-01T00:00:00Z'), feedId: 'feed/fav', feedTitle: 'Imported feed' };
     const [id] = await store.importPage(context, [entry], new Date());
     await inject('PATCH', `/api/v1/articles/${id}`, { isFavorite: true });
     await store.importPage(context, [{ ...entry, title: 'Imported again' }], new Date());

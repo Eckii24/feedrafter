@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
+import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
 
 let database: Awaited<ReturnType<typeof createUsageDatabase>>;
 beforeAll(async () => { database = await createUsageDatabase(); }, 30000);

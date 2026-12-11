@@ -1,9 +1,9 @@
-import type { FreshRssEntry, FreshRssPort } from '../ports/freshrss.js';
+import type { FeedEntry, FeedSource } from './feed-source.js';
 
 /** Fetch and commit one page at a time. This phase never acknowledges entries. */
 export async function scanUnread(
-  freshrss: Pick<FreshRssPort, 'listUnreadPage'>,
-  savePage: (items: readonly FreshRssEntry[]) => Promise<void>,
+  freshrss: Pick<FeedSource, 'listUnreadPage'>,
+  savePage: (items: readonly FeedEntry[]) => Promise<void>,
   signal: AbortSignal,
 ): Promise<number> {
   const seen = new Set<string>();

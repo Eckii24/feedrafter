@@ -1,9 +1,9 @@
 import { and, inArray, sql } from 'drizzle-orm';
 import { PgBoss } from 'pg-boss';
 import type pg from 'pg';
-import type { FreshRssPort } from '../../ports/freshrss.js';
-import type { Database } from '../../kernel/db/client.js';
-import { processingRuns } from '../../kernel/db/schema/index.js';
+import type { FeedSource } from '../application/feed-source.js';
+import type { Database } from '../../../kernel/db/client.js';
+import { processingRuns } from '../../../kernel/db/schema/index.js';
 import { ImportJobs, IMPORT_QUEUE, runImport, WAKE_QUEUE } from './import-jobs.js';
 
 /** Administrative setup only. Normal runtime must start with migrations disabled. */
@@ -38,7 +38,7 @@ export async function recoverImports(db: Database, boss: PgBoss, contextIds?: re
 }
 
 export async function startImportWorkers(pool: pg.Pool, db: Database, boss: PgBoss,
-  freshForContext: (contextId: string) => Promise<FreshRssPort>, contextIds?: readonly string[], automaticProcessing = false): Promise<ImportJobs> {
+  freshForContext: (contextId: string) => Promise<FeedSource>, contextIds?: readonly string[], automaticProcessing = false): Promise<ImportJobs> {
   const imports = new ImportJobs(db, boss);
   await recoverImports(db, boss, contextIds);
   await boss.work<{ runId: string }>(IMPORT_QUEUE, { localConcurrency: 2, heartbeatRefreshSeconds: 30 }, async ([job]) => {

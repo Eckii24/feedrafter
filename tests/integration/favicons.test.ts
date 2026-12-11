@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { runImport } from '../../src/server/adapters/postgres/import-jobs.js';
-import { ICON_TTL_MS, SourceIcons } from '../../src/server/adapters/postgres/source-icon-store.js';
-import { ICON_MAX_BYTES } from '../../src/server/adapters/freshrss/icons.js';
+import { runImport } from '../../src/server/modules/feeds/infra/import-jobs.js';
+import { ICON_TTL_MS, SourceIcons } from '../../src/server/modules/feeds/infra/source-icon-store.js';
+import { ICON_MAX_BYTES } from '../../src/server/modules/feeds/infra/freshrss/icons.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
-import type { FreshRssEntry, FreshRssPort, FreshRssSubscription } from '../../src/server/ports/freshrss.js';
+import type { FeedEntry, FeedSource, FeedSubscription } from '../../src/server/modules/feeds/application/feed-source.js';
 
 const API_BASE = 'https://reader.example/api/greader.php';
 const host = { host: 'localhost:3000', origin: 'http://localhost:3000' };
@@ -127,13 +127,13 @@ describe('favicons', () => {
 });
 
 describe('subscription refresh during import', () => {
-  const entry = (id: string, feedId: string): FreshRssEntry => ({ id, title: id, url: null, author: null, publishedAt: null, feedId, feedTitle: 'Old title' });
-  async function run(fresh: FreshRssPort) {
+  const entry = (id: string, feedId: string): FeedEntry => ({ id, title: id, url: null, author: null, publishedAt: null, feedId, feedTitle: 'Old title' });
+  async function run(fresh: FeedSource) {
     const runId = (await db.pool.query("insert into processing_runs(context_id, started_at) values ($1, now()) returning id", [context])).rows[0].id as string;
     await runImport(db.pool, runId, fresh, { lastAttempt: true });
     return (await db.pool.query('select status, error_code from processing_runs where id = $1', [runId])).rows[0] as { status: string; error_code: string | null };
   }
-  const port = (items: FreshRssEntry[], listSubscriptions?: FreshRssPort['listSubscriptions']): FreshRssPort => ({
+  const port = (items: FeedEntry[], listSubscriptions?: FeedSource['listSubscriptions']): FeedSource => ({
     async listUnreadPage() { return { items, continuation: null }; },
     async getReadState(ids) { return new Map(ids.map(id => [id, true])); },
     async markRead() { throw new Error('unexpected'); },
@@ -142,7 +142,7 @@ describe('subscription refresh during import', () => {
   const sourceRow = async (feedId: string) => (await db.pool.query('select title, icon_key from sources where context_id=$1 and external_feed_id=$2', [context, feedId])).rows[0] as { title: string | null; icon_key: string | null } | undefined;
 
   it('refreshes icon key and title for known sources only and clears a vanished icon', async () => {
-    const subs: FreshRssSubscription[] = [
+    const subs: FeedSubscription[] = [
       { feedId: 'feed/known', title: 'New title', iconKey: '0a1b2c3d' },
       { feedId: 'feed/unknown', title: 'Never read', iconKey: 'ffffffff' },
     ];

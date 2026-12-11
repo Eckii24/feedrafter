@@ -3,7 +3,7 @@ import { loadConfig, loadServeConfig } from './kernel/config/config.js';
 import { buildApplication } from './composition-root.js';
 import { createDatabase } from './kernel/db/client.js';
 import { migrateDatabase } from './kernel/db/migrate.js';
-import { provisionImportQueues } from './adapters/postgres/import-runner.js';
+import { provisionImportQueues } from './modules/feeds/index.js';
 import { KARAKEEP_QUEUE } from './adapters/postgres/karakeep-jobs.js';
 import { provisionScoreQueue } from './adapters/postgres/score-admission.js';
 import { provisionArticleQueues } from './adapters/postgres/article-worker.js';

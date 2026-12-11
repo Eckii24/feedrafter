@@ -1,9 +1,9 @@
 import Fastify from 'fastify';
 import type { BucketCeilings } from './budgets.js';
 import type { SummaryRequests } from '../adapters/postgres/summary-jobs.js';
-import type { SourceIcons } from '../adapters/postgres/source-icon-store.js';
+import type { SourceIcons } from '../modules/feeds/index.js';
 import type { Database } from '../kernel/db/client.js';
-import type { ImportJobs } from '../adapters/postgres/import-jobs.js';
+import type { ImportJobs } from '../modules/feeds/index.js';
 import type { KarakeepJobs } from '../adapters/postgres/karakeep-jobs.js';
 import type { ScoreAdmission } from '../adapters/postgres/score-admission.js';
 import { latestMigrationVersion } from '../kernel/db/migrate.js';
@@ -14,7 +14,7 @@ import { createEventHub, registerErrorHandler, registerSecurityHooks, registerSt
 import { registerCatalogRoutes } from '../modules/catalog/index.js';
 import { registerContentRoutes } from '../modules/content/index.js';
 import { registerEnrichmentRoutes } from './routes/enrichment.js';
-import { registerFeedRoutes } from './routes/feeds.js';
+import { registerFeedRoutes } from '../modules/feeds/index.js';
 import { registerMailRoutes } from './routes/mail.js';
 import { registerPreferenceRoutes } from './routes/preferences.js';
 import { registerReaderRoutes } from './routes/reader.js';

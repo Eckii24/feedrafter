@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { fetchFreshRssIcon, ICON_CONTENT_TYPES, isIconKey, type FetchedIcon } from '../freshrss/icons.js';
+import { fetchFreshRssIcon, ICON_CONTENT_TYPES, isIconKey, type FetchedIcon } from './freshrss/icons.js';
 
 export const ICON_TTL_MS = 7 * 86_400_000;
 const ICON_FAILURE_TTL_MS = 15 * 60_000;

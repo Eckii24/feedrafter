@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { FreshRssClient } from '../../src/server/adapters/freshrss/client.js';
-import { fetchFreshRssIcon, ICON_MAX_BYTES, iconKeyFromAdvertisedUrl, iconUrlFor, isIconKey } from '../../src/server/adapters/freshrss/icons.js';
-import { parseSubscriptions } from '../../src/server/adapters/freshrss/schemas.js';
+import { FreshRssClient } from '../../src/server/modules/feeds/infra/freshrss/client.js';
+import { fetchFreshRssIcon, ICON_MAX_BYTES, iconKeyFromAdvertisedUrl, iconUrlFor, isIconKey } from '../../src/server/modules/feeds/infra/freshrss/icons.js';
+import { parseSubscriptions } from '../../src/server/modules/feeds/infra/freshrss/schemas.js';
 
 const baseUrl = 'https://reader.example/api/greader.php';
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);

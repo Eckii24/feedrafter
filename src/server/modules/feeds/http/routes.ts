@@ -1,16 +1,26 @@
 import type { FastifyInstance } from 'fastify';
-import { ImportStore } from '../../adapters/postgres/import-store.js';
-import { sourceIconUrl } from '../../modules/catalog/infra/source-defaults-store.js';
-import { TaskStore } from '../../kernel/queue/task-store.js';
-import type { HttpDependencies } from '../app.js';
-import { notFound, type EventHub } from '../../kernel/http/plumbing.js';
-import { commonResponses, errorSchema, idParams, nullableString, runDto, runSchema, uuid } from '../../kernel/http/schemas.js';
+import { ImportStore } from '../infra/import-store.js';
+import { sourceIconUrl } from '../../catalog/index.js';
+import { TaskStore } from '../../../kernel/queue/task-store.js';
+import type pg from 'pg';
+import type { Database } from '../../../kernel/db/client.js';
+import type { ImportJobs } from '../infra/import-jobs.js';
+import type { SourceIcons } from '../infra/source-icon-store.js';
+import { notFound, type EventHub } from '../../../kernel/http/plumbing.js';
+import { commonResponses, errorSchema, idParams, nullableString, runDto, runSchema, uuid } from '../../../kernel/http/schemas.js';
 
 const settingsSchema = { type: 'object', required: ['importEnabled', 'importIntervalSeconds', 'nextImportAt', 'freshrssMarkRead'], properties: { importEnabled: { type: 'boolean' }, importIntervalSeconds: { type: 'integer' }, nextImportAt: nullableString, freshrssMarkRead: { type: 'boolean' } } } as const;
 const importSettingsBody = (row: { importEnabled: boolean; importIntervalSeconds: number; nextImportAt: Date | null; freshrssMarkRead: boolean }) =>
   ({ importEnabled: row.importEnabled, importIntervalSeconds: row.importIntervalSeconds, nextImportAt: row.nextImportAt?.toISOString() ?? null, freshrssMarkRead: row.freshrssMarkRead });
+export type FeedRouteDependencies = {
+  db: Database; pool: pg.Pool;
+  /** Import start for the configured FreshRSS context; absent until the queue is attached or without FreshRSS. */
+  imports?: { jobs: ImportJobs; contextId: string };
+  icons?: Pick<SourceIcons, 'get'>;
+};
+
 /** Feed sources and icons, import runs and import settings. */
-export function registerFeedRoutes(app: FastifyInstance, deps: HttpDependencies, events: EventHub) {
+export function registerFeedRoutes(app: FastifyInstance, deps: FeedRouteDependencies, events: EventHub) {
   const { send, broadcast } = events;
   const imports = new ImportStore(deps.db); const tasks = new TaskStore(deps.db);
   // Readable source names for the reader's filter and labels (no permission data).

@@ -3,9 +3,10 @@ import { ContentStore } from '../../src/server/modules/content/infra/content-sto
 import { PgBoss } from 'pg-boss';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
-import { ImportJobs, processAutomaticImportsOnce, runImport } from '../../src/server/adapters/postgres/import-jobs.js';
-import { provisionImportQueues } from '../../src/server/adapters/postgres/import-runner.js';
+import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
+import { ImportJobs, runImport } from '../../src/server/modules/feeds/infra/import-jobs.js';
+import { processAutomaticImportsOnce } from '../../src/server/modules/enrichment/infra/automatic-import-processing.js';
+import { provisionImportQueues } from '../../src/server/modules/feeds/infra/import-runner.js';
 import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';
 import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
 import { createArticleQualityClassifier } from '../../src/server/modules/content/application/classify-article-quality.js';

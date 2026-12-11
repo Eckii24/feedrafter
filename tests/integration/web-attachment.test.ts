@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';
-import { provisionImportQueues } from '../../src/server/adapters/postgres/import-runner.js';
+import { provisionImportQueues } from '../../src/server/modules/feeds/infra/import-runner.js';
 import { KARAKEEP_QUEUE } from '../../src/server/adapters/postgres/karakeep-jobs.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';

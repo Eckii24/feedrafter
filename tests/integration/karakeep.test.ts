@@ -6,7 +6,7 @@ import { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { KarakeepClient } from '../../src/server/adapters/karakeep/client.js';
 import { createDatabase } from '../../src/server/kernel/db/client.js';
-import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
+import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
 import { KARAKEEP_QUEUE, KarakeepJobs, recoverKarakeep, runKarakeep } from '../../src/server/adapters/postgres/karakeep-jobs.js';
 import { startRuntime } from '../helpers/runtime.js';
 import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';

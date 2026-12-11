@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createDatabase } from '../../src/server/kernel/db/client.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { CatalogStore } from '../../src/server/modules/catalog/infra/catalog-store.js';
-import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
+import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
 

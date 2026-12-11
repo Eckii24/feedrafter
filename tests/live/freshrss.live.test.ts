@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { FreshRssClient } from '../../src/server/adapters/freshrss/client.js';
+import { FreshRssClient } from '../../src/server/modules/feeds/infra/freshrss/client.js';
 import { liveConfig, pinnedTransport } from './safety.js';
 
 // Intentionally read-only: this cannot establish V5 acknowledgement compatibility.

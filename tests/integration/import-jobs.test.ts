@@ -5,21 +5,21 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase } from '../../src/server/kernel/db/client.js';
-import { ImportJobs } from '../../src/server/adapters/postgres/import-jobs.js';
-import { provisionImportQueues, recoverImports, startImportWorkers } from '../../src/server/adapters/postgres/import-runner.js';
-import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
+import { ImportJobs } from '../../src/server/modules/feeds/infra/import-jobs.js';
+import { provisionImportQueues, recoverImports, startImportWorkers } from '../../src/server/modules/feeds/infra/import-runner.js';
+import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
-import type { FreshRssEntry, FreshRssPort } from '../../src/server/ports/freshrss.js';
+import type { FeedEntry, FeedSource } from '../../src/server/modules/feeds/application/feed-source.js';
 
 const docker = (...args: string[]) => execFileSync('docker', ['--host', 'unix:///var/run/docker.sock', ...args], { encoding: 'utf8' }).trim();
 let container = '';
 let database: ReturnType<typeof createDatabase>;
 let boss: PgBoss;
 let databaseUrl: string;
-const clients = new Map<string, FreshRssPort>();
-const entry = (id: string): FreshRssEntry => ({ id, title: id, url: null, author: null, publishedAt: null, feedId: null, feedTitle: null });
+const clients = new Map<string, FeedSource>();
+const entry = (id: string): FeedEntry => ({ id, title: id, url: null, author: null, publishedAt: null, feedId: null, feedTitle: null });
 async function eventually(check: () => Promise<boolean>, timeout = 20000) {
   const until = Date.now() + timeout;
   while (Date.now() < until) { if (await check()) return; await delay(100); }
@@ -62,7 +62,7 @@ describe('real import coordinator', () => {
     const producer = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
       import { PgBoss } from 'pg-boss';
       import { createDatabase } from './src/server/kernel/db/client.ts';
-      import { ImportJobs } from './src/server/adapters/postgres/import-jobs.ts';
+      import { ImportJobs } from './src/server/modules/feeds/infra/import-jobs.ts';
       const db = createDatabase(process.env.TEST_DATABASE_URL);
       const boss = new PgBoss({ connectionString: process.env.TEST_DATABASE_URL });
       boss.on('error', () => {});
@@ -93,7 +93,7 @@ describe('real import coordinator', () => {
     const reads: string[] = [];
     const marks: string[] = [];
     const cursors: Array<string | undefined> = [];
-    const fake: FreshRssPort = {
+    const fake: FeedSource = {
       async listUnreadPage(cursor) {
         cursors.push(cursor);
         if (!cursor) return { items: [{ ...entry('first'), url: 'https://example.test/shared' }], continuation: 'next' };
@@ -193,7 +193,7 @@ describe('real import coordinator', () => {
     let entered = 0;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
-    const fake: FreshRssPort = {
+    const fake: FeedSource = {
       async listUnreadPage() { entered++; await gate; return { items: [], continuation: null }; },
       async getReadState() { throw new Error('Unexpected reconciliation'); },
       async markRead() { throw new Error('Unexpected acknowledgement'); },
@@ -272,7 +272,7 @@ describe('real import coordinator', () => {
     let firstScan = true;
     let attempts = 0;
     const queried: string[] = [];
-    const fake: FreshRssPort = {
+    const fake: FeedSource = {
       async listUnreadPage() { return { items: firstScan ? [entry('uncertain')] : [], continuation: null }; },
       async getReadState(ids) { queried.push(...ids); return new Map(ids.map((id) => [id, !firstScan])); },
       async markRead() { attempts++; throw new Error('Unknown mutation outcome'); },
@@ -384,7 +384,7 @@ describe('real import coordinator', () => {
     let waiting = true;
     let entered = false;
     let aborted = false;
-    const fake: FreshRssPort = {
+    const fake: FeedSource = {
       async listUnreadPage(_cursor, signal) {
         if (waiting) await new Promise<void>((_resolve, reject) => {
           entered = true;

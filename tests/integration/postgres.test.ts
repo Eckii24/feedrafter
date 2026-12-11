@@ -5,19 +5,19 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase } from "../../src/server/kernel/db/client.js";
 import { migrateDatabase } from "../../src/server/kernel/db/migrate.js";
-import { ImportStore } from "../../src/server/adapters/postgres/import-store.js";
+import { ImportStore } from "../../src/server/modules/feeds/infra/import-store.js";
 import { ReaderStore } from "../../src/server/adapters/postgres/reader-store.js";
 import { listReaderArticles } from "../../src/server/adapters/postgres/reader-query.js";
 import { buildHttpApp } from "../../src/server/http/app.js";
 import { TaskStore } from "../../src/server/kernel/queue/task-store.js";
-import type { FreshRssEntry } from "../../src/server/ports/freshrss.js";
-import { scanUnread } from "../../src/server/application/scan-unread.js";
+import type { FeedEntry } from "../../src/server/modules/feeds/application/feed-source.js";
+import { scanUnread } from "../../src/server/modules/feeds/application/scan-unread.js";
 
 const docker = (...args: string[]) => execFileSync("docker", ["--host", "unix:///var/run/docker.sock", ...args], { encoding: "utf8" }).trim();
 let container = "";
 let database: ReturnType<typeof createDatabase>;
 const now = new Date("2026-01-02T03:04:05Z");
-const entry: FreshRssEntry = {
+const entry: FeedEntry = {
   id: "tag:google.com,2005:reader/item/000000000000abcd",
   title: "First", url: "https://example.test/same", author: null,
   publishedAt: null, feedId: "feed/12345678901234567890", feedTitle: "Feed",

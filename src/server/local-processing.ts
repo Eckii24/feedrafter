@@ -9,7 +9,7 @@ import type { Database } from './kernel/db/client.js';
 import { startExplicitPreparationWorker } from './adapters/postgres/explicit-article-processing.js';
 import { recoverInterruptedSummaries, startSummaryWorker, SummaryRequests } from './adapters/postgres/summary-jobs.js';
 import { assertInferenceQueuesProvisioned, recoverInterruptedInference, startInferenceSweeper } from './adapters/postgres/inference-recovery.js';
-import { startAutomaticImportProcessing } from './adapters/postgres/import-jobs.js';
+import { startAutomaticImportProcessing } from './modules/enrichment/infra/automatic-import-processing.js';
 import { startScoreWorker } from './adapters/postgres/score-worker.js';
 import { PostgresUsageAdmissionStore } from './kernel/ai/usage-admission-store.js';
 import { createPublicWeb } from './kernel/net/request.js';

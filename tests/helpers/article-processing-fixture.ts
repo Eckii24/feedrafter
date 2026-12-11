@@ -6,7 +6,7 @@ import { PgBoss } from 'pg-boss';
 import { provisionArticleQueues, startArticleWorkers } from '../../src/server/adapters/postgres/article-worker.js';
 import { createDatabase } from '../../src/server/kernel/db/client.js';
 import { enqueueExplicitArticles, runNextExplicitPreparation } from '../../src/server/adapters/postgres/explicit-article-processing.js';
-import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
+import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { provisionScoreQueue, ScoreAdmission } from '../../src/server/adapters/postgres/score-admission.js';
 import { startScoreWorker } from '../../src/server/adapters/postgres/score-worker.js';

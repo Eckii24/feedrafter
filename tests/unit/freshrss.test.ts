@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { FreshRssClient } from '../../src/server/adapters/freshrss/client.js';
-import { sendExactReadAcknowledgement } from '../../src/server/adapters/freshrss/acknowledgement-protocol.js';
+import { FreshRssClient } from '../../src/server/modules/feeds/infra/freshrss/client.js';
+import { sendExactReadAcknowledgement } from '../../src/server/modules/feeds/infra/freshrss/acknowledgement-protocol.js';
 
 const baseUrl = 'https://reader.example/api/greader.php';
 

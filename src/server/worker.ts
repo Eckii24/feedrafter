@@ -1,10 +1,10 @@
 import { PgBoss } from 'pg-boss';
 import type pg from 'pg';
-import { FreshRssClient } from './adapters/freshrss/client.js';
+import { FreshRssClient } from './modules/feeds/index.js';
 import { KarakeepClient } from './adapters/karakeep/client.js';
 import { createDatabase } from './kernel/db/client.js';
-import { ImportStore } from './adapters/postgres/import-store.js';
-import { startImportWorkers } from './adapters/postgres/import-runner.js';
+import { ImportStore } from './modules/feeds/index.js';
+import { startImportWorkers } from './modules/feeds/index.js';
 import { recoverKarakeep, startKarakeepWorker } from './adapters/postgres/karakeep-jobs.js';
 import { startTagCleanup } from './modules/catalog/index.js';
 import { startWorkerHeartbeat, type ProcessingState } from './kernel/queue/worker-heartbeat.js';

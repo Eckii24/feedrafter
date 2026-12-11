@@ -1,8 +1,8 @@
 import { and, eq, sql } from "drizzle-orm";
-import { articleKindForUrl } from "../../modules/content/domain/article-kind.js";
-import type { FreshRssEntry, FreshRssSubscription } from "../../ports/freshrss.js";
-import type { Database } from "../../kernel/db/client.js";
-import { acknowledgements, appSettings, articleFeedContents, articles, importContexts, sources } from "../../kernel/db/schema/index.js";
+import { articleKindForUrl } from "../../content/index.js";
+import type { FeedEntry, FeedSubscription } from "../application/feed-source.js";
+import type { Database } from "../../../kernel/db/client.js";
+import { acknowledgements, appSettings, articleFeedContents, articles, importContexts, sources } from "../../../kernel/db/schema/index.js";
 
 export type ImportTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 export type ImportedArticleIdentity = { id: string; inserted: boolean };
@@ -17,20 +17,20 @@ export class ImportStore {
   }
 
   // A page commits article identities and acknowledgement intents atomically.
-  async importPage(contextId: string, entries: readonly FreshRssEntry[], importedAt: Date) {
+  async importPage(contextId: string, entries: readonly FeedEntry[], importedAt: Date) {
     return this.db.transaction((tx) => this.importPageInTransaction(tx, contextId, entries, importedAt));
   }
 
-  async importPageInTransaction(tx: ImportTransaction, contextId: string, entries: readonly FreshRssEntry[], importedAt: Date) {
+  async importPageInTransaction(tx: ImportTransaction, contextId: string, entries: readonly FeedEntry[], importedAt: Date) {
     return (await this.importPageWithIdentitiesInTransaction(tx, contextId, entries, importedAt)).map(article => article.id);
   }
 
-  async importPageWithIdentities(contextId: string, entries: readonly FreshRssEntry[], importedAt: Date): Promise<ImportedArticleIdentity[]> {
+  async importPageWithIdentities(contextId: string, entries: readonly FeedEntry[], importedAt: Date): Promise<ImportedArticleIdentity[]> {
     return this.db.transaction((tx) => this.importPageWithIdentitiesInTransaction(tx, contextId, entries, importedAt));
   }
 
   // `inserted` describes this occurrence, and is durable only if the transaction commits.
-  async importPageWithIdentitiesInTransaction(tx: ImportTransaction, contextId: string, entries: readonly FreshRssEntry[], importedAt: Date): Promise<ImportedArticleIdentity[]> {
+  async importPageWithIdentitiesInTransaction(tx: ImportTransaction, contextId: string, entries: readonly FeedEntry[], importedAt: Date): Promise<ImportedArticleIdentity[]> {
     // Merge takes this row exclusively before locking tags or articles.
     const epoch = await tx.execute(sql`select revision from catalog_epoch where id = 1 for share`);
     if (!epoch.rowCount) throw new Error("Missing catalog epoch");
@@ -70,7 +70,7 @@ export class ImportStore {
   }
 
   /** Feed title and icon key for sources that already exist; never creates a source. Returns the changed row count. */
-  async applySubscriptions(contextId: string, subscriptions: readonly FreshRssSubscription[]): Promise<number> {
+  async applySubscriptions(contextId: string, subscriptions: readonly FeedSubscription[]): Promise<number> {
     if (!subscriptions.length) return 0;
     const result = await this.db.execute(sql`update sources s set title = coalesce(v.title, s.title), icon_key = v."iconKey"
       from jsonb_to_recordset(${JSON.stringify(subscriptions)}::jsonb) as v("feedId" text, title text, "iconKey" text)
