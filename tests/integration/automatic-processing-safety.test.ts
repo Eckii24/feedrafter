@@ -7,8 +7,8 @@ import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.j
 import { ImportJobs, runImport } from '../../src/server/modules/feeds/infra/import-jobs.js';
 import { processAutomaticImportsOnce } from '../../src/server/modules/enrichment/infra/automatic-import-processing.js';
 import { provisionImportQueues } from '../../src/server/modules/feeds/infra/import-runner.js';
-import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';
-import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
+import { provisionArticleQueues } from '../../src/server/modules/enrichment/infra/article-worker.js';
+import { provisionScoreQueue } from '../../src/server/modules/enrichment/infra/score-admission.js';
 import { createArticleQualityClassifier } from '../../src/server/modules/content/application/classify-article-quality.js';
 
 it('parks a budget-denied import without draining the backlog and resumes it after the cooldown', async () => {

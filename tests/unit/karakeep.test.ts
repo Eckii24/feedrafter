@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { KarakeepClient } from '../../src/server/adapters/karakeep/client.js';
+import { KarakeepClient } from '../../src/server/modules/reading-list/infra/karakeep/client.js';
 
 const original = 'https://article.example/story?next=https%3A%2F%2Fevil.example%2F#part';
 const bookmark = { id: 'bookmark-1', content: { type: 'link', url: original } };

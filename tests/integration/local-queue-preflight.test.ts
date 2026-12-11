@@ -1,8 +1,8 @@
 import { PgBoss } from 'pg-boss';
 import { expect, it } from 'vitest';
-import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';
-import { assertLocalInferenceQueuesEmpty } from '../../src/server/adapters/postgres/local-queue-preflight.js';
-import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
+import { provisionArticleQueues } from '../../src/server/modules/enrichment/infra/article-worker.js';
+import { assertLocalInferenceQueuesEmpty } from '../../src/server/modules/enrichment/infra/local-queue-preflight.js';
+import { provisionScoreQueue } from '../../src/server/modules/enrichment/infra/score-admission.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 
 it('rejects missing queues and pending, scheduled, retrying or active inference jobs', async () => {

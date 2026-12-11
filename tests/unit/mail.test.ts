@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type pg from 'pg';
-import { MailStore } from '../../src/server/adapters/postgres/mail-store.js';
+import { MailStore } from '../../src/server/modules/mail/infra/mail-store.js';
 
 describe('mail acknowledgement retries', () => {
   it.each([

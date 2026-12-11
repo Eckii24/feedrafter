@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { PgBoss } from 'pg-boss';
 import { provisionImportQueues } from '../../src/server/modules/feeds/infra/import-runner.js';
-import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';
-import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
+import { provisionArticleQueues } from '../../src/server/modules/enrichment/infra/article-worker.js';
+import { provisionScoreQueue } from '../../src/server/modules/enrichment/infra/score-admission.js';
 import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { startRuntime } from '../helpers/runtime.js';

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { runDirectScoreTask } from '../../src/server/application/run-direct-score-task.js';
-import type { ScoreContextTask } from '../../src/server/application/process-context-chunks.js';
+import { runDirectScoreTask } from '../../src/server/modules/enrichment/application/run-direct-score-task.js';
+import type { ScoreContextTask } from '../../src/server/modules/enrichment/application/process-context-chunks.js';
 import { UsageAccountingError, UsageAttemptError, UsageService } from '../../src/server/kernel/ai/usage-service.js';
 import type { UsageAdmissionPort } from '../../src/server/kernel/ai/usage-port.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';

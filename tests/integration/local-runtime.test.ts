@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { PgBoss } from 'pg-boss';
 import { expect, it } from 'vitest';
-import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';
+import { provisionArticleQueues } from '../../src/server/modules/enrichment/infra/article-worker.js';
 import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
+import { provisionScoreQueue } from '../../src/server/modules/enrichment/infra/score-admission.js';
 import type { UsageService } from '../../src/server/kernel/ai/usage-service.js';
-import { buildApplication } from '../../src/server/composition-root.js';
+import { buildApplication } from '../../src/server/serve.js';
 import type { AppConfig } from '../../src/server/kernel/config/config.js';
 import { startRuntime } from '../helpers/runtime.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';

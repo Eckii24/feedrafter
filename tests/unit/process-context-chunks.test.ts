@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { prepareContext } from '../../src/server/application/prepare-context.js';
-import { processContextChunks, type ScoreContextTask } from '../../src/server/application/process-context-chunks.js';
+import { prepareContext } from '../../src/server/modules/enrichment/application/prepare-context.js';
+import { processContextChunks, type ScoreContextTask } from '../../src/server/modules/enrichment/application/process-context-chunks.js';
 import { UsageAttemptError } from '../../src/server/kernel/ai/usage-service.js';
 import type { AiPort, ClassificationRequest } from '../../src/server/kernel/ai/ai.js';
-import type { ScoreHandoff } from '../../src/server/adapters/postgres/score-handoff.js';
+import type { ScoreHandoff } from '../../src/server/modules/enrichment/infra/score-handoff.js';
 
 const count = (s: string) => Buffer.byteLength(s, 'utf8');
 const model = { model: { provider: 'fixture', model: 'test' }, limits: { contextTokens: 2000, outputTokens: 20, framingTokens: 10 }, countTokens: count };

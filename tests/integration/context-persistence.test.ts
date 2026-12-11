@@ -5,9 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { ContextStore } from '../../src/server/adapters/postgres/context-store.js';
+import { ContextStore } from '../../src/server/modules/enrichment/infra/context-store.js';
 import { ContentStore } from '../../src/server/modules/content/infra/content-store.js';
-import { prepareContext, type ContextInput } from '../../src/server/application/prepare-context.js';
+import { prepareContext, type ContextInput } from '../../src/server/modules/enrichment/application/prepare-context.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 
 const seed = async (database: Awaited<ReturnType<typeof createUsageDatabase>>) => {

@@ -1,15 +1,15 @@
 import { PgBoss } from 'pg-boss';
 import type pg from 'pg';
 import { FreshRssClient } from './modules/feeds/index.js';
-import { KarakeepClient } from './adapters/karakeep/client.js';
+import { KarakeepClient } from './modules/reading-list/index.js';
 import { createDatabase } from './kernel/db/client.js';
 import { ImportStore } from './modules/feeds/index.js';
 import { startImportWorkers } from './modules/feeds/index.js';
-import { recoverKarakeep, startKarakeepWorker } from './adapters/postgres/karakeep-jobs.js';
+import { recoverKarakeep, startKarakeepWorker } from './modules/reading-list/index.js';
 import { startTagCleanup } from './modules/catalog/index.js';
 import { startWorkerHeartbeat, type ProcessingState } from './kernel/queue/worker-heartbeat.js';
 import type { AppConfig } from './kernel/config/config.js';
-import { startLocalProcessing, type LocalOverrides } from './local-processing.js';
+import { startLocalProcessing, type LocalOverrides } from './modules/enrichment/index.js';
 
 /** Exclusive worker ownership: claims, inference recovery and the heartbeat assume a single writer. */
 export const WORKER_LOCK: number[] = [18420, 3];

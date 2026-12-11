@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
-import * as processing from '../../src/server/adapters/postgres/explicit-article-processing.js';
+import * as processing from '../../src/server/modules/enrichment/infra/explicit-article-processing.js';
 import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
 import { PostgresUsageAdmissionStore } from '../../src/server/kernel/ai/usage-admission-store.js';
 import { createArticleQualityClassifier } from '../../src/server/modules/content/application/classify-article-quality.js';

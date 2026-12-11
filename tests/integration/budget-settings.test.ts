@@ -2,12 +2,12 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { PostgresUsageAdmissionStore } from '../../src/server/kernel/ai/usage-admission-store.js';
-import { UsageStore } from '../../src/server/adapters/postgres/usage-store.js';
+import { UsageStore } from '../../src/server/modules/system/infra/usage-store.js';
 import { UsageService, type AttemptResult } from '../../src/server/kernel/ai/usage-service.js';
 import { ceilingsByBucket, type LocalCeilings } from '../../src/server/kernel/config/config.js';
 import type { ReservationIntent, TerminalUsage } from '../../src/server/kernel/ai/usage.js';
 import { buildHttpApp, type HttpDependencies } from '../../src/server/http/app.js';
-import { registerBudgetRoutes, type BucketCeilings } from '../../src/server/http/budgets.js';
+import { registerBudgetRoutes, type BucketCeilings } from '../../src/server/modules/system/http/budgets.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;

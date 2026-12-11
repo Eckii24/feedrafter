@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { categorize } from '../../src/server/application/categorize.js';
-import { assignTags } from '../../src/server/application/assign-tags.js';
+import { categorize } from '../../src/server/modules/enrichment/application/categorize.js';
+import { assignTags } from '../../src/server/modules/enrichment/application/assign-tags.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 
 const local = { kind: 'unverified' as const, model: { provider: 'local', model: 'm' }, limits: { contextTokens: 10000, outputTokens: 20, framingTokens: 10, maxRequestBytes: 9000 } };

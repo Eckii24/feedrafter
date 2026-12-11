@@ -7,8 +7,8 @@ import { ContentStore } from '../../src/server/modules/content/infra/content-sto
 import { ImportJobs, runImport } from '../../src/server/modules/feeds/infra/import-jobs.js';
 import { processAutomaticImportsOnce, recoverInterruptedAutomaticImports } from '../../src/server/modules/enrichment/infra/automatic-import-processing.js';
 import { createArticleQualityClassifier } from '../../src/server/modules/content/application/classify-article-quality.js';
-import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';
-import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
+import { provisionArticleQueues } from '../../src/server/modules/enrichment/infra/article-worker.js';
+import { provisionScoreQueue } from '../../src/server/modules/enrichment/infra/score-admission.js';
 import { provisionImportQueues } from '../../src/server/modules/feeds/infra/import-runner.js';
 
 it.each(['revision', 'ownership'] as const)('settles stale preparation only under its own fence (%s)', async change => {

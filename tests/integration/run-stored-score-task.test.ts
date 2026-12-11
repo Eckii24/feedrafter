@@ -4,10 +4,10 @@ import { createUsageDatabase } from '../helpers/usage-database.js';
 import { linkedScoreFixture } from '../helpers/linked-score-fixture.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ContentStore } from '../../src/server/modules/content/infra/content-store.js';
-import { ScoreStore } from '../../src/server/adapters/postgres/score-store.js';
-import { ScoreTaskInputStore } from '../../src/server/adapters/postgres/score-task-input-store.js';
+import { ScoreStore } from '../../src/server/modules/enrichment/infra/score-store.js';
+import { ScoreTaskInputStore } from '../../src/server/modules/enrichment/infra/score-task-input-store.js';
 import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
-import { runStoredScoreTask } from '../../src/server/application/run-stored-score-task.js';
+import { runStoredScoreTask } from '../../src/server/modules/enrichment/application/run-stored-score-task.js';
 import { UsageAttemptError } from '../../src/server/kernel/ai/usage-service.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 

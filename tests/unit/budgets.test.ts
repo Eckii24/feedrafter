@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bucketPolicies, maxBucketConcurrency, validateBudgetPatch } from '../../src/shared/budgets.js';
-import { utcDays } from '../../src/server/http/budgets.js';
+import { utcDays } from '../../src/server/modules/system/http/budgets.js';
 
 describe('validateBudgetPatch', () => {
   it('accepts a daily limit of at least 1, null for unlimited, and concurrency 1 to 8', () => {

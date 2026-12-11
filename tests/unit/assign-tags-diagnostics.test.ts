@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { assignTags } from '../../src/server/application/assign-tags.js';
+import { assignTags } from '../../src/server/modules/enrichment/application/assign-tags.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 
 const taskId = '12345678-1234-1234-1234-123456789abc';

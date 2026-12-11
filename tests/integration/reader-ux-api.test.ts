@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
-import { listReaderArticles } from '../../src/server/adapters/postgres/reader-query.js';
+import { listReaderArticles } from '../../src/server/modules/reader/infra/reader-query.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
 import type { FeedEntry } from '../../src/server/modules/feeds/application/feed-source.js';

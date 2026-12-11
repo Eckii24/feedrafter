@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { runStoredCategoryTask } from '../../src/server/application/run-stored-category-task.js';
-import { runStoredTagTask } from '../../src/server/application/run-stored-tag-task.js';
+import { runStoredCategoryTask } from '../../src/server/modules/enrichment/application/run-stored-category-task.js';
+import { runStoredTagTask } from '../../src/server/modules/enrichment/application/run-stored-tag-task.js';
 
 it.each(['category', 'tags'] as const)('%s rejects an unclaimable delivery before resolving configuration or loading inputs', async action => {
   const tasks = { claimTaskForAction: vi.fn().mockResolvedValue(null), updateOwnedTask: vi.fn() };

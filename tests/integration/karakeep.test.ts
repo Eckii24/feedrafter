@@ -4,12 +4,12 @@ import { createServer, type Server } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { KarakeepClient } from '../../src/server/adapters/karakeep/client.js';
+import { KarakeepClient } from '../../src/server/modules/reading-list/infra/karakeep/client.js';
 import { createDatabase } from '../../src/server/kernel/db/client.js';
 import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
-import { KARAKEEP_QUEUE, KarakeepJobs, recoverKarakeep, runKarakeep } from '../../src/server/adapters/postgres/karakeep-jobs.js';
+import { KARAKEEP_QUEUE, KarakeepJobs, recoverKarakeep, runKarakeep } from '../../src/server/modules/reading-list/infra/karakeep-jobs.js';
 import { startRuntime } from '../helpers/runtime.js';
-import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
+import { provisionScoreQueue } from '../../src/server/modules/enrichment/infra/score-admission.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 

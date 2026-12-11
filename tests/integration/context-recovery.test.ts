@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { ContextStore } from '../../src/server/adapters/postgres/context-store.js';
+import { ContextStore } from '../../src/server/modules/enrichment/infra/context-store.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { processContextChunks, type ScoreContextTask } from '../../src/server/application/process-context-chunks.js';
-import { runDirectScoreTask } from '../../src/server/application/run-direct-score-task.js';
+import { processContextChunks, type ScoreContextTask } from '../../src/server/modules/enrichment/application/process-context-chunks.js';
+import { runDirectScoreTask } from '../../src/server/modules/enrichment/application/run-direct-score-task.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 import { UsageAttemptError } from '../../src/server/kernel/ai/usage-service.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';

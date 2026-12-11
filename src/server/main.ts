@@ -1,12 +1,12 @@
 import { PgBoss } from 'pg-boss';
 import { loadConfig, loadServeConfig } from './kernel/config/config.js';
-import { buildApplication } from './composition-root.js';
+import { buildApplication } from './serve.js';
 import { createDatabase } from './kernel/db/client.js';
 import { migrateDatabase } from './kernel/db/migrate.js';
 import { provisionImportQueues } from './modules/feeds/index.js';
-import { KARAKEEP_QUEUE } from './adapters/postgres/karakeep-jobs.js';
-import { provisionScoreQueue } from './adapters/postgres/score-admission.js';
-import { provisionArticleQueues } from './adapters/postgres/article-worker.js';
+import { KARAKEEP_QUEUE } from './modules/reading-list/index.js';
+import { provisionScoreQueue } from './modules/enrichment/index.js';
+import { provisionArticleQueues } from './modules/enrichment/index.js';
 import { startWorker } from './worker.js';
 
 const commands = ['serve', 'worker', 'migrate'] as const;

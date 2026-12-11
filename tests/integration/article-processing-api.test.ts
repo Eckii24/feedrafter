@@ -54,7 +54,7 @@ it('exposes sanitized category and tag progress over real HTTP and emits task ch
 
 it('accepts explicit failed pipeline task over HTTP and fences repeat requests', async () => {
   const f = await articleProcessingFixture();
-  const { ArticleJobs } = await import('../../src/server/adapters/postgres/article-jobs.js');
+  const { ArticleJobs } = await import('../../src/server/modules/enrichment/infra/article-jobs.js');
   const app = await buildHttpApp({ ...f.database, origin: f.origin, trustedProxies: [], retryPipeline: (articleId, taskId) => new ArticleJobs(f.database.db, f.boss).retryFailedPipeline(articleId, taskId, new Date()) });
   try {
     await f.database.pool.query("update processing_tasks set state='failed',ended_at=now() where id=$1", [f.admitted.categoryTaskId]);
@@ -71,7 +71,7 @@ it('runs a recovered category chain through tags and scores with fake providers'
   const f = await articleProcessingFixture();
   try {
     await f.database.pool.query("update processing_tasks set state='failed',ended_at=now(),error_code='synthetic' where id=$1", [f.admitted.categoryTaskId]);
-    const { ArticleJobs } = await import('../../src/server/adapters/postgres/article-jobs.js');
+    const { ArticleJobs } = await import('../../src/server/modules/enrichment/infra/article-jobs.js');
     const retry = await new ArticleJobs(f.database.db, f.boss).retryFailedPipeline(f.article, f.admitted.categoryTaskId, new Date());
     if (retry.kind !== 'admitted') throw new Error(`retry ${retry.kind}`);
     await f.startWorkers();

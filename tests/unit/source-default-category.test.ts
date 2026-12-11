@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { categorize } from '../../src/server/application/categorize.js';
+import { categorize } from '../../src/server/modules/enrichment/application/categorize.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 
 const fallback = '00000000-0000-4000-8000-000000000001';

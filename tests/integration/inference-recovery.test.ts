@@ -3,9 +3,9 @@ import { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';
-import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
-import { assertInferenceQueuesProvisioned, recoverInterruptedInference, resumeDelayMs, retireOrphanedSteps, sweepInference } from '../../src/server/adapters/postgres/inference-recovery.js';
+import { provisionArticleQueues } from '../../src/server/modules/enrichment/infra/article-worker.js';
+import { provisionScoreQueue } from '../../src/server/modules/enrichment/infra/score-admission.js';
+import { assertInferenceQueuesProvisioned, recoverInterruptedInference, resumeDelayMs, retireOrphanedSteps, sweepInference } from '../../src/server/modules/enrichment/infra/inference-recovery.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;
 let boss: PgBoss;

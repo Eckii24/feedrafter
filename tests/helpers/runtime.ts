@@ -1,6 +1,6 @@
 import type { AppConfig, ServeConfig } from '../../src/server/kernel/config/config.js';
-import { buildApplication } from '../../src/server/composition-root.js';
-import type { LocalOverrides } from '../../src/server/local-processing.js';
+import { buildApplication } from '../../src/server/serve.js';
+import type { LocalOverrides } from '../../src/server/modules/enrichment/worker.js';
 import { startWorker, type WorkerHandle } from '../../src/server/worker.js';
 
 /** The web process view of a worker configuration: enablement and endpoints only, no secrets. */

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { prepareContext, type ContextInput } from '../../src/server/application/prepare-context.js';
+import { prepareContext, type ContextInput } from '../../src/server/modules/enrichment/application/prepare-context.js';
 
 const base = (): ContextInput => ({
   taskKind: 'scores', fields: { includeTitle: true, includeContent: true, includeCategory: false, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false },

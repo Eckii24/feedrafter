@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { PgBoss } from 'pg-boss';
 import { expect, it } from 'vitest';
-import { enqueueExplicitArticles, runNextExplicitPreparation } from '../../src/server/adapters/postgres/explicit-article-processing.js';
+import { enqueueExplicitArticles, runNextExplicitPreparation } from '../../src/server/modules/enrichment/infra/explicit-article-processing.js';
 import { startAutomaticImportProcessing } from '../../src/server/modules/enrichment/infra/automatic-import-processing.js';
 import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
-import { ScoreAdmission } from '../../src/server/adapters/postgres/score-admission.js';
+import { ScoreAdmission } from '../../src/server/modules/enrichment/infra/score-admission.js';
 import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
 import { articleProcessingFixture } from '../helpers/article-processing-fixture.js';
 

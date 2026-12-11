@@ -6,7 +6,7 @@ import { ContentStore, prepareArticle, QualityClassifierPause, type ArticleQuali
 import type { Database } from '../../../kernel/db/client.js';
 import { processingTasks } from '../../../kernel/db/schema/index.js';
 import type { PublicWeb } from '../../../kernel/net/public-web.js';
-import { ArticleJobs } from '../../../adapters/postgres/article-jobs.js';
+import { ArticleJobs } from './article-jobs.js';
 
 // Automatic processing of imported articles: the feeds import queues a `prepare` task per new
 // article (marker `automaticImport`); this pipeline driver claims, prepares and hands them off.

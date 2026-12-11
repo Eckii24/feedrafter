@@ -4,14 +4,14 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { linkedScoreFixture } from '../helpers/linked-score-fixture.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { ScoreTaskInputStore } from '../../src/server/adapters/postgres/score-task-input-store.js';
+import { ScoreTaskInputStore } from '../../src/server/modules/enrichment/infra/score-task-input-store.js';
 import { ContentStore } from '../../src/server/modules/content/infra/content-store.js';
 import { CatalogStore } from '../../src/server/modules/catalog/infra/catalog-store.js';
-import { ScoreStore } from '../../src/server/adapters/postgres/score-store.js';
+import { ScoreStore } from '../../src/server/modules/enrichment/infra/score-store.js';
 import { PreferenceStore } from '../../src/server/modules/preferences/infra/preference-store.js';
 import { TagMergeStore } from '../../src/server/modules/catalog/infra/tag-merge-store.js';
-import { processContextChunks } from '../../src/server/application/process-context-chunks.js';
-import { prepareContext, selectContext } from '../../src/server/application/prepare-context.js';
+import { processContextChunks } from '../../src/server/modules/enrichment/application/process-context-chunks.js';
+import { prepareContext, selectContext } from '../../src/server/modules/enrichment/application/prepare-context.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;

@@ -4,9 +4,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { CatalogStore } from '../../src/server/modules/catalog/infra/catalog-store.js';
 import { ContentStore } from '../../src/server/modules/content/infra/content-store.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { ScoreStore } from '../../src/server/adapters/postgres/score-store.js';
-import { ScoreTaskInputStore } from '../../src/server/adapters/postgres/score-task-input-store.js';
-import { registerModelRoutes } from '../../src/server/http/models.js';
+import { ScoreStore } from '../../src/server/modules/enrichment/infra/score-store.js';
+import { ScoreTaskInputStore } from '../../src/server/modules/enrichment/infra/score-task-input-store.js';
+import { registerModelRoutes } from '../../src/server/modules/system/http/models.js';
 import { modelRoleNames } from '../../src/shared/settings.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 

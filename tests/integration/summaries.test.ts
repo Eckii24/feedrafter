@@ -7,7 +7,7 @@ import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { SummaryStore } from '../../src/server/modules/summaries/infra/summary-store.js';
 import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
-import { MailStore } from '../../src/server/adapters/postgres/mail-store.js';
+import { MailStore } from '../../src/server/modules/mail/infra/mail-store.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import type { SummaryCandidate } from '../../src/server/modules/summaries/application/summarize-article.js';
 

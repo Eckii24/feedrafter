@@ -4,9 +4,9 @@ import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ContentStore } from '../../src/server/modules/content/infra/content-store.js';
 import { CatalogStore } from '../../src/server/modules/catalog/infra/catalog-store.js';
-import { CategoryTaskInputStore } from '../../src/server/adapters/postgres/category-task-input-store.js';
+import { CategoryTaskInputStore } from '../../src/server/modules/enrichment/infra/category-task-input-store.js';
 import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
-import { categorize } from '../../src/server/application/categorize.js';
+import { categorize } from '../../src/server/modules/enrichment/application/categorize.js';
 import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 
