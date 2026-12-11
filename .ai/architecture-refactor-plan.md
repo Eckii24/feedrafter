@@ -72,7 +72,7 @@ modules/:
 - system: `postgres/{activity-store,usage-store}`, `http/{budgets,models}`
 - chat: neu
 
-Web: `features/reader` (ArticleRow, ExpandedArticle, GroupedList, grouped, Toolbar, BulkBar, ActionBar, ViewSettings, filters, data, pull, ReaderHeader, MultiSelect, signals), `features/article` (ArticleContent, ArticleMenu, ArticleProcessing, ArticleScores, Summary, Markdown, markdown-parser, VideoPlayer, video, media, SourceIcon, formatScore, score-colors), `features/preferences` (VoteChips, Weighting, preferences), `features/reading-list` (useKarakeep → useReadingList), `features/settings` (*Settings, *Section, settings-ui, settings-logic, processing-logic, tag-policy-form), `features/activity`, `features/chat`, `lib/` (api, icons, Logo, MenuButton, format, labels, safe-link, theme, live, TagPicker). `App.tsx` bleibt Shell.
+Web (Slice 5): `features/reader` (Liste, Artikeldetails, Filter und gespeicherte Ansichten), `features/preferences` (VoteChips, Weighting, PreferenceExplanation, preferences), `features/reading-list` (useKarakeep), `features/settings` (Einstellungen außer Leseransichten), `features/activity` (Anzeige und Abruf des Aktivitätsstatus), `lib/` (api, icons, Logo, ActionBar, MenuButton, format, labels, safe-link, theme, live, TagPicker). `App.tsx`, `main.tsx` und `style.css` bleiben Shell.
 
 Risiken Slice 2/3: ~416 Importzeilen in 86 Testdateien; `vi.mock`-Stringpfad in `tests/unit/pi-codex-evidence-wire.test.ts:11`; Worker-Thread-URLs in `extract.ts:49-50`, `search.ts:68-69` (Worker-Dateien mitverschieben); Schemapfad `drizzle.config.ts:5`; Dockerfile/tsconfig.build Pfade prüfen.
 

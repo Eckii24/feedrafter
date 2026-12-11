@@ -48,8 +48,9 @@ Datenmodell, API, Jobzustände, Pilotlimits und Prüfplan sind in der [technisch
 
 - `src/server/main.ts` ist der CLI-Einstieg (`serve`, `worker`, `migrate`). `serve.ts` und `http/app.ts` verbinden HTTP-Routen mit Enqueue-Diensten; `worker.ts` hält den exklusiven Lock und startet die Module. `queues.ts` provisioniert die Modul-Queues ausschließlich bei `migrate`, unabhängig von aktivierten Diensten.
 - `src/server/kernel/`: gemeinsame Konfiguration, Datenbank, Queue/Tasks, KI/Nutzung, Netzwerk, Uhr und HTTP-Plumbing. Kein Import von Feature-Modulen.
-- `src/server/modules/<modul>/`: `domain/`, `application/`, `infra/` und `http/` nach Bedarf. Andere Module und Einstiegspunkte greifen nur über `index.ts` zu. Module importieren keine Einstiegspunkte. `src/shared/` enthält gemeinsame Verträge; die Web-App liegt unter `src/web/`.
+- `src/server/modules/<modul>/`: `domain/`, `application/`, `infra/` und `http/` nach Bedarf. Andere Module und Einstiegspunkte greifen nur über `index.ts` zu. Module importieren keine Einstiegspunkte. `src/shared/` enthält gemeinsame Verträge.
 - Erlaubte direkte Modulimporte (zusätzlich zu Kernel und Shared): `content → catalog`; `feeds → catalog, content`; `summaries → catalog`; `enrichment → catalog, content, preferences, summaries`; `reading-list → reader`; `mail → reader`; `system → catalog`. `catalog`, `preferences` und `reader` importieren keine anderen Module. `tests/unit/architecture.test.ts` prüft die Grenzen.
+- `src/web/`: `main.tsx`, `App.tsx` und `style.css` bilden die App-Shell. `features/` bündelt Reader und Artikeldetails (`reader`), Präferenzen (`preferences`), Karakeep (`reading-list`), Aktivität (`activity`) und Einstellungen (`settings`); `lib/` enthält gemeinsam genutzte Komponenten und Hilfsfunktionen.
 
 ## 5 · Persistenzzugriff und Migrationen
 

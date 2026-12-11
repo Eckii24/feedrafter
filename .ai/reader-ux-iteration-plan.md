@@ -10,7 +10,7 @@ Three slices, implemented in parallel worktrees, integrated afterwards:
 - B (reader UI): `feat/ux-reader`
 - C (settings UI): `feat/ux-settings`
 
-Shared pieces already on the base commit: `src/web/ActionBar.tsx` (fixed bottom action bar with in-flow spacer), `E2E_PORT` env var in `playwright.config.ts`.
+Shared pieces already on the base commit: `src/web/lib/ActionBar.tsx` (fixed bottom action bar with in-flow spacer), `E2E_PORT` env var in `playwright.config.ts`.
 
 ## API contract (A implements; B and C code against it)
 

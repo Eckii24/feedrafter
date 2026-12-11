@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { youtubeStartSeconds } from '../../src/shared/youtube.js';
-import { youtubeEmbedUrl } from '../../src/web/video.js';
+import { youtubeEmbedUrl } from '../../src/web/features/reader/video.js';
 
 describe('YouTube embed', () => {
   it.each([

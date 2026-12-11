@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changedParts, changedSections, choiceOf, clearParts, clearSaved, overrideOf, parseOffset, without } from '../../src/web/settings-logic.js';
+import { changedParts, changedSections, choiceOf, clearParts, clearSaved, overrideOf, parseOffset, without } from '../../src/web/features/settings/settings-logic.js';
 
 const saved = { defaultCategory: { id: 'c1', label: 'Tech', archivedAt: null }, defaultTags: [{ id: 't1', label: 'A', archivedAt: null }], manualOffset: 1.5 };
 
@@ -59,8 +59,8 @@ describe('catalog settings logic', () => {
 
 describe('reader view description', () => {
   it('names status, filters and sort in one line', async () => {
-    const { describeFilters } = await import('../../src/web/filters.js');
-    const { defaultFilters } = await import('../../src/web/filters.js');
+    const { describeFilters } = await import('../../src/web/features/reader/filters.js');
+    const { defaultFilters } = await import('../../src/web/features/reader/filters.js');
     expect(describeFilters(defaultFilters, () => undefined)).toBe('Ungelesen · Datum absteigend');
     expect(describeFilters({ ...defaultFilters, read: 'favorites', tags: ['a', 'b'], sources: ['s'], sort: 'score', scoreId: 'x', direction: 'asc' }, () => 'Relevanz'))
       .toBe('Favoriten · 1 Quelle · 2 Schlagwörter · Bewertung Relevanz aufsteigend');

@@ -8,7 +8,7 @@ Persönliche Gewichte für Quelle, Kategorie und Tags speisen sich nicht nur aus
 
 ## Ist-Stand (geprüft)
 
-- Votes nur pro Ziel: `tag_votes`, `source_votes`, `category_votes` (−1/0/1, `voted_at`), UI `src/web/VoteChips.tsx`.
+- Votes nur pro Ziel: `tag_votes`, `source_votes`, `category_votes` (−1/0/1, `voted_at`), UI `src/web/features/preferences/VoteChips.tsx`.
 - `weight()` in `src/server/domain/preferences.ts`: `manual_offset` + Σ Vote · 2^(−Alter/Halbwertszeit), unbegrenzt. Halbwertszeit in `app_settings.preference_half_life_days` (Default 90).
 - Gewichtsberechnung dreifach: `preference-store.ts` (Chips), `preference-admin-store.ts` (Einstellungsliste, SQL-Sortierung + Cursor), `score-task-input-store.ts` (LLM-Eingabe).
 - LLM-State: `tagWeights: [{tag, weight}]`, `sourceWeight`, `categoryWeight` (`application/prepare-context.ts`); Instruktionen `renderScoreRequest` in `application/score-context-request.ts`.

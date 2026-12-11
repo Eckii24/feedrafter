@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { modelRoleNames } from '../../src/shared/settings.js';
-import { budgetChanged, budgetPatch, ceilingText, concurrencyField, convertInterval, dailyField, dayLabel, effectiveText, importChanged, importPatch, intervalSeconds, intervalText, splitInterval, modelChanged, modelChoice, modelKey, modelProblem, modelRestore, modelTarget, modelText, modelTexts, restartText, type Budget, type ImportSettings, type ModelItem } from '../../src/web/processing-logic.js';
+import { budgetChanged, budgetPatch, ceilingText, concurrencyField, convertInterval, dailyField, dayLabel, effectiveText, importChanged, importPatch, intervalSeconds, intervalText, splitInterval, modelChanged, modelChoice, modelKey, modelProblem, modelRestore, modelTarget, modelText, modelTexts, restartText, type Budget, type ImportSettings, type ModelItem } from '../../src/web/features/settings/processing-logic.js';
 
 const budget = (overrides: Partial<Budget> = {}): Budget => ({
   bucket: 'automatic', dailyRequests: 250, concurrency: 1, dailyEditable: true, concurrencyEditable: true, inUse: true, serverCeiling: null,

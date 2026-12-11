@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { signalCount, signedContribution, signedPreference } from '../../src/web/format.js';
+import { signalCount, signedContribution, signedPreference } from '../../src/web/lib/format.js';
 
 describe('preferences and contributions', () => {
   it('shows a preference with two German decimals and an explicit sign', () => {

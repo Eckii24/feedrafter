@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { safeLink } from '../../src/web/safe-link.js';
-import { parseMarkdown, type Block, type Inline, type List } from '../../src/web/markdown-parser.js';
+import { safeLink } from '../../src/web/lib/safe-link.js';
+import { parseMarkdown, type Block, type Inline, type List } from '../../src/web/features/reader/markdown-parser.js';
 
 const parse = (text: string) => parseMarkdown(text, safeLink);
 /** Plain text of inline nodes, so list and nesting assertions stay short. */

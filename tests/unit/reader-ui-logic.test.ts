@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { activitySummary } from '../../src/web/activity.js';
-import { defaultFilters, describeFilters, filterApplied, filtersFromSearch, filtersToSearch, normalizeFilters, sameFilters, toggleFilters } from '../../src/web/filters.js';
+import { activitySummary } from '../../src/web/features/activity/activity.js';
+import { defaultFilters, describeFilters, filterApplied, filtersFromSearch, filtersToSearch, normalizeFilters, sameFilters, toggleFilters } from '../../src/web/features/reader/filters.js';
 import { bandRange, defaultScoreThresholds, parseGroupKey, scoreBand, validThresholds } from '../../src/shared/grouping.js';
-import { relativeTime } from '../../src/web/format.js';
+import { relativeTime } from '../../src/web/lib/format.js';
 
 const idle = { worker: { state: 'online' as const }, counts: { running: 0, queued: 0, waiting: 0, paused: 0 } };
 
@@ -65,7 +65,7 @@ describe('saved view filters', () => {
 
 describe('pull to refresh', () => {
   it('damps the finger movement, ignores upward drags and caps the distance', async () => {
-    const { pullDistance, pullThreshold } = await import('../../src/web/pull.js');
+    const { pullDistance, pullThreshold } = await import('../../src/web/features/reader/pull.js');
     expect(pullDistance(-30)).toBe(0);
     expect(pullDistance(100)).toBe(50);
     expect(pullDistance(100)).toBeLessThan(pullThreshold);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_TAG_POLICY, tagPolicyProblem } from '../../src/shared/tag-policy.js';
-import { catalogFill, policyDirty, readPolicyDraft, shownValue } from '../../src/web/tag-policy-form.js';
+import { catalogFill, policyDirty, readPolicyDraft, shownValue } from '../../src/web/features/settings/tag-policy-form.js';
 
 const saved = DEFAULT_TAG_POLICY;
 
