@@ -1,26 +1,22 @@
 import type { FastifyInstance } from 'fastify';
-import { listReaderArticles, listReaderGroups, InvalidCursor, MAX_READER_GROUPS, type ReaderQuery } from '../infra/reader-query.js';
+import { listReaderGroups, InvalidCursor, MAX_READER_GROUPS, type ReaderQuery } from '../infra/reader-query.js';
 import { ReaderSettingsStore, readScoreColors, writeScoreColors, type ReaderSettings } from '../infra/reader-settings-store.js';
 import { ReaderStore } from '../infra/reader-store.js';
 import { ReaderViewStore, MAX_READER_VIEWS, type ReaderViewFilters } from '../infra/reader-view-store.js';
-import { groupByValues, groupKeyPattern, scoreColorPattern, validColors, validThresholds, type GroupBy, type ScoreThresholds } from '../../../../shared/grouping.js';
+import { groupByValues, scoreColorPattern, validColors, validThresholds, type GroupBy, type ScoreThresholds } from '../../../../shared/grouping.js';
 import type pg from 'pg';
 import type { Database } from '../../../kernel/db/client.js';
 import { notFound, type EventHub } from '../../../kernel/http/plumbing.js';
+import { bindReadOperation } from '../../../kernel/http/operations.js';
+import type { createArticleOperations } from './article-operations.js';
 import { articleDto, articleSchema } from './article-schema.js';
 import { commonResponses, errorSchema, idParams, nullableString, okResponse, uuid, uuidList, uuidPattern } from '../../../kernel/http/schemas.js';
 
-const categoryRef = { type: 'object', required: ['id', 'label'], properties: { id: uuid, label: { type: 'string' } } } as const;
-const articleReadSchema = { ...articleSchema, required: [...articleSchema.required, 'hasSummary', 'hasFeedback', 'karakeepState'], properties: { ...articleSchema.properties, karakeepState: { enum: ['none', 'pending', 'saved', 'uncertain'], description: 'Karakeep request of the article: none, queued/running, confirmed saved, or needs a manual check' }, hasFeedback: { type: 'boolean', description: 'At least one saved non-neutral vote on a tag, the source or a category (current or detached)' }, hasSummary: { type: 'boolean', description: 'A saved summary exists, even if it is limited or outdated' } } } as const;
-const articleListItemSchema = { ...articleReadSchema, required: [...articleReadSchema.required, 'category'], properties: { ...articleReadSchema.properties, category: { oneOf: [{ type: 'null' }, categoryRef] } } } as const;
 /** Article list, groups and state, implicit open signals, reader settings, score colours and saved views. */
-export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database; pool: pg.Pool }, events: EventHub) {
+export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database; pool: pg.Pool }, events: EventHub, operations: ReturnType<typeof createArticleOperations>) {
   const { broadcast } = events;
   const reader = new ReaderStore(deps.db);
-  app.get<{ Querystring: ReaderQuery }>('/api/v1/articles', { schema: { querystring: { type: 'object', additionalProperties: false, properties: {
-    read: { enum: ['unread', 'read', 'all'], default: 'unread' }, sort: { enum: ['date', 'title', 'score'], default: 'date' }, direction: { enum: ['asc', 'desc'], default: 'desc' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, source: uuidList('Articles from any of these sources'), scoreId: { ...uuid, description: 'Required for score sort; must identify an active, non-deleted score' }, kind: { enum: ['article', 'video'] }, title: { type: 'string', minLength: 1, maxLength: 200 }, cursor: { type: 'string', minLength: 1, maxLength: 4096 }, offset: { type: 'integer', minimum: 0, maximum: 1000000, description: 'Skip this many matches (not combinable with cursor)' }, favorite: { type: 'boolean', description: 'Only true filters, independent of read state' }, feedback: { type: 'boolean', description: 'Filter by presence (true) or absence (false) of a non-neutral vote' }, tag: uuidList('Articles carrying any of these tags'), category: uuidList('Articles in any of these categories'), summary: { type: 'boolean', description: 'Filter by presence (true) or absence (false) of a saved summary' },
-    group: { type: 'string', pattern: groupKeyPattern, description: 'Only the articles of one group from /api/v1/article-groups (its key)' },
-  } }, response: { 200: { type: 'object', required: ['items', 'nextCursor', 'total'], properties: { items: { type: 'array', items: articleListItemSchema }, nextCursor: nullableString, total: { type: 'integer', minimum: 0, description: 'All articles matching the filters' } } }, ...commonResponses } } }, async request => listReaderArticles(deps.db, request.query));
+  bindReadOperation(app, '/api/v1/articles', 'querystring', operations.search);
   // Groups of the filtered reader list with article counts over the whole result; each group is then listed with `group=<key>`.
   app.get<{ Querystring: Omit<ReaderQuery, 'sort' | 'direction' | 'limit' | 'cursor' | 'scoreId' | 'group'> & { by: GroupBy; scoreId?: string } }>('/api/v1/article-groups', { schema: { querystring: { type: 'object', additionalProperties: false, required: ['by'], properties: {
     by: { enum: [...groupByValues] }, scoreId: { ...uuid, description: 'Required for by=score: an active score whose value bands (70–100, 40–69, 0–39, none) are the groups' },
@@ -30,7 +26,7 @@ export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database;
     if ((by === 'score') !== (scoreId !== undefined)) throw new InvalidCursor('scoreId is required for by=score and only allowed there');
     return listReaderGroups(deps.db, { ...filters, by, ...(scoreId ? { scoreId } : {}) });
   });
-  app.get<{ Params: { id: string } }>('/api/v1/articles/:id', { schema: { params: idParams, response: { 200: articleReadSchema, ...commonResponses } } }, async (request, reply) => { const row = await reader.getArticle(request.params.id); return row ? { ...articleDto(row), hasSummary: row.hasSummary, hasFeedback: row.hasFeedback, karakeepState: row.karakeepState } : reply.code(404).send(notFound(request.id)); });
+  bindReadOperation(app, '/api/v1/articles/:id', 'params', operations.get);
   const readerSettingsSchema = { type: 'object', additionalProperties: false, required: ['read', 'sort', 'scoreId', 'direction'], properties: { read: { enum: ['unread', 'all', 'read', 'favorites'] }, sort: { enum: ['date', 'title', 'score'] }, scoreId: { type: ['string', 'null'], format: 'uuid' }, direction: { enum: ['desc', 'asc'] } } } as const;
   const readerSettings = new ReaderSettingsStore(deps.pool);
   // Score colours: four ascending lower bounds (0 < a < b < c < d <= 100) of the colour levels 1–4, also the score bands of

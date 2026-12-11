@@ -7,7 +7,8 @@ import { registerEnrichmentRoutes, type EnrichmentRouteDependencies } from '../m
 import { registerFeedRoutes, type FeedRouteDependencies } from '../modules/feeds/index.js';
 import { registerMailRoutes } from '../modules/mail/index.js';
 import { registerPreferenceRoutes } from '../modules/preferences/index.js';
-import { registerReaderRoutes } from '../modules/reader/index.js';
+import { registerOperationCatalogRoute } from '../kernel/http/operations.js';
+import { createArticleOperations, registerReaderRoutes } from '../modules/reader/index.js';
 import { registerReadingListRoutes, type ReadingListRouteDependencies } from '../modules/reading-list/index.js';
 import { registerSummaryRoutes, type SummaryRouteDependencies } from '../modules/summaries/index.js';
 import { registerSystemRoutes, type SystemRouteDependencies } from '../modules/system/index.js';
@@ -33,7 +34,9 @@ export async function buildHttpApp(deps: HttpDependencies) {
   // Pass the same dependencies to each module: queue commands can attach after routes are registered.
   registerCatalogRoutes(app, deps, events);
   registerSystemRoutes(app, deps, events, migrationVersion, () => !!deps.scoreAdmission && !deps.summaries);
-  registerReaderRoutes(app, deps, events);
+  const articleOperations = createArticleOperations(deps.db);
+  registerOperationCatalogRoute(app, Object.values(articleOperations));
+  registerReaderRoutes(app, deps, events, articleOperations);
   registerEnrichmentRoutes(app, deps);
   registerSummaryRoutes(app, deps);
   registerFeedRoutes(app, deps, events);

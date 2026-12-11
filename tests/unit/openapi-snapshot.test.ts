@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildHttpApp, type HttpDependencies } from '../../src/server/http/app.js';
+import { createArticleOperations } from '../../src/server/modules/reader/index.js';
+import { InvalidOperationInput } from '../../src/server/kernel/operations.js';
 
 // Building the app touches no database; routes are registered unconditionally, so the document does not depend on optional deps.
 const deps = { db: {}, pool: { query: async () => { throw new Error('unexpected database access'); } }, origin: 'http://localhost:3000', trustedProxies: [] } as unknown as HttpDependencies;
@@ -10,6 +12,21 @@ function canonical(value: unknown): unknown {
   if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical((value as Record<string, unknown>)[key])]));
   return value;
 }
+
+describe('Operation catalog', () => {
+  it('lists only registered read operations and rejects invalid direct inputs before database access', async () => {
+    const app = await buildHttpApp(deps);
+    try {
+      const response = await app.inject({ url: '/api/v1/operations', headers: { host: 'localhost:3000' } });
+      expect(response.statusCode).toBe(200);
+      const operations = createArticleOperations(deps.db);
+      expect(response.json()).toEqual({ items: Object.values(operations).map(({ name, description, safety, input, output }) => ({ name, description, safety, input, output })) });
+      await expect(operations.get.execute({ id: 'invalid id' })).rejects.toBeInstanceOf(InvalidOperationInput);
+      await expect(operations.search.execute({ limit: '1' })).rejects.toBeInstanceOf(InvalidOperationInput);
+      await expect(operations.search.execute({ unknown: true })).rejects.toBeInstanceOf(InvalidOperationInput);
+    } finally { await app.close(); }
+  });
+});
 
 describe('OpenAPI wire contract', () => {
   it('matches the committed snapshot (update deliberately with `vitest -u` only for an intended API change)', async () => {
