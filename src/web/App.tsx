@@ -10,7 +10,7 @@ import { ExpandedArticle } from './features/reader/ExpandedArticle';
 import { BulkBar } from './features/reader/BulkBar';
 import { useGroupedList } from './features/reader/grouped';
 import { GroupedList, useCollapsedGroups } from './features/reader/GroupedList';
-import { ListChecksIcon, RefreshIcon } from './lib/icons';
+import { BookmarkIcon, ListChecksIcon, RefreshIcon } from './lib/icons';
 import { pullThreshold, usePullToRefresh } from './features/reader/pull';
 import { ReaderHeader } from './features/reader/ReaderHeader';
 import { SettingsPage } from './features/settings/SettingsPage';
@@ -19,7 +19,7 @@ import { useTheme } from './lib/theme';
 import { Toolbar } from './features/reader/Toolbar';
 import { defaultFilters, message, pageSize, sameFilters, toggleFilters, useArticleList, useCatalogOptions, useListScores, useReaderViews, useScoreOptions, useScoreThresholds, useSources, type Filters, type OnFilter, type PagePosition, type ReaderView } from './features/reader/data';
 import { useLiveUpdates, useOnline, type Changes } from './lib/live';
-import { useKarakeep } from './features/reading-list/useKarakeep';
+import { useReadingList } from './features/reading-list/useReadingList';
 
 type View = 'reader' | 'settings';
 /** The page shown: jumped to by number (`page` at `offset`), then followed by `cursors` pages ("Weiter"). */
@@ -66,14 +66,25 @@ export default function App() {
   const [listStale, setListStale] = useState(false);
   const [importing, setImporting] = useState(false);
   const reader = view === 'reader';
+  const [nativeView, setNativeView] = useState(false);
+  const [nativeTitle, setNativeTitle] = useState('');
+  const [nativeFilters, setNativeFilters] = useState<Filters>({ ...defaultFilters, read: 'all' });
+  const readingList = useReadingList(online, (id, backend, saved) => {
+    if (backend === 'karakeep') patchArticle(id, { isRead: true });
+    else {
+      patchArticle(id, { readingListState: saved ? 'saved' : 'none' });
+      if (!saved && nativeView) { setPaging(firstPage); setReload(n => n + 1); setExpandedId(null); }
+    }
+  }, setError);
+  const showNative = nativeView && readingList.backend === 'native';
   // 400: an expired cursor restarts at page one; a score that is no longer active is re-read (the fallback below resets the sort).
-  const grouping = filters.group !== '';
-  const list = useArticleList(filters, position, online && reader && defaultsApplied && !grouping, reload, (sort, hadCursor) => {
+  const grouping = !showNative && filters.group !== '';
+  const list = useArticleList(showNative ? nativeFilters : filters, position, online && reader && defaultsApplied && !grouping, reload, (sort, hadCursor) => {
     if (sort === 'score') setOptionsVersion(n => n + 1);
     if (hadCursor) { setPaging(firstPage); setNotice('Die Seitenangabe ist abgelaufen. Erste Seite wird angezeigt.'); }
-  });
+  }, showNative);
   // Grouped: one card per group, each loading its own articles; a 400 re-reads the scores (the fallback below ungroups).
-  const grouped = useGroupedList(filters, online && reader && defaultsApplied, reload, () => setOptionsVersion(n => n + 1));
+  const grouped = useGroupedList(filters, online && reader && defaultsApplied && !showNative, reload, () => setOptionsVersion(n => n + 1));
   const collapsedGroups = useCollapsedGroups(filters);
   // With tag groups the same article can be shown twice; only the copy in this group is expanded.
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
@@ -89,8 +100,6 @@ export default function App() {
   const scoreOptions = useScoreOptions(online && reader, optionsVersion);
   const thresholds = useScoreThresholds(online && reader, optionsVersion);
   const catalog = useCatalogOptions(online && reader, optionsVersion);
-  // The server marks an article read when it accepts a Karakeep request; mirror that in the row.
-  const karakeep = useKarakeep(online, id => patchArticle(id, { isRead: true }));
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // Selection mode: rows show checkboxes and a click selects instead of opening; the bulk bar is shown.
   const [selecting, setSelecting] = useState(false);
@@ -165,6 +174,7 @@ export default function App() {
   /** From the settings: the reader with every article (read or not) matching `next`, e.g. one source. */
   function showArticles(next: Partial<Filters>) {
     const target = { ...defaultFilters, read: 'all' as const, ...next };
+    setNativeView(false);
     setFilters(target);
     setViewId(views.views.find(view => sameFilters(view.filters, target))?.id ?? null);
     setPaging(firstPage); setNotice('');
@@ -184,6 +194,7 @@ export default function App() {
   }
   /** Toggles filters from a chip: applies `next`, or clears it when already applied. Always restarts at the first page. */
   const onFilter: OnFilter = next => {
+    setNativeView(false);
     setFilters(current => ({ ...current, ...toggleFilters(current, next) }));
     setPaging(firstPage);
     setNotice('');
@@ -202,7 +213,7 @@ export default function App() {
     const fresh = await Promise.all(rowIds.map(id => request<Article>(`/api/v1/articles/${encodeURIComponent(id)}`).catch(() => null)));
     const byId = new Map(fresh.flatMap(article => article ? [[article.id, article] as const] : []));
     if (byId.size === 0) return;
-    for (const next of byId.values()) patchArticle(next.id, { isRead: next.isRead, isFavorite: next.isFavorite, mailState: next.mailState, hasSummary: next.hasSummary, hasFeedback: next.hasFeedback });
+    for (const next of byId.values()) patchArticle(next.id, { isRead: next.isRead, isFavorite: next.isFavorite, mailState: next.mailState, hasSummary: next.hasSummary, hasFeedback: next.hasFeedback, karakeepState: next.karakeepState, readingListState: next.readingListState });
   }
   function patchArticle(id: string, patch: Partial<Article>) {
     list.setPage(current => current && { ...current, items: current.items.map(item => item.id === id ? { ...item, ...patch } : item) });
@@ -293,30 +304,43 @@ export default function App() {
     }
   }
 
-  if (view === 'settings') return <div className="min-h-screen bg-slate-100 text-slate-900"><SettingsPage online={online} onBack={backToReader} onShowArticles={showArticles} theme={theme} onTheme={setTheme} /></div>;
+  function toggleNativeView() {
+    setNativeView(!showNative);
+    setPaging(firstPage); setExpandedId(null); setError(''); setNotice('');
+    stopSelecting();
+  }
+
+  if (view === 'settings') return <div className="min-h-screen bg-slate-100 text-slate-900"><SettingsPage online={online} onBack={backToReader} onShowArticles={showArticles} theme={theme} onTheme={setTheme}
+    readingList={{ ...readingList, setConfig: config => { readingList.setConfig(config); setNativeView(false); setPaging(firstPage); setReload(n => n + 1); } }} /></div>;
 
   const visibleGroups = (grouped.groups ?? []).filter(group => group.count > 0);
   const allCollapsed = visibleGroups.length > 0 && visibleGroups.every(group => collapsedGroups.collapsed.has(group.key));
   const totalPages = page?.total === undefined ? null : Math.max(1, Math.ceil(page.total / pageSize));
   const emptyList = <div className="mt-3 flex flex-col items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-surface p-6 text-center text-slate-600">
     <Logo className="size-10 opacity-60" />
-    <p>Keine passenden Artikel. Ändere Suche oder Filter oder importiere neue Artikel.</p>
+    <p>{showNative ? (nativeFilters.title ? 'Keine passenden Artikel in der Leseliste.' : 'Noch keine Artikel in der Leseliste.') : 'Keine passenden Artikel. Ändere Suche oder Filter oder importiere neue Artikel.'}</p>
   </div>;
   /** One list row; `group` is the group it is shown in (grouped list) or null (one page). */
   function row(item: Article, group: string | null) {
     const expanded = expandedId === item.id && expandedGroup === group;
     const scores = group === null ? listScores.scores[item.id] : grouped.scores[item.id];
+    const saveState = readingList.stateOf(item);
+    const canSave = readingList.canSave(item);
+    const rowFilters = showNative ? nativeFilters : filters;
     return <ArticleRow key={group === null ? item.id : `${group}:${item.id}`} domId={group === null ? item.id : `${group.replace(/[^a-zA-Z0-9-]/g, '-')}-${item.id}`}
       article={item} expanded={expanded} online={online} busy={!!busy[item.id]}
-      sourceName={sourceName(item.sourceId)} sourceIcon={sourceIcon(item.sourceId)} filters={filters} onFilter={onFilter}
+      sourceName={sourceName(item.sourceId)} sourceIcon={sourceIcon(item.sourceId)} filters={rowFilters} onFilter={onFilter}
       scores={scores} scoresFailed={group === null ? listScores.failed : grouped.scoresFailed} definitions={scoreOptions.active} thresholds={thresholds}
       onToggle={id => toggleExpanded(id, group)} onRead={article => void toggleRead(article)} onFavorite={article => void toggleFavorite(article)} onMail={article => void toggleMail(article)}
       selecting={selecting} selected={selected.has(item.id)} onSelect={selectArticle}
       onChanged={article => { if (expanded) setToken(n => n + 1); void refreshRows([article.id]); }}
-      karakeep={karakeep.available || karakeep.stateOf(item) !== 'none' ? { state: karakeep.stateOf(item), canSave: karakeep.canSave(item), busy: !!karakeep.submitting[item.id], onSave: article => void karakeep.save(article.id) } : undefined}>
+      readingList={readingList.available || saveState !== 'none' ? { state: saveState, canSave, busy: !!readingList.submitting[item.id],
+        hint: readingList.backend === 'karakeep' ? (canSave ? 'Karakeep markiert den Artikel als gelesen' : 'Keine geeignete Adresse für Karakeep') : undefined,
+        onSave: article => { setError(''); void readingList.save(article.id); },
+        onRemove: readingList.backend === 'native' && saveState === 'saved' ? article => { setError(''); void readingList.remove(article.id); } : undefined } : undefined}>
       {actions => expanded && <ExpandedArticle article={item} actions={actions} online={online} token={token} scores={scoreOptions.active}
         scoreBadges={<ArticleScores scores={scores} definitions={scoreOptions.active} thresholds={thresholds} unavailable={!scores && (!online || (group === null ? listScores.failed : grouped.scoresFailed))} />}
-        karakeep={karakeep} filters={filters} sourceIcon={sourceIcon(item.sourceId)} onFilter={onFilter}
+        readingList={readingList} filters={rowFilters} sourceIcon={sourceIcon(item.sourceId)} onFilter={onFilter}
         onCategoryChanged={category => { patchArticle(item.id, { category }); if (filters.categories.length || filters.group === 'category') setListStale(true); }}
         onFeedbackChanged={() => { void refreshRows([item.id]); if (filters.feedback) setListStale(true); }} />}
     </ArticleRow>;
@@ -334,15 +358,19 @@ export default function App() {
     <main className="mx-auto w-full max-w-5xl space-y-3 px-3 py-4 sm:px-6">
       {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Bereits geladene Artikel bleiben sichtbar; Änderungen und Importe sind nicht möglich.</p>}
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}
-      <Toolbar filters={filters} views={views.views} viewId={viewId} online={online} onSelectView={selectView} onViewsChanged={id => { views.reload(); setViewId(id); }} sources={sources} tags={catalog.tags} categories={catalog.categories} scores={scoreOptions.active} status={notice} onChange={changeFilters} />
+      {readingList.backend === 'native' && <button type="button" className={`${pager} gap-2`} aria-pressed={showNative} disabled={!online} onClick={toggleNativeView}><BookmarkIcon filled={showNative} />Leseliste</button>}
+      {showNative ? <form role="search" className="flex gap-2" onSubmit={event => { event.preventDefault(); setPaging(firstPage); setNativeFilters(current => ({ ...current, title: nativeTitle.trim() })); }}>
+        <input aria-label="In der Leseliste suchen" placeholder="Titel suchen" type="search" maxLength={200} value={nativeTitle} onChange={event => setNativeTitle(event.target.value)} className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-surface px-3" />
+        <button type="submit" disabled={!online} className={pager}>Suchen</button>
+      </form> : <Toolbar filters={filters} views={views.views} viewId={viewId} online={online} onSelectView={selectView} onViewsChanged={id => { views.reload(); setViewId(id); }} sources={sources} tags={catalog.tags} categories={catalog.categories} scores={scoreOptions.active} status={notice} onChange={changeFilters} />}
       <section aria-labelledby="list-heading" aria-busy={listLoading}>
         <div className="flex min-h-11 items-center justify-between gap-3">
-          <h2 id="list-heading" className="scroll-mt-20 text-base font-semibold">Artikel{selecting && <span className="ml-2 text-sm font-normal text-slate-600">{selected.size} ausgewählt</span>}</h2>
+          <h2 id="list-heading" className="scroll-mt-20 text-base font-semibold">{showNative ? 'Gespeicherte Artikel' : 'Artikel'}{selecting && <span className="ml-2 text-sm font-normal text-slate-600">{selected.size} ausgewählt</span>}</h2>
           <div className="flex items-center gap-2">
             {(listLoading || (online && !defaultsApplied)) && <span role="status" className="text-sm text-slate-500">Lädt…</span>}
             {grouping && visibleGroups.length > 1 && <button type="button" onClick={() => collapsedGroups.setAll(visibleGroups.map(group => group.key), !allCollapsed)}
               className="min-h-11 rounded-lg px-2 text-sm font-medium text-brand-800 hover:bg-brand-50 sm:min-h-8">{allCollapsed ? 'Alle ausklappen' : 'Alle einklappen'}</button>}
-            {shown.length > 0 && <button type="button" onClick={() => selecting ? stopSelecting() : startSelecting()}
+            {!showNative && shown.length > 0 && <button type="button" onClick={() => selecting ? stopSelecting() : startSelecting()}
               title={selecting ? 'Auswahlmodus beenden' : 'Mehrere Artikel auswählen'}
               className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium sm:min-h-9 ${selecting ? 'bg-primary text-white hover:bg-primary-hover' : 'text-brand-800 hover:bg-brand-50'}`}>
               <ListChecksIcon />{selecting ? 'Fertig' : 'Auswählen'}
@@ -372,7 +400,7 @@ export default function App() {
         </>}
       </section>
     </main>
-    {selecting && <BulkBar articles={shown.filter(item => selected.has(item.id))} shown={shown.length} online={online} karakeep={karakeep}
+    {selecting && !showNative && <BulkBar articles={shown.filter(item => selected.has(item.id))} shown={shown.length} online={online} readingList={readingList}
       onSelectAll={() => setSelected(new Set(shown.map(item => item.id)))} onSelectNone={() => setSelected(new Set())} onExit={stopSelecting}
       onPatch={patchArticle} onDone={text => { setNotice(text); setSelected(new Set()); }} onError={text => { setError(text); setReload(n => n + 1); }} />}
   </div>;

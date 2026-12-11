@@ -4,14 +4,16 @@ import { BookmarkIcon, ExternalLinkIcon, MailCheckIcon, SendIcon, SparklesIcon, 
 import { MenuButton, type MenuEntry } from '../../lib/MenuButton';
 import type { ArticleVote } from '../preferences/VoteChips';
 
-export const karakeepTitle: Record<KarakeepState, string> = { none: 'In Karakeep speichern', pending: 'Wird in Karakeep gespeichert…', saved: 'In Karakeep gespeichert', uncertain: 'Karakeep-Ergebnis unklar – bitte in Karakeep nachsehen' };
+export const readingListTitle: Record<KarakeepState, string> = { none: 'Zur Leseliste hinzufügen', pending: 'Wird in der Leseliste gespeichert…', saved: 'In der Leseliste gespeichert', uncertain: 'Leseliste: Ergebnis unklar – bitte in Karakeep nachsehen' };
+export const removeReadingListTitle = 'Aus der Leseliste entfernen';
+export type ReadingListAction = { state: KarakeepState; canSave: boolean; busy: boolean; hint?: string; onSave(article: Article): void; onRemove?(article: Article): void };
 
 type Props = {
   article: Article; online: boolean; busy: boolean;
-  /** Narrow screens: favourite, mail and Karakeep lead the menu, the row has no room for them. */
+  /** Narrow screens: favourite, mail and the reading list lead the menu, the row has no room for them. */
   withRowActions: boolean;
   onFavorite(article: Article): void; onMail(article: Article): void;
-  karakeep?: { state: KarakeepState; canSave: boolean; busy: boolean; onSave(article: Article): void };
+  readingList?: ReadingListAction;
   /** Outcome of an action, shown below the row. */
   onNotice(text: string): void;
   /** The article's vote or a summary request changed what its detail shows. */
@@ -27,11 +29,11 @@ function rejected(e: unknown, unavailable: string): string {
 }
 
 /**
- * "Weitere Aktionen" of one article, available on the collapsed row: (narrow screens: favourite, mail, Karakeep,) request a
+ * "Weitere Aktionen" of one article, available on the collapsed row: (narrow screens: favourite, mail, reading list,) request a
  * summary, open the original, thumbs up/down for the article; after a separator the recalculations. The article's vote
  * is read when the menu opens.
  */
-export function ArticleMenu({ article, online, busy, withRowActions, onFavorite, onMail, karakeep, onNotice, onChanged, className }: Props) {
+export function ArticleMenu({ article, online, busy, withRowActions, onFavorite, onMail, readingList, onNotice, onChanged, className }: Props) {
   const [vote, setVote] = useState<ArticleVote | undefined>(undefined);
   const [working, setWorking] = useState(false);
   const pending = useRef(false);
@@ -90,9 +92,11 @@ export function ArticleMenu({ article, online, busy, withRowActions, onFavorite,
     items.push({ label: article.isFavorite ? 'Aus Favoriten entfernen' : 'Favorit', icon: <StarIcon filled={article.isFavorite} />, tone: article.isFavorite ? 'text-amber-600' : undefined, pressed: article.isFavorite, disabled, onSelect: () => onFavorite(article) });
     items.push(article.mailState === 'sent' ? { kind: 'note', label: 'Per Mail versendet', icon: <MailCheckIcon /> }
       : { label: article.mailState === 'selected' ? 'Für Mail vorgemerkt' : 'Für Mail vormerken', icon: <SendIcon />, tone: article.mailState === 'selected' ? 'text-brand-700' : undefined, pressed: article.mailState === 'selected', disabled, onSelect: () => onMail(article) });
-    if (karakeep) items.push(karakeep.state === 'none'
-      ? { label: 'In Karakeep speichern', hint: karakeep.canSave ? 'Markiert den Artikel als gelesen' : 'Keine geeignete Adresse für Karakeep', icon: <BookmarkIcon />, disabled: disabled || karakeep.busy || !karakeep.canSave, onSelect: () => karakeep.onSave(article) }
-      : { kind: 'note', label: karakeepTitle[karakeep.state], icon: <BookmarkIcon filled={karakeep.state !== 'uncertain'} />, tone: karakeep.state === 'uncertain' ? 'text-amber-700' : 'text-brand-700' });
+    if (readingList) items.push(readingList.state === 'none'
+      ? { label: readingListTitle.none, hint: readingList.hint, icon: <BookmarkIcon />, disabled: disabled || readingList.busy || !readingList.canSave, onSelect: () => readingList.onSave(article) }
+      : readingList.onRemove
+        ? { label: removeReadingListTitle, icon: <BookmarkIcon filled />, disabled: disabled || readingList.busy, onSelect: () => readingList.onRemove?.(article) }
+        : { kind: 'note', label: readingListTitle[readingList.state], icon: <BookmarkIcon filled={readingList.state !== 'uncertain'} />, tone: readingList.state === 'uncertain' ? 'text-amber-700' : 'text-brand-700' });
     items.push({ kind: 'separator' });
   }
   items.push({ label: article.hasSummary ? 'Zusammenfassung neu anfordern' : 'Zusammenfassung anfordern', icon: <SparklesIcon />, disabled: !online || working, hint: article.hasSummary ? cost : undefined, onSelect: () => void summarize() });

@@ -1,5 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import { DEFAULT_TAG_POLICY, tagPolicyProblem, type TagPolicy } from '../../src/shared/tag-policy.js';
+import type { ReadingListBackend } from '../../src/shared/reading-list.js';
 import type { SavedSummary } from '../../src/web/lib/api.js';
 import { createProcessingState, handleProcessing } from './processing-api';
 import { computePreferences, type ArticleState } from '../../src/server/modules/preferences/domain/preferences.js';
@@ -73,6 +74,8 @@ function createState(articles: MockArticle[]) {
     summaries: {} as Record<string, SavedSummary>,
     /** Answer of GET /api/v1/karakeep; when true, saving marks the article read and the task succeeds at once. */
     karakeepAvailable: false,
+    readingListBackend: 'karakeep' as ReadingListBackend,
+    nativeReadingList: new Set<string>(),
     activity: {
       worker: { state: 'online', lastSeenAt: new Date().toISOString(), processing: 'enabled' },
       import: null,
@@ -129,9 +132,10 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
     const body = (request.postData() ? JSON.parse(request.postData()!) : {}) as Record<string, unknown>;
     const find = (id: string) => state.articles.find(item => item.id === id);
-    const withSummaryFlag = (item: MockArticle) => {
+    const withReaderFlags = (item: MockArticle) => {
       const summary = state.summaries[item.id];
-      return { ...item, hasSummary: !!summary && summary.status !== 'missing' };
+      const readingListState = state.readingListBackend === 'native' ? (state.nativeReadingList.has(item.id) ? 'saved' : 'none') : item.karakeepState ?? 'none';
+      return { ...item, hasSummary: !!summary && summary.status !== 'missing', readingListState };
     };
     const catalogOf = (id: string) => {
       const article = find(id);
@@ -149,10 +153,13 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       const tags = list('tag');
       const categories = list('category');
       const summary = url.searchParams.get('summary');
+      const native = url.searchParams.get('readingList') === 'true';
+      const nativeTitle = native ? url.searchParams.get('title')?.toLowerCase() : undefined;
       return state.articles.filter(item => (read === 'all' || (read === 'read') === item.isRead) && (!favorite || item.isFavorite)
         && (!sources || sources.includes(item.sourceId ?? '')) && (feedback === null || item.hasFeedback === (feedback === 'true')) && (!kind || item.kind === kind)
         && (!tags || (state.attached[item.id] ?? []).some(id => tags.includes(id))) && (!categories || categories.includes(item.category?.id ?? ''))
-        && (summary === null || withSummaryFlag(item).hasSummary === (summary === 'true')));
+        && (!native || state.nativeReadingList.has(item.id)) && (!nativeTitle || item.title?.toLowerCase().includes(nativeTitle))
+        && (summary === null || withReaderFlags(item).hasSummary === (summary === 'true')));
     };
     /** Group keys of an article, as /api/v1/article-groups names them. */
     const groupKeys = (item: MockArticle, by: string, scoreId: string | null): string[] => {
@@ -171,7 +178,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       const offset = group ? Number(url.searchParams.get('cursor') ?? 0) : 0;
       const all = matching().filter(item => !group || groupKeys(item, by, scoreId).includes(group));
       const items = all.slice(offset, offset + limit);
-      return json({ items: items.map(withSummaryFlag), nextCursor: group && offset + limit < all.length ? String(offset + limit) : null });
+      return json({ items: items.map(withReaderFlags), nextCursor: group && offset + limit < all.length ? String(offset + limit) : null });
     }
     if (path === '/api/v1/settings/score-colors') {
       if (method === 'PUT') {
@@ -306,6 +313,10 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
     }
     if (method === 'GET' && path === '/api/v1/activity') return json(state.activity);
     if (method === 'POST' && path === '/api/v1/pipeline/runs') return json({ runId: uuid(999), state: 'queued', reused: false }, 202);
+    if (path === '/api/v1/reading-list' && (method === 'GET' || method === 'PUT')) {
+      if (method === 'PUT') state.readingListBackend = body.backend as ReadingListBackend;
+      return json({ backend: state.readingListBackend, karakeepAvailable: state.karakeepAvailable });
+    }
     if (method === 'GET' && path === '/api/v1/karakeep') return json({ available: state.karakeepAvailable });
     const karakeepTask = /^\/api\/v1\/processing-tasks\/karakeep-(.+)$/.exec(path);
     if (method === 'GET' && karakeepTask) return json({ id: `karakeep-${karakeepTask[1]}`, articleId: karakeepTask[1], action: 'karakeep', state: 'succeeded', outcome: 'created', bookmarkId: 'b', nextStep: null });
@@ -329,13 +340,30 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       const [, id, rest = ''] = match;
       const item = find(id);
       if (!item) return json({ error: { code: 'NOT_FOUND', message: 'Not found', requestId: 'r' } }, 404);
-      if (method === 'GET' && rest === '') return json(withSummaryFlag(item));
+      if (method === 'GET' && rest === '') return json(withReaderFlags(item));
       if (method === 'PATCH' && rest === '') {
         if ('isRead' in body) item.isRead = Boolean(body.isRead);
         if ('isFavorite' in body) item.isFavorite = Boolean(body.isFavorite);
         return json(item);
       }
-      if (method === 'POST' && rest === 'karakeep') { item.isRead = true; item.karakeepState = 'saved'; return json({ taskId: `karakeep-${id}`, state: 'queued', reused: false }, 202); }
+      if (method === 'DELETE' && rest === 'reading-list') {
+        if (state.readingListBackend !== 'native') return json({ error: { code: 'READING_LIST_BACKEND_CHANGED' } }, 409);
+        state.nativeReadingList.delete(id);
+        return json({ ok: true });
+      }
+      if (method === 'POST' && (rest === 'reading-list' || rest === 'karakeep')) {
+        const backend = rest === 'karakeep' ? 'karakeep' : state.readingListBackend;
+        if (body.backend && body.backend !== backend) return json({ error: { code: 'READING_LIST_BACKEND_CHANGED' } }, 409);
+        if (backend === 'native') {
+          const reused = state.nativeReadingList.has(id);
+          state.nativeReadingList.add(id);
+          return json({ backend, reused });
+        }
+        if (!state.karakeepAvailable) return json({ error: { code: 'KARAKEEP_UNAVAILABLE' } }, 503);
+        const reused = item.karakeepState === 'saved';
+        item.isRead = true; item.karakeepState = 'saved';
+        return json({ ...(rest === 'reading-list' ? { backend } : {}), taskId: `karakeep-${id}`, state: 'queued', reused }, 202);
+      }
       if (method === 'PUT' && rest === 'mail-selection') { item.mailState = body.selected ? 'selected' : 'not_selected'; return json(item); }
       if (method === 'GET' && rest === 'scores') return json({ items: scoreRows(state, id).map(row => ({ ...row, name: scoreDefinitions.find(d => d.id === row.scoreTargetId)?.name ?? '', active: true, deleted: false, calculatedAt: null, contentRevision: 1, assignmentRevision: 1, condensed: null, limited: null, model: null, tagsUnavailable: null })) });
       if (method === 'GET' && rest === 'summary') return json(state.summaries[id] ?? { status: 'missing' });

@@ -8,7 +8,7 @@ async function setup(page: Page, url: string | null = article.url, available = t
   await page.route('**/api/v1/**', route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/events')) return route.abort();
-    if (path === '/api/v1/karakeep') return route.fulfill({ json: { available } });
+    if (path === '/api/v1/reading-list') return route.fulfill({ json: { backend: 'karakeep', karakeepAvailable: available } });
     if (path === '/api/v1/articles') return route.fulfill({ json: { items: [{ ...article, url }], nextCursor: null } });
     if (path === `/api/v1/articles/${id}`) return route.fulfill({ json: { ...article, url } });
     if (path.endsWith('/catalog')) return route.fulfill({ json: { category: { id, label: 'Fallback', archivedAt: null }, tags: [], assignmentRevision: 0 } });
@@ -26,9 +26,9 @@ for (const [outcome, text] of [['created', 'In Karakeep gespeichert.'], ['existi
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     await setup(page);
-    await page.route(`**/api/v1/articles/${id}/karakeep`, async route => { posts++; await gate; await route.fulfill({ status: 202, json: { taskId, state: 'queued', reused: false } }); });
+    await page.route(`**/api/v1/articles/${id}/reading-list`, async route => { posts++; await gate; await route.fulfill({ status: 202, json: { taskId, state: 'queued', reused: false } }); });
     await page.route(`**/api/v1/processing-tasks/${taskId}`, route => route.fulfill({ json: { id: taskId, articleId: id, action: 'karakeep', state: outcome === 'uncertain' ? 'needs_input' : 'succeeded', outcome, bookmarkId: null, nextStep: outcome === 'uncertain' ? 'Check Karakeep manually before taking further action; this request will not be retried automatically.' : null } }));
-    const button = page.getByRole('button', { name: 'In Karakeep speichern', exact: true });
+    const button = page.getByRole('button', { name: 'Zur Leseliste hinzufügen', exact: true });
     await button.focus(); await page.keyboard.press('Enter');
     await expect(button).toBeDisabled();
     await expect(page.getByText(text, { exact: true })).toHaveCount(0);
@@ -47,33 +47,33 @@ for (const [outcome, text] of [['created', 'In Karakeep gespeichert.'], ['existi
 
 test('unavailable, invalid and unsafe URLs do not offer the action', async ({ page }) => {
   await setup(page, 'https://example.com/', false);
-  await expect(page.getByRole('button', { name: 'In Karakeep speichern', exact: true, disabled: false })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Zur Leseliste hinzufügen', exact: true, disabled: false })).toHaveCount(0);
   for (const url of [null, 'javascript:alert(1)', 'https://user:pass@example.com/']) {
     await setup(page, url);
-    await expect(page.getByRole('button', { name: 'In Karakeep speichern', exact: true, disabled: false })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Zur Leseliste hinzufügen', exact: true, disabled: false })).toHaveCount(0);
   }
 });
 
 test('503 hides the action', async ({ page }) => {
   await setup(page);
   let posts = 0;
-  await page.route(`**/api/v1/articles/${id}/karakeep`, route => { posts++; return route.fulfill({ status: 503, json: { error: { message: 'Karakeep unavailable' } } }); });
-  await page.getByRole('button', { name: 'In Karakeep speichern', exact: true }).click();
+  await page.route(`**/api/v1/articles/${id}/reading-list`, route => { posts++; return route.fulfill({ status: 503, json: { error: { message: 'Karakeep unavailable' } } }); });
+  await page.getByRole('button', { name: 'Zur Leseliste hinzufügen', exact: true }).click();
   await expect(page.getByText('Karakeep ist nicht erreichbar.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'In Karakeep speichern', exact: true, disabled: false })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Zur Leseliste hinzufügen', exact: true, disabled: false })).toHaveCount(0);
   expect(posts).toBe(1);
 });
 
 test('failed polling preserves task and resumes on reconnect', async ({ page }) => {
   await setup(page);
   let polls = 0;
-  await page.route(`**/api/v1/articles/${id}/karakeep`, route => route.fulfill({ status: 202, json: { taskId, state: 'queued', reused: true } }));
+  await page.route(`**/api/v1/articles/${id}/reading-list`, route => route.fulfill({ status: 202, json: { taskId, state: 'queued', reused: true } }));
   await page.route(`**/api/v1/processing-tasks/${taskId}`, route => {
     if (++polls === 1) return route.fulfill({ json: { id: taskId, articleId: id, action: 'karakeep', state: 'running', outcome: null, bookmarkId: null, nextStep: null } });
     if (polls === 2) return route.fulfill({ status: 500, json: { error: { message: 'failed' } } });
     return route.fulfill({ json: { id: taskId, articleId: id, action: 'karakeep', state: 'succeeded', outcome: 'created', bookmarkId: 'b', nextStep: null } });
   });
-  await page.getByRole('button', { name: 'In Karakeep speichern', exact: true }).click();
+  await page.getByRole('button', { name: 'Zur Leseliste hinzufügen', exact: true }).click();
   await expect(page.getByText(/Status konnte nicht abgefragt werden/)).toBeVisible();
   await expect(page.getByText('Wird in Karakeep gespeichert…')).toBeVisible();
   await page.context().setOffline(true);

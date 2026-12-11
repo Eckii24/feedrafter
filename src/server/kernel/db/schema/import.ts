@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { boolean, check, customType, doublePrecision, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { categories, scoreDefinitions } from "./enrichment.js";
 import { defaultSummaryPrompt } from "../../../../shared/summaries.js";
+import { readingListBackends } from "../../../../shared/reading-list.js";
 
 const time = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
@@ -111,6 +112,7 @@ export const appSettings = pgTable("app_settings", {
   importEnabled: boolean("import_enabled").notNull().default(true),
   importIntervalSeconds: integer("import_interval_seconds").notNull().default(14400),
   nextImportAt: time("next_import_at"),
+  readingListBackend: text("reading_list_backend", { enum: readingListBackends }).notNull().default("karakeep"),
   /** Mark durably imported entries read in FreshRSS. Off by default: the worker then never sends a FreshRSS mutation. */
   freshrssMarkRead: boolean("freshrss_mark_read").notNull().default(false),
   preferenceHalfLifeDays: doublePrecision("preference_half_life_days").notNull().default(90),
@@ -149,6 +151,7 @@ export const appSettings = pgTable("app_settings", {
   check("settings_tag_catalog_limit", sql`${t.tagCatalogLimit} between 10 and 1000`),
   check("settings_tag_new_per_article", sql`${t.tagNewPerArticle} between 0 and 10`),
   check("settings_tag_cleanup_target", sql`${t.tagCleanupTarget} >= 1 and ${t.tagCleanupTarget} < ${t.tagCatalogLimit}`),
+  check("settings_reading_list_backend", sql`${t.readingListBackend} in ('native', 'karakeep')`),
   check("settings_singleton", sql`${t.id} = 1`),
   check("settings_interval", sql`${t.importIntervalSeconds} > 0`),
 ]);

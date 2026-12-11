@@ -8,6 +8,8 @@ export interface Article {
   hasFeedback: boolean;
   /** Karakeep request of the article; older servers omit it (treated as none). */
   karakeepState?: KarakeepState;
+  /** State in the selected backend when this article was fetched. */
+  readingListState?: KarakeepState;
   /** Present on list items only. */
   category?: { id: string; label: string } | null;
 }

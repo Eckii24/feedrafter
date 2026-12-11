@@ -117,6 +117,34 @@ describe('durable Karakeep action', () => {
     } finally { await app.close(); }
   });
 
+  it('routes generic Karakeep saves to the legacy queue and keeps legacy requests independent of the setting', async () => {
+    const id = await article(originalUrl);
+    const jobs = new KarakeepJobs(db.db, boss);
+    const app = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [], karakeep: jobs });
+    const headers = { host: 'localhost:3000' };
+    const generic = `/api/v1/articles/${id}/reading-list`;
+    const legacy = `/api/v1/articles/${id}/karakeep`;
+    const select = (backend: string) => app.inject({ method: 'PUT', url: '/api/v1/reading-list', headers, payload: { backend } });
+    try {
+      const first = await app.inject({ method: 'POST', url: generic, headers, payload: { backend: 'karakeep' } });
+      expect(first.statusCode).toBe(202);
+      const { taskId } = first.json() as { taskId: string };
+      expect(first.json()).toEqual({ backend: 'karakeep', taskId, state: 'queued', reused: false });
+      expect((await select('native')).json()).toEqual({ backend: 'native', karakeepAvailable: true });
+      expect((await app.inject({ method: 'POST', url: legacy, headers, payload: {} })).json()).toEqual({ taskId, state: 'queued', reused: true });
+      expect((await app.inject({ method: 'POST', url: generic, headers, payload: { backend: 'native' } })).json()).toEqual({ backend: 'native', reused: false });
+      await select('karakeep');
+      expect((await app.inject({ method: 'POST', url: generic, headers, payload: {} })).json()).toEqual({ backend: 'karakeep', taskId, state: 'queued', reused: true });
+      expect((await db.pool.query("select id, state from processing_tasks where article_id = $1", [id])).rows).toEqual([{ id: taskId, state: 'queued' }]);
+      expect((await db.pool.query('select article_id, archived_at from reading_list_items where article_id = $1', [id])).rows).toEqual([{ article_id: id, archived_at: null }]);
+    } finally {
+      await select('karakeep');
+      // This test leaves its task queued; a later worker must not be able to claim it.
+      try { await db.pool.query('delete from processing_tasks where article_id = $1', [id]); }
+      finally { await app.close(); }
+    }
+  });
+
   it('reports ambiguous responses without retry; API coalesces and exposes next step', async () => {
     const id = await article(originalUrl); const jobs = new KarakeepJobs(db.db, boss);
     const app = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [], karakeep: jobs });

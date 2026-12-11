@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { HttpError, request, type Article, type KarakeepState } from '../../lib/api';
+import { HttpError, mutation, request, type Article, type KarakeepState } from '../../lib/api';
+import type { ReadingListBackend, ReadingListConfig } from '../../../shared/reading-list';
 
 type Task = { id: string; articleId: string; state: string; outcome: string | null; nextStep: string | null };
 type Entry = { taskId?: string; task?: Task; error?: string; invalid?: boolean };
@@ -11,24 +12,31 @@ export function suitableKarakeepUrl(value: string | null): boolean {
 }
 
 /**
- * Karakeep requests of every article touched in this session. The list row, the expanded article and bulk actions share it.
- * `onStarted` runs after the server accepted a request (it also marked the article read).
+ * The list row, expanded detail and bulk bar share save status. Only Karakeep polls a task.
  */
-export function useKarakeep(online: boolean, onStarted?: (id: string) => void) {
-  const [available, setAvailable] = useState(false);
+export function useReadingList(online: boolean, onSaved: (id: string, backend: ReadingListBackend, saved: boolean) => void, onError: (message: string) => void) {
+  const [config, updateConfig] = useState<ReadingListConfig | null>(null);
+  const [configError, setConfigError] = useState(false);
+  const [configRevision, setConfigRevision] = useState(0);
+  const configVersion = useRef(0);
+  // A GET started while saving must not replace the confirmed backend with an older one.
+  const setConfig = (next: ReadingListConfig) => { configVersion.current++; updateConfig(next); setConfigError(false); };
+  const backend = config?.backend;
+  const available = backend === 'native' || !!config?.karakeepAvailable;
+  const reloadConfig = () => setConfigRevision(n => n + 1);
   const [entries, setEntries] = useState<Record<string, Entry>>({});
   const [submitting, setSubmitting] = useState<Record<string, boolean>>({});
   const pending = useRef(new Set<string>());
-  const started = useRef(onStarted);
-  started.current = onStarted;
   const activeTasks = JSON.stringify(Object.entries(entries).filter(([, value]) => value.taskId && (!value.task || !terminal(value.task.state))).map(([id, value]) => [id, value.taskId]));
 
   useEffect(() => {
     if (!online) return;
-    let active = true;
-    request<{ available: boolean }>('/api/v1/karakeep').then(result => { if (active) setAvailable(result.available === true); }).catch(() => { if (active) setAvailable(false); });
-    return () => { active = false; };
-  }, [online]);
+    const version = configVersion.current;
+    const controller = new AbortController();
+    const current = () => !controller.signal.aborted && version === configVersion.current;
+    request<ReadingListConfig>('/api/v1/reading-list', { signal: controller.signal }).then(result => { if (current()) { updateConfig(result); setConfigError(false); } }).catch(() => { if (current()) setConfigError(true); });
+    return () => controller.abort();
+  }, [online, configRevision]);
 
   useEffect(() => {
     if (!online) return;
@@ -52,35 +60,42 @@ export function useKarakeep(online: boolean, onStarted?: (id: string) => void) {
   }, [activeTasks, online]);
 
   /** Resolves true when the server accepted (or reused) the request. */
-  async function save(id: string): Promise<boolean> {
-    if (!available || !online || !navigator.onLine || pending.current.has(id)) return false;
+  async function change(id: string, saved: boolean): Promise<boolean> {
+    if (!backend || !available || !online || !navigator.onLine || pending.current.has(id)) return false;
     pending.current.add(id); setSubmitting(current => ({ ...current, [id]: true }));
     try {
-      const result = await request<{ taskId: string }>(`/api/v1/articles/${encodeURIComponent(id)}/karakeep`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-      setEntries(current => ({ ...current, [id]: { ...current[id], taskId: result.taskId, error: undefined } }));
-      started.current?.(id);
+      const result = await request<{ taskId?: string }>(`/api/v1/articles/${encodeURIComponent(id)}/reading-list`, saved ? mutation('POST', { backend }) : mutation('DELETE'));
+      if (result.taskId) setEntries(current => ({ ...current, [id]: { ...current[id], taskId: result.taskId, error: undefined } }));
+      onSaved(id, backend, saved);
       return true;
     } catch (error) {
-      if (error instanceof HttpError && error.status === 503) setAvailable(false);
-      setEntries(current => ({ ...current, [id]: { ...current[id], invalid: error instanceof HttpError && error.status === 422, error: error instanceof HttpError && error.status === 503 ? 'Karakeep ist nicht erreichbar.' : error instanceof HttpError && error.status === 422 ? 'Der Artikel hat keine geeignete Original-URL.' : 'Anfrage nicht bestätigt. Bitte in Karakeep nachsehen; ein erneuter Klick nutzt den bestehenden Auftrag.' } }));
+      if (error instanceof HttpError && error.status === 409) {
+        reloadConfig();
+        onError('Die Leselisten-Einstellung hat sich geändert. Bitte versuche es erneut.');
+      } else if (backend === 'native') {
+        onError(saved ? 'Speichern in der Leseliste nicht bestätigt.' : 'Entfernen aus der Leseliste nicht bestätigt.');
+      } else {
+        if (error instanceof HttpError && error.status === 503) updateConfig(current => current && { ...current, karakeepAvailable: false });
+        setEntries(current => ({ ...current, [id]: { ...current[id], invalid: error instanceof HttpError && error.status === 422, error: error instanceof HttpError && error.status === 503 ? 'Karakeep ist nicht erreichbar.' : error instanceof HttpError && error.status === 422 ? 'Der Artikel hat keine geeignete Original-URL.' : 'Anfrage nicht bestätigt. Bitte in Karakeep nachsehen; ein erneuter Klick nutzt den bestehenden Auftrag.' } }));
+      }
       return false;
     } finally { pending.current.delete(id); setSubmitting(current => ({ ...current, [id]: false })); }
   }
 
   /** This session's knowledge wins over the state the list was loaded with. */
-  function stateOf(article: Pick<Article, 'id' | 'karakeepState'>): KarakeepState {
+  function stateOf(article: Pick<Article, 'id' | 'karakeepState' | 'readingListState'>): KarakeepState {
+    if (backend === 'native') return article.readingListState ?? 'none';
     const task = entries[article.id]?.task;
     if (task) return task.state === 'succeeded' ? 'saved' : terminal(task.state) ? 'uncertain' : 'pending';
     if (entries[article.id]?.taskId) return 'pending';
     return article.karakeepState ?? 'none';
   }
-  /** Whether the save action applies: Karakeep is configured, the URL is suitable and nothing was requested yet. */
-  function canSave(article: Pick<Article, 'id' | 'url' | 'karakeepState'>): boolean {
-    return available && suitableKarakeepUrl(article.url) && !entries[article.id]?.invalid && stateOf(article) === 'none';
+  function canSave(article: Pick<Article, 'id' | 'url' | 'karakeepState' | 'readingListState'>): boolean {
+    return available && stateOf(article) === 'none' && (backend === 'native' || (suitableKarakeepUrl(article.url) && !entries[article.id]?.invalid));
   }
-  return { available, entries, submitting, save, stateOf, canSave };
+  return { config, setConfig, configError, reloadConfig, backend, available, entries, submitting, save: (id: string) => change(id, true), remove: (id: string) => change(id, false), stateOf, canSave };
 }
-export type KarakeepApi = ReturnType<typeof useKarakeep>;
+export type ReadingListApi = ReturnType<typeof useReadingList>;
 
 /** Status line for the expanded article. */
 export function karakeepStatus(state: KarakeepState, entry: Entry | undefined): string {

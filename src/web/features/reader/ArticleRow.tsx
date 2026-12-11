@@ -4,8 +4,7 @@ import { ArticleScores, type ListScoreResult } from './ArticleScores';
 import { dateText } from '../../lib/format';
 import type { Filters, OnFilter, ScoreOption } from './data';
 import { BookmarkIcon, ChevronIcon, MailCheckIcon, MailIcon, MailOpenIcon, SendIcon, SparklesIcon, StarIcon } from '../../lib/icons';
-import type { KarakeepState } from '../../lib/api';
-import { ArticleMenu, karakeepTitle } from './ArticleMenu';
+import { ArticleMenu, readingListTitle, removeReadingListTitle, type ReadingListAction } from './ArticleMenu';
 import { SourceIcon } from './SourceIcon';
 import type { ScoreThresholds } from '../../../shared/grouping';
 import { useWide } from './media';
@@ -20,9 +19,8 @@ type Props = {
   selecting: boolean; selected: boolean; onSelect(article: Article, selected: boolean): void;
   /** The article's vote or a summary request (from the action menu) changed what its detail shows. */
   onChanged(article: Article): void;
-  /** Absent while Karakeep is not configured: the row then shows no Karakeep action. */
-  karakeep?: { state: KarakeepState; canSave: boolean; busy: boolean; onSave(article: Article): void };
-  /** The detail, rendered while expanded. Narrow screens hand it the row actions (favourite, mail, Karakeep) to show at its top. */
+  readingList?: ReadingListAction;
+  /** The detail, rendered while expanded. Narrow screens hand it the row actions (favourite, mail, reading list) to show at its top. */
   children?: (actions: ReactNode) => ReactNode;
 };
 
@@ -66,13 +64,13 @@ function Status({ label, tone, children }: { label: string; tone: string; childr
 
 /**
  * One list row: the read toggle (a selection box in selection mode), the clickable title area (aria-expanded) and the
- * actions: favourite, mail and Karakeep on wide screens, always the "Weitere Aktionen" menu. When expanded, the detail
+ * actions: favourite, mail and the reading list on wide screens, always the "Weitere Aktionen" menu. When expanded, the detail
  * follows below a divider; the accent stripe spans title and detail.
  * Narrow screens get a compact row: one plain meta line with state icons and scores as dots behind the title; favourite,
- * mail and Karakeep sit in the menu and at the top of the detail, the filters live there and in the filter panel.
+ * mail and the reading list sit in the menu and at the top of the detail, the filters live there and in the filter panel.
  * While an expanded article is scrolled past its header, its actions float at the bottom edge of the screen.
  */
-export function ArticleRow({ article, domId = article.id, expanded, online, busy, sourceName, sourceIcon, filters, onFilter, scores, scoresFailed, definitions, thresholds, onToggle, onRead, onFavorite, onMail, selecting, selected, onSelect, onChanged, karakeep, children }: Props) {
+export function ArticleRow({ article, domId = article.id, expanded, online, busy, sourceName, sourceIcon, filters, onFilter, scores, scoresFailed, definitions, thresholds, onToggle, onRead, onFavorite, onMail, selecting, selected, onSelect, onChanged, readingList, children }: Props) {
   const panelId = `article-panel-${domId}`;
   const titleId = `article-title-${domId}`;
   const title = article.title || 'Ohne Titel';
@@ -91,7 +89,7 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
     const timer = window.setTimeout(() => setNotice(''), 10000);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  const menu = (className = '') => <ArticleMenu article={article} online={online} busy={busy} withRowActions={!wide} onFavorite={onFavorite} onMail={onMail} karakeep={karakeep}
+  const menu = (className = '') => <ArticleMenu article={article} online={online} busy={busy} withRowActions={!wide} onFavorite={onFavorite} onMail={onMail} readingList={readingList}
     onNotice={setNotice} onChanged={() => onChanged(article)} className={className} />;
   const readButton = <button type="button" aria-label="Als gelesen markieren" aria-describedby={titleId} aria-pressed={article.isRead} disabled={disabled} onClick={() => onRead(article)}
     title={article.isRead ? 'Gelesen – als ungelesen markieren' : 'Ungelesen – als gelesen markieren'}
@@ -111,15 +109,18 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
           className={article.mailState === 'selected' ? `${action} bg-primary text-white hover:bg-primary-hover` : `${quiet} text-slate-500`}>
           <SendIcon />
         </button>}
-    {karakeep && (karakeep.state === 'none'
-      ? <button type="button" aria-label="In Karakeep speichern" aria-describedby={titleId} disabled={disabled || karakeep.busy || !karakeep.canSave} onClick={() => karakeep.onSave(article)}
-          title={karakeep.canSave ? 'In Karakeep speichern (markiert als gelesen)' : 'Keine geeignete Adresse für Karakeep'} className={`${quiet} text-slate-500`}>
+    {readingList && (readingList.state === 'none'
+      ? <button type="button" aria-label={readingListTitle.none} aria-describedby={titleId} disabled={disabled || readingList.busy || !readingList.canSave} onClick={() => readingList.onSave(article)}
+          title={readingList.hint ?? readingListTitle.none} className={`${quiet} text-slate-500`}>
           <BookmarkIcon />
         </button>
-      : <span role="img" aria-label={karakeepTitle[karakeep.state]} title={karakeepTitle[karakeep.state]}
-          className={`${action} ${karakeep.state === 'saved' ? 'text-brand-700' : karakeep.state === 'pending' ? 'animate-pulse text-brand-600' : 'text-amber-600'}`}>
-          <BookmarkIcon filled={karakeep.state !== 'uncertain'} />
-        </span>)}
+      : readingList.onRemove
+        ? <button type="button" aria-label={removeReadingListTitle} title={removeReadingListTitle} aria-describedby={titleId} disabled={disabled || readingList.busy}
+            onClick={() => readingList.onRemove?.(article)} className={`${quiet} text-brand-700`}><BookmarkIcon filled /></button>
+        : <span role="img" aria-label={readingListTitle[readingList.state]} title={readingListTitle[readingList.state]}
+            className={`${action} ${readingList.state === 'saved' ? 'text-brand-700' : readingList.state === 'pending' ? 'animate-pulse text-brand-600' : 'text-amber-600'}`}>
+            <BookmarkIcon filled={readingList.state !== 'uncertain'} />
+          </span>)}
   </>;
   return <li className={`border-b border-l-4 border-b-slate-200 last:border-b-0 ${expanded ? 'border-l-brand-600 bg-brand-50/40' : selected ? 'border-l-brand-300 bg-brand-50/60' : 'border-l-transparent bg-surface'}`} ref={item} data-article-id={article.id}>
     <div ref={header} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start sm:items-center">
@@ -150,7 +151,7 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
             {article.isFavorite && <Status label="Favorit" tone="text-amber-600"><StarIcon filled /></Status>}
             {article.mailState === 'selected' && <Status label="Für Mail vorgemerkt" tone="text-brand-700"><SendIcon /></Status>}
             {article.mailState === 'sent' && <Status label="Versendet" tone="text-slate-500"><MailCheckIcon /></Status>}
-            {karakeep && karakeep.state !== 'none' && <Status label={karakeepTitle[karakeep.state]} tone={karakeep.state === 'uncertain' ? 'text-amber-600' : 'text-brand-700'}><BookmarkIcon filled={karakeep.state !== 'uncertain'} /></Status>}
+            {readingList && readingList.state !== 'none' && <Status label={readingListTitle[readingList.state]} tone={readingList.state === 'uncertain' ? 'text-amber-600' : 'text-brand-700'}><BookmarkIcon filled={readingList.state !== 'uncertain'} /></Status>}
           </span>
         </div>}
         <button type="button" {...selecting ? { 'aria-pressed': selected } : { 'aria-expanded': expanded, 'aria-controls': panelId }} onClick={() => selecting ? onSelect(article, !selected) : onToggle(article.id)}

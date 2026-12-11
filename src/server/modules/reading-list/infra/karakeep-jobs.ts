@@ -3,6 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { fromDrizzle, type PgBoss } from 'pg-boss';
 import { validOriginalUrl } from './karakeep/schemas.js';
 import type { KarakeepPort } from '../application/karakeep.js';
+import type { ReadingList, SaveArticleResult } from '../application/reading-list.js';
 import type { Database } from '../../../kernel/db/client.js';
 import { articles, processingTasks } from '../../../kernel/db/schema/index.js';
 import { readStateValues } from '../../reader/index.js';
@@ -19,8 +20,14 @@ const action = 'karakeep';
  * Saving to Karakeep moves the article to the read-later archive, so the request also marks it read locally
  * (FreshRSS is not acknowledged). `markedRead` reports whether that changed anything.
  */
-export class KarakeepJobs {
+export class KarakeepJobs implements ReadingList {
+  readonly backend = 'karakeep';
   constructor(private readonly db: Database, private readonly boss: PgBoss) {}
+
+  async saveArticle(id: string): Promise<SaveArticleResult> {
+    const result = await this.start(id);
+    return result.kind === 'task' ? { kind: 'queued', taskId: result.task.id, state: result.task.state, reused: result.reused, markedRead: result.markedRead } : result;
+  }
 
   async start(articleId: string) {
     return this.db.transaction(async tx => {

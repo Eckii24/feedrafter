@@ -12,10 +12,10 @@ test('failed start can be checked again; polling continues away from the article
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/events')) return route.abort();
-    if (path === '/api/v1/karakeep') return route.fulfill({ json: { available: true } });
+    if (path === '/api/v1/reading-list') return route.fulfill({ json: { backend: 'karakeep', karakeepAvailable: true } });
     if (path === '/api/v1/articles') return route.fulfill({ json: { items: [item], nextCursor: null } });
     if (path === `/api/v1/articles/${id}`) return route.fulfill({ json: item });
-    if (path === `/api/v1/articles/${id}/karakeep`) {
+    if (path === `/api/v1/articles/${id}/reading-list`) {
       if (++posts === 1) return route.fulfill({ status: 500, json: { error: { message: 'failure' } } });
       return route.fulfill({ status: 202, json: { taskId, state: 'running', reused: true } });
     }
@@ -25,9 +25,9 @@ test('failed start can be checked again; polling continues away from the article
     return route.abort();
   });
   await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click();
-  await page.getByRole('button', { name: 'In Karakeep speichern', exact: true }).click();
+  await page.getByRole('button', { name: 'Zur Leseliste hinzufügen', exact: true }).click();
   await expect(page.getByText(/Anfrage nicht bestätigt/)).toBeVisible();
-  await page.getByRole('button', { name: 'In Karakeep speichern', exact: true }).click();
+  await page.getByRole('button', { name: 'Zur Leseliste hinzufügen', exact: true }).click();
   await expect(page.getByText('Wird in Karakeep gespeichert…')).toBeVisible();
   await page.getByRole('button', { name: 'Article', exact: false }).click();
   const response = page.waitForResponse(r => r.url().endsWith(`/processing-tasks/${taskId}`));
@@ -42,10 +42,10 @@ test('shows an auth pause and follows recovery without another save', async ({ p
   await page.route('**/api/v1/**', route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/events')) return route.abort();
-    if (path === '/api/v1/karakeep') return route.fulfill({ json: { available: true } });
+    if (path === '/api/v1/reading-list') return route.fulfill({ json: { backend: 'karakeep', karakeepAvailable: true } });
     if (path === '/api/v1/articles') return route.fulfill({ json: { items: [item], nextCursor: null } });
     if (path === `/api/v1/articles/${id}`) return route.fulfill({ json: item });
-    if (path === `/api/v1/articles/${id}/karakeep`) { posts++; return route.fulfill({ status: 202, json: { taskId } }); }
+    if (path === `/api/v1/articles/${id}/reading-list`) { posts++; return route.fulfill({ status: 202, json: { taskId } }); }
     if (path === `/api/v1/processing-tasks/${taskId}`) return route.fulfill({ json: ++polls === 1
       ? { id: taskId, articleId: id, state: 'paused_auth', outcome: null, nextStep: 'Repair credentials and restart.' }
       : { id: taskId, articleId: id, state: 'succeeded', outcome: 'created', nextStep: null } });
@@ -54,7 +54,7 @@ test('shows an auth pause and follows recovery without another save', async ({ p
     return route.abort();
   });
   await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click();
-  await page.getByRole('button', { name: 'In Karakeep speichern', exact: true }).click();
+  await page.getByRole('button', { name: 'Zur Leseliste hinzufügen', exact: true }).click();
   await expect(page.getByText('Karakeep-Anmeldung fehlgeschlagen. Token prüfen und den Worker neu starten; danach wird automatisch gespeichert.')).toBeVisible();
   await expect(page.getByText('In Karakeep gespeichert.')).toBeVisible({ timeout: 10000 });
   expect(posts).toBe(1);
@@ -64,17 +64,17 @@ test('server rejection disables an unsuitable URL without success', async ({ pag
   await page.route('**/api/v1/**', route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/events')) return route.abort();
-    if (path === '/api/v1/karakeep') return route.fulfill({ json: { available: true } });
+    if (path === '/api/v1/reading-list') return route.fulfill({ json: { backend: 'karakeep', karakeepAvailable: true } });
     if (path === '/api/v1/articles') return route.fulfill({ json: { items: [item], nextCursor: null } });
     if (path === `/api/v1/articles/${id}`) return route.fulfill({ json: item });
-    if (path === `/api/v1/articles/${id}/karakeep`) return route.fulfill({ status: 422, json: { error: { message: 'invalid' } } });
+    if (path === `/api/v1/articles/${id}/reading-list`) return route.fulfill({ status: 422, json: { error: { message: 'invalid' } } });
     if (path.endsWith('/catalog')) return route.fulfill({ json: { category: { id, label: 'Fallback', archivedAt: null }, tags: [], assignmentRevision: 0 } });
     if (path.endsWith('/scores') || path.endsWith('/categories') || path.endsWith('/tags')) return route.fulfill({ json: { items: [] } });
     return route.abort();
   });
   await page.goto('/'); await page.getByRole('button', { name: 'Article', exact: false }).click();
-  await page.getByRole('button', { name: 'In Karakeep speichern', exact: true }).click();
+  await page.getByRole('button', { name: 'Zur Leseliste hinzufügen', exact: true }).click();
   await expect(page.getByText('Der Artikel hat keine geeignete Original-URL.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'In Karakeep speichern', exact: true, disabled: false })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Zur Leseliste hinzufügen', exact: true, disabled: false })).toHaveCount(0);
   await expect(page.getByText('In Karakeep gespeichert.')).toHaveCount(0);
 });

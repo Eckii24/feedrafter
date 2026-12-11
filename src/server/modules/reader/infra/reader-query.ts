@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../../../kernel/db/client.js';
 import { InvalidRequest } from '../../../kernel/http/errors.js';
-import { articleHasFeedback, articleKarakeepState } from './reader-store.js';
+import { articleHasFeedback, articleInNativeReadingList, articleKarakeepState, articleReadingListState } from './reader-store.js';
 import { fallbackCategoryId } from '../../../../shared/taxonomy.js';
 import { bandRange, defaultScoreThresholds, parseGroupKey, scoreBands, validThresholds, type GroupBy, type ScoreBand, type ScoreThresholds } from '../../../../shared/grouping.js';
 import { appSettings, articles, articleScores, articleSummaries, articleTags, categories, scoreDefinitions, sources as sourceTable, tags as tagTable } from '../../../kernel/db/schema/index.js';
@@ -10,7 +10,7 @@ import { appSettings, articles, articleScores, articleSummaries, articleTags, ca
 export interface ReaderQuery {
   read: 'unread' | 'read' | 'all'; sort: 'date' | 'title' | 'score'; direction: 'asc' | 'desc'; limit: number;
   source?: string; kind?: 'article' | 'video'; title?: string; cursor?: string; scoreId?: string; favorite?: boolean; feedback?: boolean;
-  tag?: string; category?: string; summary?: boolean;
+  tag?: string; category?: string; summary?: boolean; readingList?: boolean;
   /** Skips this many matching articles; an alternative to `cursor` for jumping to a page (e.g. the last one). */
   offset?: number;
   /** Restricts the list to one group of a grouped reader; see `groupKeyPattern`. */
@@ -30,7 +30,7 @@ function idList(value: string | undefined): string[] {
 const uuids = (ids: string[]) => sql`(${sql.join(ids.map(id => sql`${id}::uuid`), sql`, `)})`;
 const articleHasSummary = sql<boolean>`exists (select 1 from ${articleSummaries} where ${articleSummaries.articleId} = ${articles.id})`;
 function fingerprint(query: ReaderQuery): string {
-  return createHash('sha256').update(JSON.stringify([query.read, query.sort, query.direction, idList(query.source).join(',') || null, query.kind ?? null, query.title ?? null, ...(query.sort === 'score' || query.scoreId ? [query.scoreId ?? null] : []), ...(query.favorite ? ['favorite'] : []), ...(query.feedback === undefined ? [] : ['feedback', query.feedback]), ...(query.tag ? ['tag', idList(query.tag).join(',')] : []), ...(query.category ? ['category', idList(query.category).join(',')] : []), ...(query.summary === undefined ? [] : ['summary', query.summary]), ...(query.group ? ['group', query.group.toLowerCase()] : [])])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([query.read, query.sort, query.direction, idList(query.source).join(',') || null, query.kind ?? null, query.title ?? null, ...(query.sort === 'score' || query.scoreId ? [query.scoreId ?? null] : []), ...(query.favorite ? ['favorite'] : []), ...(query.feedback === undefined ? [] : ['feedback', query.feedback]), ...(query.tag ? ['tag', idList(query.tag).join(',')] : []), ...(query.category ? ['category', idList(query.category).join(',')] : []), ...(query.summary === undefined ? [] : ['summary', query.summary]), ...(query.group ? ['group', query.group.toLowerCase()] : []), ...(query.readingList ? ['readingList'] : [])])).digest('hex');
 }
 function decode(value: string, query: ReaderQuery): Cursor {
   try {
@@ -106,7 +106,7 @@ async function listReaderArticlesInTransaction(db: Pick<Database, 'execute'>, qu
   const where = predicates.length ? sql`where ${sql.join(predicates, sql` and `)}` : sql``;
   const scoreJoin = query.sort === 'score' ? sql`left join ${articleScores} on ${articleScores.articleId} = ${articles.id} and ${articleScores.scoreId} = ${query.scoreId}::uuid` : sql``;
   const scoreValue = query.sort === 'score' ? sql`${articleScores.value}` : sql`null::float8`;
-  const result = await db.execute(sql`select ${articles.id} as id, ${articles.contextId} as "contextId", ${articles.freshrssId} as "freshrssId", ${articles.sourceId} as "sourceId", ${articles.title} as title, ${articles.url} as url, ${articles.author} as author, ${articles.publishedAt} as "publishedAt", ${articles.importedAt} as "importedAt", ${articles.kind} as kind, ${articles.isRead} as "isRead", ${articles.isFavorite} as "isFavorite", ${articles.mailState} as "mailState", ${articleHasSummary} as "hasSummary", ${articleHasFeedback} as "hasFeedback", ${articleKarakeepState} as "karakeepState", to_char(${dateKey} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "cursorDate", ${titleKey} as "cursorTitle", ${scoreValue} as "scoreValue", ${categories.id} as "categoryId", ${categories.label} as "categoryLabel" from ${articles} ${scoreJoin} left join ${categories} on ${categories.id} = ${articles.categoryId} ${where} order by ${order} limit ${query.limit + 1}${query.offset ? sql` offset ${query.offset}` : sql``}`);
+  const result = await db.execute(sql`select ${articles.id} as id, ${articles.contextId} as "contextId", ${articles.freshrssId} as "freshrssId", ${articles.sourceId} as "sourceId", ${articles.title} as title, ${articles.url} as url, ${articles.author} as author, ${articles.publishedAt} as "publishedAt", ${articles.importedAt} as "importedAt", ${articles.kind} as kind, ${articles.isRead} as "isRead", ${articles.isFavorite} as "isFavorite", ${articles.mailState} as "mailState", ${articleHasSummary} as "hasSummary", ${articleHasFeedback} as "hasFeedback", ${articleKarakeepState} as "karakeepState", ${articleReadingListState} as "readingListState", to_char(${dateKey} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "cursorDate", ${titleKey} as "cursorTitle", ${scoreValue} as "scoreValue", ${categories.id} as "categoryId", ${categories.label} as "categoryLabel" from ${articles} ${scoreJoin} left join ${categories} on ${categories.id} = ${articles.categoryId} ${where} order by ${order} limit ${query.limit + 1}${query.offset ? sql` offset ${query.offset}` : sql``}`);
   const rows = result.rows as Array<Record<string, unknown> & { id: string; cursorDate: string; cursorTitle: string | null; scoreValue: number | null; categoryId: string | null; categoryLabel: string | null }>;
   const more = rows.length > query.limit;
   const page = rows.slice(0, query.limit);
@@ -115,16 +115,17 @@ async function listReaderArticlesInTransaction(db: Pick<Database, 'execute'>, qu
     ? { v: 2, fingerprint: fingerprint(query), date: last.cursorDate, id: last.id, titleHash: titleHash(last.cursorTitle) }
     : query.sort === 'score' ? { v: 3, fingerprint: fingerprint(query), date: last.cursorDate, id: last.id, score: last.scoreValue }
     : { v: 1, fingerprint: fingerprint(query), date: last.cursorDate, id: last.id, title: null })).toString('base64url') : null;
-  const items = page.map(row => ({ id: row.id, contextId: row.contextId, freshrssId: row.freshrssId, sourceId: row.sourceId, title: row.title, url: row.url, author: row.author, publishedAt: row.publishedAt, importedAt: row.importedAt, kind: row.kind, isRead: row.isRead, isFavorite: row.isFavorite, mailState: row.mailState, hasSummary: row.hasSummary, hasFeedback: row.hasFeedback, karakeepState: row.karakeepState, scoreValue: row.scoreValue, category: row.categoryId === null ? null : { id: row.categoryId, label: row.categoryLabel }, preparation: 'unavailable' }));
+  const items = page.map(row => ({ id: row.id, contextId: row.contextId, freshrssId: row.freshrssId, sourceId: row.sourceId, title: row.title, url: row.url, author: row.author, publishedAt: row.publishedAt, importedAt: row.importedAt, kind: row.kind, isRead: row.isRead, isFavorite: row.isFavorite, mailState: row.mailState, hasSummary: row.hasSummary, hasFeedback: row.hasFeedback, karakeepState: row.karakeepState, readingListState: row.readingListState, scoreValue: row.scoreValue, category: row.categoryId === null ? null : { id: row.categoryId, label: row.categoryLabel }, preparation: 'unavailable' }));
   return { items, nextCursor, total };
 }
 
 /** Filter conditions shared by the list and the group counts (everything except sort, cursor and limit). */
-type FilterQuery = Pick<ReaderQuery, 'read' | 'favorite' | 'feedback' | 'summary' | 'tag' | 'category' | 'source' | 'kind' | 'title' | 'group'>;
+type FilterQuery = Pick<ReaderQuery, 'read' | 'favorite' | 'feedback' | 'summary' | 'tag' | 'category' | 'source' | 'kind' | 'title' | 'group' | 'readingList'>;
 function filterPredicates(query: FilterQuery, thresholds: ScoreThresholds): SQL[] {
   const predicates: SQL[] = [];
   if (query.read !== 'all') predicates.push(sql`${articles.isRead} = ${query.read === 'read'}`);
   if (query.favorite) predicates.push(sql`${articles.isFavorite}`);
+  if (query.readingList) predicates.push(articleInNativeReadingList);
   if (query.feedback !== undefined) predicates.push(sql`${articleHasFeedback} = ${query.feedback}`);
   if (query.summary !== undefined) predicates.push(sql`${articleHasSummary} = ${query.summary}`);
   // Within one filter the IDs are alternatives (OR); different filters narrow each other (AND).

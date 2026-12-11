@@ -7,7 +7,7 @@ import type { Filters, OnFilter } from './filters';
 import { ChevronIcon, ExternalLinkIcon } from '../../lib/icons';
 import { reportOpened } from './signals';
 import { Summary, useSummary } from './Summary';
-import { karakeepStatus, type KarakeepApi } from '../reading-list/useKarakeep';
+import { karakeepStatus, type ReadingListApi } from '../reading-list/useReadingList';
 import { VideoPlayer } from './VideoPlayer';
 import { VoteChips } from '../preferences/VoteChips';
 
@@ -18,7 +18,7 @@ type Props = {
   scores: { id: string; name: string }[];
   /** The score badges with their values. Shown on narrow screens only, where the collapsed row has just coloured dots. */
   scoreBadges?: ReactNode;
-  karakeep: KarakeepApi;
+  readingList: ReadingListApi;
   filters: Filters; sourceIcon: string | null; onFilter: OnFilter;
   onCategoryChanged(category: { id: string; label: string }): void;
   onFeedbackChanged(): void;
@@ -28,32 +28,31 @@ const disclosure = 'flex min-h-11 cursor-pointer list-none items-center gap-1.5 
 const linkButton = 'inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-brand-800 hover:bg-brand-50 sm:min-h-9';
 
 /**
- * Detail under a list row, in sections divided by lines: the actions (narrow screens: favourite, mail, Karakeep; always:
- * the original and the Karakeep status), the video, the summary (or the button to request one), the metadata (scores on
+ * Detail under a list row, in sections divided by lines: the actions (narrow screens: favourite, mail, reading list; always:
+ * the original and the reading list status), the video, the summary (or the button to request one), the metadata (scores on
  * narrow screens, the article vote, source, category and tags), then the raw text and the history (both collapsed).
  * The other actions live in the row's "Weitere Aktionen" menu.
  */
-export function ExpandedArticle({ article, online, token, actions, scores, scoreBadges, karakeep, filters, sourceIcon, onFilter, onCategoryChanged, onFeedbackChanged }: Props) {
+export function ExpandedArticle({ article, online, token, actions, scores, scoreBadges, readingList, filters, sourceIcon, onFilter, onCategoryChanged, onFeedbackChanged }: Props) {
   const summary = useSummary(article.id, online, token, article.hasSummary);
   const [rawOpen, setRawOpen] = useState(false);
   const wide = useWide();
   // Bumped when the category or tags were edited, so the chips show the new assignment.
   const [catalogVersion, setCatalogVersion] = useState(0);
-  const state = karakeep.stateOf(article);
-  const entry = karakeep.entries[article.id];
-  const karakeepText = karakeep.available || state !== 'none' || entry ? karakeepStatus(state, entry) : '';
+  const state = readingList.stateOf(article);
+  const statusText = readingList.backend === 'native' ? (state === 'saved' ? 'In der Leseliste gespeichert.' : '') : karakeepStatus(state, readingList.entries[article.id]);
   const link = safeLink(article.url);
   const section = 'py-3';
 
   return <div className="divide-y divide-slate-200">
-    {(actions || link || karakeepText) && <div className={`${section} space-y-1`}>
+    {(actions || link || statusText) && <div className={`${section} space-y-1`}>
       <div role="group" aria-label="Aktionen" className="-my-1 flex flex-wrap items-center gap-1">
         {actions}
         {link && <a href={link} target="_blank" rel="noopener noreferrer" title="Original öffnen (neuer Tab)" className={`${linkButton} ${actions ? 'ml-auto' : '-ml-2'}`}>
           <ExternalLinkIcon /><span>Original öffnen</span>
         </a>}
       </div>
-      <p role="status" aria-live="polite" className="text-sm text-slate-600 empty:hidden">{karakeepText}</p>
+      <p role="status" aria-live="polite" className="text-sm text-slate-600 empty:hidden">{statusText}</p>
     </div>}
     {article.kind === 'video' && <div className={section}><VideoPlayer url={article.url} title={article.title} /></div>}
     <div className={section}><Summary state={summary} online={online} /></div>

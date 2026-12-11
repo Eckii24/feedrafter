@@ -67,21 +67,21 @@ test('bulk summary asks first and skips articles that already have one; bulk Kar
 
   await bar(page).getByRole('button', { name: 'Alle auswählen' }).click();
   // Article 4 has no URL, so three can go to Karakeep.
-  await bar(page).getByRole('button', { name: 'Karakeep (3)' }).click();
+  await bar(page).getByRole('button', { name: 'Zur Leseliste (3)' }).click();
   await expect(page.getByRole('status').filter({ hasText: '3 Artikel an Karakeep übergeben und als gelesen markiert.' })).toBeVisible();
   expect(state.articles.map(item => item.isRead)).toEqual([true, true, true, false]);
   await page.getByRole('button', { name: 'Fertig' }).click();
-  await expect(rows(page).first().getByRole('img', { name: 'In Karakeep gespeichert' })).toBeVisible();
+  await expect(rows(page).first().getByRole('img', { name: 'In der Leseliste gespeichert' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test('the row bookmark saves one article to Karakeep and marks it read', async ({ page }) => {
   const state = await open(page, state => { state.karakeepAvailable = true; });
   const row = rows(page).filter({ hasText: 'Artikel 1' });
-  await row.getByRole('button', { name: 'In Karakeep speichern' }).click();
-  await expect(row.getByRole('img', { name: 'In Karakeep gespeichert' })).toBeVisible();
+  await row.getByRole('button', { name: 'Zur Leseliste hinzufügen' }).click();
+  await expect(row.getByRole('img', { name: 'In der Leseliste gespeichert' })).toBeVisible();
   await expect(row.getByRole('button', { name: 'Als gelesen markieren' })).toHaveAttribute('aria-pressed', 'true');
   expect(state.articles[0]!.isRead).toBe(true);
   // No URL: the action is offered but disabled.
-  await expect(rows(page).filter({ hasText: 'Artikel 4' }).getByRole('button', { name: 'In Karakeep speichern' })).toBeDisabled();
+  await expect(rows(page).filter({ hasText: 'Artikel 4' }).getByRole('button', { name: 'Zur Leseliste hinzufügen' })).toBeDisabled();
 });
