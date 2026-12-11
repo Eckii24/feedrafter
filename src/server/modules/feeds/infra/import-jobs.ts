@@ -40,7 +40,7 @@ export class ImportJobs {
 
   private async startInTransaction(tx: ImportTransaction, contextId: string, now: Date) {
     const [context] = await tx.select({ id: importContexts.id }).from(importContexts)
-      .where(eq(importContexts.id, contextId)).for('update');
+      .where(and(eq(importContexts.id, contextId), eq(importContexts.kind, 'freshrss'))).for('update');
     if (!context) throw new Error('Import context not found');
     const [existing] = await tx.select().from(processingRuns).where(and(
       eq(processingRuns.contextId, contextId), inArray(processingRuns.status, ['queued', 'running']),
@@ -62,7 +62,7 @@ export class ImportJobs {
       const [settings] = await tx.select().from(appSettings).where(eq(appSettings.id, 1)).for('update');
       if (!settings!.importEnabled || (settings!.nextImportAt && settings!.nextImportAt > now)) return 0;
       const contexts = contextIds?.length === 0 ? [] : await tx.select({ id: importContexts.id }).from(importContexts)
-        .where(contextIds ? inArray(importContexts.id, [...contextIds]) : undefined).orderBy(importContexts.id);
+        .where(and(eq(importContexts.kind, 'freshrss'), contextIds ? inArray(importContexts.id, [...contextIds]) : undefined)).orderBy(importContexts.id);
       for (const context of contexts) await this.startInTransaction(tx, context.id, now);
       await tx.update(appSettings).set({ nextImportAt: new Date(now.getTime() + settings!.importIntervalSeconds * 1000) })
         .where(eq(appSettings.id, 1));
@@ -90,6 +90,8 @@ export async function runImport(pool: pg.Pool, runId: string, freshSource: FeedS
   try {
     const initial = await tasks.getRun(runId);
     if (!initial || !['queued', 'running'].includes(initial.status)) return;
+    const [context] = await db.select({ kind: importContexts.kind }).from(importContexts).where(eq(importContexts.id, initial.contextId));
+    if (context?.kind !== 'freshrss') return;
     contextId = initial.contextId;
     await client.query("select set_config('application_name', $1, false)", [`feedrafter-import:${runId}`]);
     const result = await client.query<{ locked: boolean }>('select pg_try_advisory_lock(hashtextextended($1, 18420)) as locked', [initial.contextId]);

@@ -13,6 +13,7 @@ export function isProcessableContentQuality(quality: unknown): quality is Conten
 /** SQL literal list for raw queries. */
 export const processableContentQualitySql = processableContentQualities.map(value => `'${value}'`).join(', ');
 /** Summaries need actual article text; metadata-only content is not summarized. */
+export const summarizableContentQualities = processableContentQualities.filter(quality => quality !== 'metadata');
 export function isSummarizableContentQuality(quality: unknown): boolean {
-  return isProcessableContentQuality(quality) && quality !== 'metadata';
+  return summarizableContentQualities.some(value => value === quality);
 }

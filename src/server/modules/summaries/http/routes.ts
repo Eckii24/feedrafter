@@ -6,7 +6,7 @@ import { MAX_SUMMARY_PROMPT } from '../../../../shared/summaries.js';
 import { notFound } from '../../../kernel/http/plumbing.js';
 import { commonResponses, idParams, nullableString, uuid } from '../../../kernel/http/schemas.js';
 
-// Latest explicit request (null when none): a running request never hides an older saved summary.
+// Latest request (null when none): a running request never hides an older saved summary.
 const summaryRequestSchema = { oneOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, required: ['taskId', 'state', 'errorCode', 'updatedAt'], properties: { taskId: { type: 'string', format: 'uuid' }, state: { type: 'string' }, errorCode: nullableString, updatedAt: { type: 'string', format: 'date-time' } } }] } as const;
 const summarySchema = { oneOf: [
   { type: 'object', additionalProperties: false, required: ['status'], properties: { status: { const: 'missing' }, request: summaryRequestSchema } },
@@ -22,7 +22,7 @@ export type SummaryRouteDependencies = {
 export function registerSummaryRoutes(app: FastifyInstance, deps: SummaryRouteDependencies) {
   const summaries = new SummaryStore(deps.db); const summarySettings = new SummarySettings(deps.db);
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id/summary', { schema: { params: idParams, response: { 200: summarySchema, ...commonResponses } } }, async (request, reply) => (await summaries.getForReader(request.params.id)) ?? reply.code(404).send(notFound(request.id)));
-  // AC8: a summary is generated only on this explicit request, never on import.
+  // This route requests an interactive summary. Automatic requests use their own worker flow.
   app.post<{ Params: { id: string }; Body: { confirmRetry?: boolean } }>('/api/v1/articles/:id/summary', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, properties: { confirmRetry: { type: 'boolean' } } }, response: {
     202: { type: 'object', required: ['kind', 'taskId'], properties: { kind: { enum: ['started', 'already_running'] }, taskId: uuid } },
     409: { type: 'object', required: ['kind'], properties: { kind: { enum: ['confirmation_required', 'content_missing'] }, taskId: uuid } }, ...commonResponses } } }, async (request, reply) => {

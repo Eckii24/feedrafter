@@ -11,3 +11,4 @@ export function createDatabase(connectionString: string, max = 10) {
   return { pool, db: drizzle({ client: pool, schema }), close: () => pool.end() };
 }
 export type Database = NodePgDatabase<typeof schema>;
+export type DatabaseTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];

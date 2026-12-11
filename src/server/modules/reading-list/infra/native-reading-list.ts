@@ -1,5 +1,5 @@
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
-import type { Database } from '../../../kernel/db/client.js';
+import type { Database, DatabaseTransaction } from '../../../kernel/db/client.js';
 import { appSettings, articles, readingListItems } from '../../../kernel/db/schema/index.js';
 import type { ReadingListBackend } from '../../../../shared/reading-list.js';
 import type { ReadingList, SaveArticleResult } from '../application/reading-list.js';
@@ -12,11 +12,15 @@ export class NativeReadingList implements ReadingList {
     return this.db.transaction(async tx => {
       const [article] = await tx.select({ id: articles.id }).from(articles).where(eq(articles.id, id)).for('key share');
       if (!article) return { kind: 'not_found' };
-      const added = await tx.insert(readingListItems).values({ articleId: id, addedVia: 'article' })
-        .onConflictDoUpdate({ target: readingListItems.articleId, set: { addedAt: sql`now()`, addedVia: 'article', archivedAt: null },
-          setWhere: isNotNull(readingListItems.archivedAt) }).returning({ id: readingListItems.articleId });
-      return { kind: 'saved', reused: added.length === 0 };
+      return this.saveInTransaction(tx, id, 'article');
     });
+  }
+
+  async saveInTransaction(tx: DatabaseTransaction, id: string, addedVia: 'article' | 'url') {
+    const added = await tx.insert(readingListItems).values({ articleId: id, addedVia })
+      .onConflictDoUpdate({ target: readingListItems.articleId, set: { addedAt: sql`now()`, addedVia, archivedAt: null },
+        setWhere: isNotNull(readingListItems.archivedAt) }).returning({ id: readingListItems.articleId });
+    return { kind: 'saved' as const, reused: added.length === 0 };
   }
 
   async removeArticle(id: string): Promise<boolean> {

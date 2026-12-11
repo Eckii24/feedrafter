@@ -1,0 +1,4 @@
+ALTER TABLE "import_contexts" DROP CONSTRAINT "import_contexts_instance_account_unique";--> statement-breakpoint
+ALTER TABLE "import_contexts" ADD COLUMN "kind" text DEFAULT 'freshrss' NOT NULL;--> statement-breakpoint
+ALTER TABLE "import_contexts" ADD CONSTRAINT "import_contexts_kind_instance_account_unique" UNIQUE("kind","instance","account");--> statement-breakpoint
+ALTER TABLE "import_contexts" ADD CONSTRAINT "context_kind" CHECK ("import_contexts"."kind" = 'freshrss' or ("import_contexts"."kind" = 'manual' and "import_contexts"."instance" = 'local' and "import_contexts"."account" = 'reading-list'));

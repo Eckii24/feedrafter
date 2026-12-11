@@ -296,6 +296,30 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await expect(read).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Gelesen', exact: true }).click();
     await expect(page.getByRole('button', { name: /Real server article/ })).toBeVisible();
+
+    // Real same-origin URL intake, no processing worker or network fixture.
+    await database.pool.query("insert into app_settings(id, reading_list_backend) values (1,'native') on conflict(id) do update set reading_list_backend='native'");
+    await page.setViewportSize({ width: 390, height: 850 });
+    await page.reload();
+    await page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Ungelesen', exact: true }).click();
+    await page.getByRole('button', { name: 'Link zur Leseliste hinzufügen', exact: true }).click();
+    const addressField = page.getByLabel('Webadresse (URL)');
+    await addressField.fill('http://127.0.0.1/');
+    await page.getByRole('button', { name: 'Link speichern' }).click();
+    await expect(page.getByRole('alert')).toContainText('gültige öffentliche HTTP- oder HTTPS-Adresse');
+    await expect(addressField).toHaveValue('http://127.0.0.1/');
+    for (const url of ['HTTPS://EXAMPLE.ORG:443/manual-story#section', 'https://example.org/manual-story']) {
+      await addressField.fill(url);
+      await page.getByRole('button', { name: 'Link speichern' }).click();
+      await expect(page.getByRole('status').filter({ hasText: 'Link in der Leseliste gespeichert.' })).toBeVisible();
+    }
+    const manualRow = page.locator('li[data-article-id]').filter({ hasText: 'https://example.org/manual-story' });
+    await expect(manualRow).toHaveCount(1);
+    await expect(manualRow).toContainText('Manuell hinzugefügt');
+    await page.getByRole('button', { name: 'Leseliste', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Gespeicherte Artikel' })).toBeVisible();
+    await expect(manualRow).toHaveCount(1);
+    expect((await database.pool.query("select state from processing_tasks where action='prepare'")).rows).toEqual([{ state: 'queued' }]);
   } finally {
     if (app) await app.close();
     if (database) await database.close();

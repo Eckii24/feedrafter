@@ -17,7 +17,7 @@ const moduleDependencies: Record<string, readonly string[]> = {
   summaries: ['catalog'],
   enrichment: ['catalog', 'content', 'preferences', 'summaries'],
   reader: [],
-  'reading-list': ['reader'],
+  'reading-list': ['reader', 'content'],
   mail: ['reader'],
   system: ['catalog'],
 };

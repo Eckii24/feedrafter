@@ -82,6 +82,27 @@ export function useReadingList(online: boolean, onSaved: (id: string, backend: R
     } finally { pending.current.delete(id); setSubmitting(current => ({ ...current, [id]: false })); }
   }
 
+  async function addUrl(url: string) {
+    if (!backend || !available || !online || !navigator.onLine) throw new Error('Die Leseliste ist nicht verfügbar.');
+    try {
+      const result = await request<{ articleId: string; backend: ReadingListBackend; taskId?: string }>('/api/v1/reading-list/urls', mutation('POST', { backend, url }));
+      if (result.taskId) setEntries(current => ({
+        ...current, [result.articleId]: { ...current[result.articleId], taskId: result.taskId, error: undefined },
+      }));
+      return result.backend;
+    } catch (error) {
+      if (error instanceof HttpError) {
+        if (error.status === 400) throw new Error('Gib eine gültige öffentliche HTTP- oder HTTPS-Adresse ohne Zugangsdaten ein.', { cause: error });
+        if (error.status === 409) {
+          reloadConfig();
+          throw new Error('Die Leselisten-Einstellung hat sich geändert. Bitte versuche es erneut.', { cause: error });
+        }
+        if (error.status === 503) throw new Error('Karakeep ist nicht verfügbar.', { cause: error });
+      }
+      throw new Error('Speichern nicht bestätigt. Bitte versuche es erneut.', { cause: error });
+    }
+  }
+
   /** This session's knowledge wins over the state the list was loaded with. */
   function stateOf(article: Pick<Article, 'id' | 'karakeepState' | 'readingListState'>): KarakeepState {
     if (backend === 'native') return article.readingListState ?? 'none';
@@ -93,7 +114,7 @@ export function useReadingList(online: boolean, onSaved: (id: string, backend: R
   function canSave(article: Pick<Article, 'id' | 'url' | 'karakeepState' | 'readingListState'>): boolean {
     return available && stateOf(article) === 'none' && (backend === 'native' || (suitableKarakeepUrl(article.url) && !entries[article.id]?.invalid));
   }
-  return { config, setConfig, configError, reloadConfig, backend, available, entries, submitting, save: (id: string) => change(id, true), remove: (id: string) => change(id, false), stateOf, canSave };
+  return { config, setConfig, configError, reloadConfig, backend, available, entries, submitting, addUrl, save: (id: string) => change(id, true), remove: (id: string) => change(id, false), stateOf, canSave };
 }
 export type ReadingListApi = ReturnType<typeof useReadingList>;
 

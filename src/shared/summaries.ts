@@ -15,7 +15,7 @@ export function validSummaryText(value: unknown): value is string {
   return typeof value === 'string' && !!value.trim() && validSummaryString(value) && new TextEncoder().encode(value).length <= 16384;
 }
 
-/** Editable in settings; applied only on an explicit summary request, never on import. */
+/** Editable in settings; used for interactive and automatic summary requests. */
 export const defaultSummaryPrompt = `Fasse den Artikel auf Deutsch als Markdown zusammen, auch wenn die Quelle eine andere Sprache hat.
 
 Aufbau:

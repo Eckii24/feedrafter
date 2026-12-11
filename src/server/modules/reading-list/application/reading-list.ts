@@ -5,7 +5,7 @@ export type SaveArticleResult =
   | { kind: 'saved'; reused: boolean }
   | { kind: 'queued'; taskId: string; state: string; reused: boolean; markedRead: boolean };
 
-/** Accepts imported article IDs only. Adapters keep their own state and side effects. */
+/** Saves existing article IDs. Adapters keep their own state and side effects. */
 export interface ReadingList {
   readonly backend: ReadingListBackend;
   saveArticle(id: string): Promise<SaveArticleResult>;

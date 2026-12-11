@@ -1,6 +1,6 @@
 import { and, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
 import type { Database } from "../../../kernel/db/client.js";
-import { appSettings, articles, articleSummaries, articleVotes, categoryVotes, processingTasks, readingListItems, sourceVotes, tagVotes } from "../../../kernel/db/schema/index.js";
+import { appSettings, articles, articleSummaries, importContexts, articleVotes, categoryVotes, processingTasks, readingListItems, sourceVotes, tagVotes } from "../../../kernel/db/schema/index.js";
 
 export type KarakeepState = 'none' | 'pending' | 'saved' | 'uncertain';
 /** State of the article's Karakeep request: the first task decides, as repeated requests reuse it. */
@@ -14,8 +14,8 @@ export const articleHasFeedback = sql<boolean>`(exists (select 1 from ${articleV
 export class ReaderStore {
   constructor(private readonly db: Database) {}
   async getArticle(id: string) {
-    const [row] = await this.db.select({ ...getTableColumns(articles), hasSummary: sql<boolean>`${articleSummaries.articleId} is not null`, hasFeedback: articleHasFeedback, karakeepState: articleKarakeepState, readingListState: articleReadingListState })
-      .from(articles).leftJoin(articleSummaries, eq(articleSummaries.articleId, articles.id)).where(eq(articles.id, id));
+    const [row] = await this.db.select({ ...getTableColumns(articles), origin: importContexts.kind, hasSummary: sql<boolean>`${articleSummaries.articleId} is not null`, hasFeedback: articleHasFeedback, karakeepState: articleKarakeepState, readingListState: articleReadingListState })
+      .from(articles).innerJoin(importContexts, eq(importContexts.id, articles.contextId)).leftJoin(articleSummaries, eq(articleSummaries.articleId, articles.id)).where(eq(articles.id, id));
     return row ?? null;
   }
   async setRead(id: string, isRead: boolean) {

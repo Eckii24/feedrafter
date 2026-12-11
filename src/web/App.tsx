@@ -19,6 +19,7 @@ import { useTheme } from './lib/theme';
 import { Toolbar } from './features/reader/Toolbar';
 import { defaultFilters, message, pageSize, sameFilters, toggleFilters, useArticleList, useCatalogOptions, useListScores, useReaderViews, useScoreOptions, useScoreThresholds, useSources, type Filters, type OnFilter, type PagePosition, type ReaderView } from './features/reader/data';
 import { useLiveUpdates, useOnline, type Changes } from './lib/live';
+import { AddReadingListUrl } from './features/reading-list/AddReadingListUrl';
 import { useReadingList } from './features/reading-list/useReadingList';
 
 type View = 'reader' | 'settings';
@@ -359,6 +360,7 @@ export default function App() {
       {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Bereits geladene Artikel bleiben sichtbar; Änderungen und Importe sind nicht möglich.</p>}
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}
       {readingList.backend === 'native' && <button type="button" className={`${pager} gap-2`} aria-pressed={showNative} disabled={!online} onClick={toggleNativeView}><BookmarkIcon filled={showNative} />Leseliste</button>}
+      <AddReadingListUrl online={online} readingList={readingList} onSaved={refreshList} />
       {showNative ? <form role="search" className="flex gap-2" onSubmit={event => { event.preventDefault(); setPaging(firstPage); setNativeFilters(current => ({ ...current, title: nativeTitle.trim() })); }}>
         <input aria-label="In der Leseliste suchen" placeholder="Titel suchen" type="search" maxLength={200} value={nativeTitle} onChange={event => setNativeTitle(event.target.value)} className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-surface px-3" />
         <button type="submit" disabled={!online} className={pager}>Suchen</button>

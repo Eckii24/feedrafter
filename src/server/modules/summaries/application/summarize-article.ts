@@ -17,7 +17,7 @@ export type SummaryInput = {
   limitation: string | null;
   /** The user's base prompt from settings, captured once per request. */
   prompt: string;
-  /** Usage bucket for admission: `interactive` for a person's request, `automatic` for one a score threshold queued. */
+  /** Usage bucket for admission: `interactive` for a person's request, `automatic` for a background request. */
   bucket: 'automatic' | 'interactive';
   generator: RequestModel;
   signal: AbortSignal;

@@ -1,9 +1,9 @@
-import { and, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { PgBoss } from 'pg-boss';
 import type pg from 'pg';
 import type { FeedSource } from '../application/feed-source.js';
 import type { Database } from '../../../kernel/db/client.js';
-import { processingRuns } from '../../../kernel/db/schema/index.js';
+import { importContexts, processingRuns } from '../../../kernel/db/schema/index.js';
 import { ImportJobs, IMPORT_QUEUE, runImport, WAKE_QUEUE } from './import-jobs.js';
 
 /** Administrative setup only. Normal runtime must start with migrations disabled. */
@@ -16,7 +16,8 @@ export async function provisionImportQueues(boss: PgBoss): Promise<void> {
 export async function recoverImports(db: Database, boss: PgBoss, contextIds?: readonly string[]): Promise<void> {
   if (contextIds?.length === 0) return;
   const rows = await db.select({ id: processingRuns.id }).from(processingRuns)
-    .where(and(inArray(processingRuns.status, ['queued', 'running']), contextIds ? inArray(processingRuns.contextId, [...contextIds]) : undefined));
+    .innerJoin(importContexts, eq(importContexts.id, processingRuns.contextId))
+    .where(and(eq(importContexts.kind, 'freshrss'), inArray(processingRuns.status, ['queued', 'running']), contextIds ? inArray(processingRuns.contextId, [...contextIds]) : undefined));
   for (const row of rows) {
     await db.transaction(async (tx) => {
       const locked = await tx.execute<{ id: string }>(sql`select id from processing_runs where id = ${row.id} and status in ('queued','running') for update`);

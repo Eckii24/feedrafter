@@ -12,7 +12,7 @@ export class ImportStore {
 
   async ensureContext(instance: string, account: string) {
     const [row] = await this.db.insert(importContexts).values({ instance, account })
-      .onConflictDoUpdate({ target: [importContexts.instance, importContexts.account], set: { instance } }).returning();
+      .onConflictDoUpdate({ target: [importContexts.kind, importContexts.instance, importContexts.account], set: { instance } }).returning();
     return row!;
   }
 
@@ -34,6 +34,8 @@ export class ImportStore {
     // Merge takes this row exclusively before locking tags or articles.
     const epoch = await tx.execute(sql`select revision from catalog_epoch where id = 1 for share`);
     if (!epoch.rowCount) throw new Error("Missing catalog epoch");
+    const [context] = await tx.select({ kind: importContexts.kind }).from(importContexts).where(eq(importContexts.id, contextId));
+    if (context?.kind !== 'freshrss') throw new Error('FreshRSS import context not found');
     const identities: ImportedArticleIdentity[] = [];
     for (const entry of entries) {
       let sourceId: string | null = null;
@@ -74,7 +76,8 @@ export class ImportStore {
     if (!subscriptions.length) return 0;
     const result = await this.db.execute(sql`update sources s set title = coalesce(v.title, s.title), icon_key = v."iconKey"
       from jsonb_to_recordset(${JSON.stringify(subscriptions)}::jsonb) as v("feedId" text, title text, "iconKey" text)
-      where s.context_id = ${contextId}::uuid and s.external_feed_id = v."feedId"
+      where s.context_id = ${contextId}::uuid and exists (select 1 from import_contexts i where i.id = s.context_id and i.kind = 'freshrss')
+      and s.external_feed_id = v."feedId"
       and (s.icon_key is distinct from v."iconKey" or s.title is distinct from coalesce(v.title, s.title))`);
     return result.rowCount ?? 0;
   }
@@ -82,7 +85,8 @@ export class ImportStore {
   async pendingAcknowledgements(contextId: string) {
     return this.db.select({ acknowledgement: acknowledgements, freshrssId: articles.freshrssId })
       .from(acknowledgements).innerJoin(articles, eq(acknowledgements.articleId, articles.id))
-      .where(and(eq(acknowledgements.contextId, contextId), eq(acknowledgements.status, "pending"), eq(acknowledgements.eligible, true)));
+      .innerJoin(importContexts, eq(importContexts.id, acknowledgements.contextId))
+      .where(and(eq(importContexts.kind, 'freshrss'), eq(acknowledgements.contextId, contextId), eq(acknowledgements.status, "pending"), eq(acknowledgements.eligible, true)));
   }
 
   // Call only after the complete scan has committed; never during pagination.

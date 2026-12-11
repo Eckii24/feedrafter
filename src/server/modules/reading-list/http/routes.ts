@@ -7,6 +7,8 @@ import type { Database } from '../../../kernel/db/client.js';
 import { InvalidRequest } from '../../../kernel/http/errors.js';
 import { readingListBackends, type ReadingListBackend } from '../../../../shared/reading-list.js';
 import type { ReadingList } from '../application/reading-list.js';
+import { maxManualUrlLength } from '../application/manual-url.js';
+import { saveManualUrl } from '../infra/manual-reading-list.js';
 import { getReadingListBackend, NativeReadingList, setReadingListBackend } from '../infra/native-reading-list.js';
 
 export type ReadingListRouteDependencies = { db: Database; karakeep?: KarakeepJobs };
@@ -52,6 +54,36 @@ export function registerReadingListRoutes(app: FastifyInstance, deps: ReadingLis
       case 'queued':
         if (!result.reused || result.markedRead) broadcast('article.changed', request.params.id);
         return reply.code(202).send({ backend: adapter.backend, taskId: result.taskId, state: result.state, reused: result.reused });
+    }
+  });
+  app.post<{ Body: { url: string; backend: ReadingListBackend } }>('/api/v1/reading-list/urls', {
+    bodyLimit: 32_000,
+    preValidation: async request => {
+      await validateBackendBody(request);
+      if (typeof request.body.url !== 'string') throw new InvalidRequest('Expected a public HTTP(S) URL');
+    },
+    schema: {
+      body: { type: 'object', additionalProperties: false, required: ['url', 'backend'], properties: {
+        url: { type: 'string', minLength: 1, maxLength: maxManualUrlLength }, backend: backendSchema,
+      } },
+      response: {
+        200: { ...nativeSave, required: [...nativeSave.required, 'articleId'], properties: { ...nativeSave.properties, articleId: uuid } },
+        202: { ...queueSave, required: [...queueSave.required, 'articleId'], properties: { ...queueSave.properties, articleId: uuid } },
+        409: errorSchema, ...commonResponses,
+      },
+    },
+  }, async (request, reply) => {
+    const result = await saveManualUrl(deps.db, request.body.url, request.body.backend, deps.karakeep);
+    switch (result.kind) {
+      case 'invalid_url': throw new InvalidRequest('Expected a public HTTP(S) URL');
+      case 'backend_changed': return reply.code(409).send(backendChanged(request.id));
+      case 'unavailable': return reply.code(503).send(karakeepUnavailable(request.id));
+      case 'saved':
+        if (!result.reused) broadcast('article.changed', result.articleId);
+        return reply.code(200).send({ backend: 'native', articleId: result.articleId, reused: result.reused });
+      case 'queued':
+        if (!result.reused) broadcast('article.changed', result.articleId);
+        return reply.code(202).send({ backend: 'karakeep', articleId: result.articleId, taskId: result.taskId, state: result.state, reused: result.reused });
     }
   });
   app.delete<{ Params: { id: string } }>('/api/v1/articles/:id/reading-list', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, maxProperties: 0 }, response: { 200: okResponse, 409: errorSchema, ...commonResponses } } }, async (request, reply) => {

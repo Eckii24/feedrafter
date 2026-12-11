@@ -1,19 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { servedModels } from '../../../../shared/model-settings.js';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Database } from '../../../kernel/db/client.js';
-import { appSettings, articleContents, articles, articleSummaries, processingTasks } from '../../../kernel/db/schema/index.js';
+import { appSettings, articleContents, articles, articleSummaries, importContexts, processingTasks } from '../../../kernel/db/schema/index.js';
 import { SummaryStore } from './summary-store.js';
 import { summarizeArticle } from '../application/summarize-article.js';
 import { UsageAbortError, UsageAttemptError } from '../../../kernel/ai/usage-service.js';
 import type { RequestModel } from '../../../kernel/ai/request-model.js';
 import type { AiPort } from '../../../kernel/ai/ai.js';
-import { isSummarizableContentQuality } from '../../catalog/index.js';
+import { isSummarizableContentQuality, summarizableContentQualities } from '../../catalog/index.js';
 import { defaultSummaryPrompt, validateSummaryPrompt } from '../../../../shared/summaries.js';
 import { startPollLoop } from '../../../kernel/queue/poll-loop.js';
 
-/** Summaries are explicit and optional: available unless the database maps the summary role elsewhere. */
+/** Summaries are optional: available unless the database maps the summary role elsewhere. */
 export async function summaryModelEnabled(pool: pg.Pool): Promise<boolean> {
   const summaryRow = (await pool.query<{ provider: string | null; model: string | null }>("select provider, model from model_roles where role='summary'")).rows[0];
   const generator = servedModels.generator;
@@ -31,12 +31,13 @@ export type SummaryRequestResult =
   | { kind: 'content_missing' }
   | { kind: 'confirmation_required'; taskId: string }
   /** Only with `onlyIfNoSummary`: a saved summary exists, so nothing was queued. */
-  | { kind: 'summary_exists' };
+  | { kind: 'summary_exists' }
+  | { kind: 'already_requested' };
 
 /** Usage bucket a summary task runs in: `automatic` only when the request recorded that origin. */
 const summaryBucket = (result: Record<string, unknown> | null): 'automatic' | 'interactive' => (result?.origin === 'automatic' ? 'automatic' : 'interactive');
 
-/** Base prompt in settings: editable, durable, never applied without an explicit request. */
+/** Editable, durable base prompt for summary requests. */
 export class SummarySettings {
   constructor(private readonly db: Database) {}
   async get(): Promise<{ prompt: string; defaultPrompt: string }> {
@@ -55,7 +56,7 @@ export class SummarySettings {
  * Summary requests, one per article at a time. A person asks explicitly (AC8) and runs in the
  * `interactive` usage bucket; a score threshold may ask automatically (`automatic`), recorded as
  * `result.origin` on the task, and runs in the `automatic` bucket with its daily and concurrency caps.
- * Import itself never requests one. A request whose previous attempt may have reached the provider
+ * FreshRSS import itself never requests one. Manual URL intake asks once after preparation. A request whose previous attempt may have reached the provider
  * needs `confirmRetry`, because repeating it can cost again. Records the request as `queued`;
  * the worker executes it.
  */
@@ -65,7 +66,8 @@ export class SummaryRequests {
   async request(articleId: string, options: { confirmRetry?: boolean; onlyIfNoSummary?: boolean; automatic?: boolean } = {}, now = new Date()): Promise<SummaryRequestResult> {
     if (!uuid.test(articleId)) return { kind: 'not_found' };
     return this.db.transaction(async tx => {
-      const [article] = await tx.select({ id: articles.id, revision: articles.contentRevision }).from(articles).where(eq(articles.id, articleId)).for('update');
+      const [article] = await tx.select({ id: articles.id, revision: articles.contentRevision, origin: importContexts.kind })
+        .from(articles).innerJoin(importContexts, eq(importContexts.id, articles.contextId)).where(eq(articles.id, articleId)).for('update', { of: articles });
       if (!article) return { kind: 'not_found' as const };
       const [content] = await tx.select({ revision: articleContents.revision, quality: articleContents.quality }).from(articleContents).where(eq(articleContents.articleId, article.id));
       if (!content || content.revision !== article.revision || !isSummarizableContentQuality(content.quality)) return { kind: 'content_missing' as const };
@@ -80,6 +82,9 @@ export class SummaryRequests {
         return { kind: 'already_running' as const, taskId: active.id };
       }
       const last = history[0];
+      // The manual save is a one-time automatic request, even if a score threshold
+      // races this worker or an earlier request failed. Explicit retries still work.
+      if (options.automatic && article.origin === 'manual' && last) return { kind: 'already_requested' as const };
       if (last && last.state === 'failed' && uncertainSummaryCodes.includes(last.errorCode ?? '') && !options.confirmRetry) return { kind: 'confirmation_required' as const, taskId: last.id };
       const generation = (last?.generation ?? 0) + 1;
       const result = { ...(last && options.confirmRetry && uncertainSummaryCodes.includes(last.errorCode ?? '') ? { confirmedRetryOf: last.id } : {}), ...(options.automatic ? { origin: 'automatic' } : {}) };
@@ -149,10 +154,24 @@ export class SummaryJobs {
   cancel() { this.controller.abort(); }
 }
 
+/** Manual origin is the durable intent. Reconcile only after usable text and chain admission exist. */
+export async function requestNextManualSummary(db: Database): Promise<void> {
+  const [next] = await db.select({ id: articles.id }).from(articles)
+    .innerJoin(importContexts, eq(importContexts.id, articles.contextId))
+    .innerJoin(articleContents, and(eq(articleContents.articleId, articles.id), eq(articleContents.revision, articles.contentRevision)))
+    .where(and(eq(importContexts.kind, 'manual'), inArray(articleContents.quality, summarizableContentQualities),
+      sql`exists (select 1 from ${processingTasks} where article_id = ${articles.id} and action = 'category')`,
+      sql`not exists (select 1 from ${processingTasks} where article_id = ${articles.id} and action = 'summary')`,
+      sql`not exists (select 1 from ${articleSummaries} where article_id = ${articles.id})`))
+    .orderBy(articles.importedAt, articles.id).limit(1);
+  if (next) await new SummaryRequests(db).request(next.id, { automatic: true, onlyIfNoSummary: true });
+}
+
 /** Serial worker loop: claims the oldest queued summary request and executes it. */
 export function startSummaryWorker(db: Database, ai: Pick<AiPort, 'generate'>, generator: () => RequestModel): { close(): Promise<void> } {
   const jobs = new SummaryJobs(db, ai, generator);
   const loop = startPollLoop(async () => {
+    await requestNextManualSummary(db);
     const [next] = await db.select({ id: processingTasks.id }).from(processingTasks)
       .where(and(eq(processingTasks.action, 'summary'), eq(processingTasks.state, 'queued'))).orderBy(processingTasks.createdAt, processingTasks.id).limit(1);
     return next ? (await jobs.execute(next.id)) !== 'not_claimed' : false;

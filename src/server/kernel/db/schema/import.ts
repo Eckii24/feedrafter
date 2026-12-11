@@ -7,11 +7,19 @@ import { readingListBackends } from "../../../../shared/reading-list.js";
 const time = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
+export const importContextKinds = ['freshrss', 'manual'] as const;
+export type ImportContextKind = typeof importContextKinds[number];
+
 export const importContexts = pgTable("import_contexts", {
   id: uuid().defaultRandom().primaryKey(),
   instance: text().notNull(),
   account: text().notNull(),
-}, (t) => [unique().on(t.instance, t.account), check("context_identity_nonempty", sql`length(${t.instance}) > 0 and length(${t.account}) > 0`)]);
+  kind: text({ enum: importContextKinds }).notNull().default('freshrss'),
+}, (t) => [
+  unique().on(t.kind, t.instance, t.account),
+  check("context_identity_nonempty", sql`length(${t.instance}) > 0 and length(${t.account}) > 0`),
+  check("context_kind", sql`${t.kind} = 'freshrss' or (${t.kind} = 'manual' and ${t.instance} = 'local' and ${t.account} = 'reading-list')`),
+]);
 
 export const sources = pgTable("sources", {
   id: uuid().defaultRandom().primaryKey(),

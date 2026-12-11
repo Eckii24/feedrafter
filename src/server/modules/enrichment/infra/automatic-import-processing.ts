@@ -8,8 +8,8 @@ import { processingTasks } from '../../../kernel/db/schema/index.js';
 import type { PublicWeb } from '../../../kernel/net/public-web.js';
 import { ArticleJobs } from './article-jobs.js';
 
-// Automatic processing of imported articles: the feeds import queues a `prepare` task per new
-// article (marker `automaticImport`); this pipeline driver claims, prepares and hands them off.
+// FreshRSS import and manual URL intake queue a prepare task (marker automaticImport).
+// Both use this worker's normal preparation and inference admission.
 
 /** Call only under exclusive ownership, after queue preflight and before starting the worker. */
 export async function recoverInterruptedAutomaticImports(db: Database): Promise<number> {
@@ -23,10 +23,28 @@ export async function recoverInterruptedAutomaticImports(db: Database): Promise<
   return rows.rows.length + missing.rows.length;
 }
 
+/** Retry only the transactional handoff from already published manual content, never preparation. */
+export async function recoverManualPreparationHandoffs(db: Database, boss: PgBoss) {
+  const prepared = await db.execute<{ id: string; article_id: string }>(sql`
+    select p.id, p.article_id from processing_tasks p
+    join articles a on a.id = p.article_id join import_contexts i on i.id = a.context_id
+    where i.kind = 'manual' and p.action = 'prepare' and p.state = 'succeeded' and p.result ? 'preparationReceipt'
+      and (p.error_code is null or p.error_code in ('publication_unknown', 'admission_unknown', 'admission_interrupted'))
+      and not exists (select 1 from processing_tasks c where c.article_id = p.article_id and c.action = 'category')
+  `);
+  const jobs = new ArticleJobs(db, boss);
+  for (const task of prepared.rows) {
+    const admission = await jobs.admitFirstPreparedArticle(task.article_id, task.id, new Date());
+    await db.update(processingTasks).set({ errorCode: admission.kind === 'admitted' ? null : 'admission_' + admission.kind, updatedAt: new Date() })
+      .where(and(eq(processingTasks.id, task.id), eq(processingTasks.state, 'succeeded')));
+  }
+}
+
 type AutomaticDependencies = { db: Database; pool: pg.Pool; boss: PgBoss; web: PublicWeb; classifier: ArticleQualityClassifier };
 
 /** Caller must have completed the local inference queue preflight and own the database exclusively. */
 export async function startAutomaticImportProcessing(deps: AutomaticDependencies): Promise<{ close(): Promise<void> }> {
+  await recoverManualPreparationHandoffs(deps.db, deps.boss);
   const interruptedCount = await recoverInterruptedAutomaticImports(deps.db);
   if (interruptedCount) console.error(`Automatic processing: ${interruptedCount} interrupted task(s); inspect persisted tasks`);
   const controller = new AbortController();
