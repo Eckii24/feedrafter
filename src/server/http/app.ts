@@ -11,7 +11,7 @@ import type { ArticleJobs, ReclassifyScope } from '../adapters/postgres/article-
 import type { ExplicitEnqueueResult } from '../adapters/postgres/explicit-article-processing.js';
 import type pg from 'pg';
 import { createEventHub, registerErrorHandler, registerSecurityHooks, registerStatic, registerSwagger } from '../kernel/http/plumbing.js';
-import { registerCatalogRoutes } from './routes/catalog.js';
+import { registerCatalogRoutes } from '../modules/catalog/index.js';
 import { registerContentRoutes } from './routes/content.js';
 import { registerEnrichmentRoutes } from './routes/enrichment.js';
 import { registerFeedRoutes } from './routes/feeds.js';

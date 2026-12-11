@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { CatalogStore } from '../../src/server/adapters/postgres/catalog-store.js';
-import { refreshTagCleanup, tagCleanupGroups } from '../../src/server/adapters/postgres/tag-cleanup.js';
+import { CatalogStore } from '../../src/server/modules/catalog/infra/catalog-store.js';
+import { refreshTagCleanup, tagCleanupGroups } from '../../src/server/modules/catalog/infra/tag-cleanup.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 
 it('proposes disjoint merge groups at 100, never changes the catalog, and hides obsolete proposals', async () => {

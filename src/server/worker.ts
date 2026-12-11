@@ -6,7 +6,7 @@ import { createDatabase } from './kernel/db/client.js';
 import { ImportStore } from './adapters/postgres/import-store.js';
 import { startImportWorkers } from './adapters/postgres/import-runner.js';
 import { recoverKarakeep, startKarakeepWorker } from './adapters/postgres/karakeep-jobs.js';
-import { startTagCleanup } from './adapters/postgres/tag-cleanup.js';
+import { startTagCleanup } from './modules/catalog/index.js';
 import { startWorkerHeartbeat, type ProcessingState } from './kernel/queue/worker-heartbeat.js';
 import type { AppConfig } from './kernel/config/config.js';
 import { startLocalProcessing, type LocalOverrides } from './local-processing.js';

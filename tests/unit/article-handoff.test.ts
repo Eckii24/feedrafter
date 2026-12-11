@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { articleFingerprint, decodeArticleBasis, decodeChainMetadataV1, decodeHandoffReceiptV1, decodeHandoffRef, decodePreparationReceiptV1, readChainMetadata, readHandoffReceipt, readPreparationReceipt } from '../../src/server/domain/article-handoff.js';
+import { articleFingerprint, decodeArticleBasis, decodeChainMetadataV1, decodeHandoffReceiptV1, decodeHandoffRef, decodePreparationReceiptV1, readChainMetadata, readHandoffReceipt, readPreparationReceipt } from '../../src/server/modules/catalog/domain/article-handoff.js';
 
 const root = '11111111-1111-4111-8111-111111111111';
 const prepare = '22222222-2222-4222-8222-222222222222';

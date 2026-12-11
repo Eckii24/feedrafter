@@ -1,14 +1,14 @@
-import { automaticTagSlots, DEFAULT_TAG_POLICY } from '../../../shared/tag-policy.js';
-import { isProcessableContentQuality } from "../../domain/content-quality.js";
+import { automaticTagSlots, DEFAULT_TAG_POLICY } from '../../../../shared/tag-policy.js';
+import { isProcessableContentQuality } from "../domain/content-quality.js";
 import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
-import { validateModelRoleSettings, type ModelRoleSettings } from "../../../shared/settings.js";
-import { validateScoreDefinition, type ScoreDefinitionInput } from "../../../shared/scores.js";
-import { fallbackCategoryId, normalizeTagLabel } from "../../../shared/taxonomy.js";
-import { articleFingerprint, decodeHandoffReceiptV1, readHandoffReceipt, type ChainMetadataV1, type HandoffReceiptV1 } from "../../domain/article-handoff.js";
-import type { Database } from "../../kernel/db/client.js";
-import { articleContents, articleTags, catalogEpoch, categories, modelRoles, scoreCategoryPrompts, scoreDefinitions, tags } from "../../kernel/db/schema/enrichment.js";
-import { appSettings, articles } from "../../kernel/db/schema/import.js";
-import { processingTasks } from "../../kernel/db/schema/processing.js";
+import { validateModelRoleSettings, type ModelRoleSettings } from "../../../../shared/settings.js";
+import { validateScoreDefinition, type ScoreDefinitionInput } from "../../../../shared/scores.js";
+import { fallbackCategoryId, normalizeTagLabel } from "../../../../shared/taxonomy.js";
+import { articleFingerprint, decodeHandoffReceiptV1, readHandoffReceipt, type ChainMetadataV1, type HandoffReceiptV1 } from "../domain/article-handoff.js";
+import type { Database } from "../../../kernel/db/client.js";
+import { articleContents, articleTags, catalogEpoch, categories, modelRoles, scoreCategoryPrompts, scoreDefinitions, tags } from "../../../kernel/db/schema/enrichment.js";
+import { appSettings, articles } from "../../../kernel/db/schema/import.js";
+import { processingTasks } from "../../../kernel/db/schema/processing.js";
 
 /** How the category was chosen; recorded in the task result. Manual or earlier assignments are kept, never replaced. */
 export type CategoryOrigin = 'classifier' | 'source_default' | 'existing_assignment';

@@ -1,8 +1,9 @@
 import type pg from 'pg';
-import { fallbackCategoryId } from '../../../shared/taxonomy.js';
-import { sourceIconUrl } from './source-icon-store.js';
+import { fallbackCategoryId } from '../../../../shared/taxonomy.js';
 
 export const MAX_SOURCE_DEFAULT_TAGS = 20;
+/** Same-origin icon route of a source; null while FreshRSS reported no icon. */
+export const sourceIconUrl = (id: string, iconKey: string | null) => iconKey === null ? null : `/api/v1/sources/${id}/icon`;
 
 export type CatalogRef = { id: string; label: string; archivedAt: string | null };
 export type SourceDefaults = {

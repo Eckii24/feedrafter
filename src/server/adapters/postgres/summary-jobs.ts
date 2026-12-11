@@ -7,7 +7,7 @@ import { summarizeArticle } from '../../application/summarize-article.js';
 import { UsageAbortError, UsageAttemptError } from '../../kernel/ai/usage-service.js';
 import type { RequestModel } from '../../kernel/ai/request-model.js';
 import type { AiPort } from '../../kernel/ai/ai.js';
-import { isSummarizableContentQuality } from '../../domain/content-quality.js';
+import { isSummarizableContentQuality } from '../../modules/catalog/domain/content-quality.js';
 import { defaultSummaryPrompt, validateSummaryPrompt } from '../../../shared/summaries.js';
 import { startPollLoop } from '../../kernel/queue/poll-loop.js';
 

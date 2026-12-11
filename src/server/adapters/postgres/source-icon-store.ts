@@ -4,8 +4,6 @@ import { fetchFreshRssIcon, ICON_CONTENT_TYPES, isIconKey, type FetchedIcon } fr
 export const ICON_TTL_MS = 7 * 86_400_000;
 const ICON_FAILURE_TTL_MS = 15 * 60_000;
 
-export const sourceIconUrl = (id: string, iconKey: string | null) => iconKey === null ? null : `/api/v1/sources/${id}/icon`;
-
 /**
  * Lazy favicon cache. Only the configured FreshRSS host is contacted, with a key that was validated
  * on write and again here. A cached row for another key than the source's current one is stale.

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { ImportStore } from '../../adapters/postgres/import-store.js';
-import { sourceIconUrl } from '../../adapters/postgres/source-icon-store.js';
+import { sourceIconUrl } from '../../modules/catalog/infra/source-defaults-store.js';
 import { TaskStore } from '../../kernel/queue/task-store.js';
 import type { HttpDependencies } from '../app.js';
 import { notFound, type EventHub } from '../../kernel/http/plumbing.js';

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { readActivity } from '../../adapters/postgres/activity-store.js';
-import { CatalogStore } from '../../adapters/postgres/catalog-store.js';
+import { CatalogStore } from '../../modules/catalog/infra/catalog-store.js';
 import { TaskStore } from '../../kernel/queue/task-store.js';
 import { UsageStore } from '../../adapters/postgres/usage-store.js';
 import { WORKER_NAME } from '../../kernel/queue/worker-heartbeat.js';

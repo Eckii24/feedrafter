@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isRoleEditable, isServedValue, modelOptions, modelRolePolicies, validateModelRolePatch, type ModelRolePatch } from '../../shared/model-settings.js';
 import { modelRoleNames, type ModelReference, type ModelRole } from '../../shared/settings.js';
-import type { CatalogStore } from '../adapters/postgres/catalog-store.js';
+import type { CatalogStore } from '../modules/catalog/infra/catalog-store.js';
 
 export type ModelRouteDependencies = {
   catalog: Pick<CatalogStore, 'listModelRoles' | 'setModelRolePrimary'>;

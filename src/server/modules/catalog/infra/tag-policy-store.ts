@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { DEFAULT_TAG_POLICY, tagPolicyProblem, type TagPolicy } from '../../../shared/tag-policy.js';
+import { DEFAULT_TAG_POLICY, tagPolicyProblem, type TagPolicy } from '../../../../shared/tag-policy.js';
 
 type Row = { tag_catalog_limit: number; tag_new_per_article: number; tag_cleanup_target: number };
 const fromRow = (row: Row | undefined): TagPolicy => row ? { catalogLimit: row.tag_catalog_limit, newTagsPerArticle: row.tag_new_per_article, cleanupTarget: row.tag_cleanup_target } : DEFAULT_TAG_POLICY;

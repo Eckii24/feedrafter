@@ -1,6 +1,6 @@
 import { fallbackCategoryId } from '../../shared/taxonomy.js';
 import type { CategoryTaskInputStore } from '../adapters/postgres/category-task-input-store.js';
-import type { CatalogStore, CategoryOrigin } from '../adapters/postgres/catalog-store.js';
+import type { CatalogStore, CategoryOrigin } from '../modules/catalog/infra/catalog-store.js';
 import type { TaskStore } from '../kernel/queue/task-store.js';
 import type { AiPort, ClassificationRequest } from '../kernel/ai/ai.js';
 import type { RequestModel } from '../kernel/ai/request-model.js';

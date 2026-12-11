@@ -1,10 +1,10 @@
 import { automaticTagSlots } from '../../../shared/tag-policy.js';
-import { readTagPolicy } from './tag-policy-store.js';
-import { isProcessableContentQuality } from '../../domain/content-quality.js';
+import { readTagPolicy } from '../../modules/catalog/infra/tag-policy-store.js';
+import { isProcessableContentQuality } from '../../modules/catalog/domain/content-quality.js';
 import type pg from 'pg';
 import { copyRequestModel, validateRequestModel, type RequestModel } from '../../kernel/ai/request-model.js';
-import type { TagCandidate } from './catalog-store.js';
-import { articleFingerprint, readChainMetadata, readHandoffReceipt, readPreparationReceipt } from '../../domain/article-handoff.js';
+import type { TagCandidate } from '../../modules/catalog/infra/catalog-store.js';
+import { articleFingerprint, readChainMetadata, readHandoffReceipt, readPreparationReceipt } from '../../modules/catalog/domain/article-handoff.js';
 
 export type TagTaskInput = {
   basis: Omit<TagCandidate, 'labels'>;

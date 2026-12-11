@@ -1,6 +1,6 @@
 import { normalizeTagLabel } from '../../shared/taxonomy.js';
 import type { TagTaskInputStore } from '../adapters/postgres/tag-task-input-store.js';
-import type { TagCandidate, TagPublication } from '../adapters/postgres/catalog-store.js';
+import type { TagCandidate, TagPublication } from '../modules/catalog/infra/catalog-store.js';
 import type { TaskStore } from '../kernel/queue/task-store.js';
 import type { AiPort, GenerationRequest } from '../kernel/ai/ai.js';
 import type { RequestModel } from '../kernel/ai/request-model.js';

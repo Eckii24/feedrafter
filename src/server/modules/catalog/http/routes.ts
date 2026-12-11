@@ -1,15 +1,16 @@
 import type { FastifyInstance } from 'fastify';
-import { CatalogStore, CatalogCollision } from '../../adapters/postgres/catalog-store.js';
-import { MAX_SOURCE_DEFAULT_TAGS, SourceDefaultsStore } from '../../adapters/postgres/source-defaults-store.js';
-import { tagCleanupGroups } from '../../adapters/postgres/tag-cleanup.js';
-import { TagMergeStore } from '../../adapters/postgres/tag-merge-store.js';
-import { TagPolicyStore } from '../../adapters/postgres/tag-policy-store.js';
-import type { ScoreDefinitionInput } from '../../../shared/scores.js';
-import { TAG_POLICY_BOUNDS, type TagPolicy } from '../../../shared/tag-policy.js';
-import { fallbackCategoryId, normalizeTagLabel } from '../../../shared/taxonomy.js';
-import type { HttpDependencies } from '../app.js';
-import { notFound, type EventHub } from '../../kernel/http/plumbing.js';
-import { commonResponses, errorSchema, idParams, nullableString, okResponse, scoreBooleanFields, uuid } from '../../kernel/http/schemas.js';
+import { CatalogStore, CatalogCollision } from '../infra/catalog-store.js';
+import { MAX_SOURCE_DEFAULT_TAGS, SourceDefaultsStore } from '../infra/source-defaults-store.js';
+import { tagCleanupGroups } from '../infra/tag-cleanup.js';
+import { TagMergeStore } from '../infra/tag-merge-store.js';
+import { TagPolicyStore } from '../infra/tag-policy-store.js';
+import type { ScoreDefinitionInput } from '../../../../shared/scores.js';
+import { TAG_POLICY_BOUNDS, type TagPolicy } from '../../../../shared/tag-policy.js';
+import { fallbackCategoryId, normalizeTagLabel } from '../../../../shared/taxonomy.js';
+import type pg from 'pg';
+import type { Database } from '../../../kernel/db/client.js';
+import { notFound, type EventHub } from '../../../kernel/http/plumbing.js';
+import { commonResponses, errorSchema, idParams, nullableString, okResponse, scoreBooleanFields, uuid } from '../../../kernel/http/schemas.js';
 
 const catalogLabel = { type: 'string', description: 'After normalization, 1–200 characters; must not contain NUL.' } as const;
 const catalogCreateBody = { type: 'object', additionalProperties: false, required: ['label'], properties: { label: catalogLabel } } as const;
@@ -23,8 +24,10 @@ const catalogRecord = (kind: 'categories' | 'tags') => ({ type: 'object', requir
 const catalogRefSchema = { type: 'object', required: ['id', 'label', 'archivedAt'], properties: { id: uuid, label: { type: 'string' }, archivedAt: nullableString } } as const;
 const sourceDefaultsItemSchema = { type: 'object', required: ['id', 'title', 'iconUrl', 'articleCount', 'unreadCount', 'defaultCategory', 'defaultTags', 'manualOffset'], properties: { id: uuid, title: nullableString, iconUrl: nullableString, articleCount: { type: 'integer' }, unreadCount: { type: 'integer' }, defaultCategory: { oneOf: [{ type: 'null' }, catalogRefSchema] }, defaultTags: { type: 'array', maxItems: MAX_SOURCE_DEFAULT_TAGS, items: catalogRefSchema }, manualOffset: { type: 'number' } } } as const;
 const sourceDefaultsBody = { type: 'object', additionalProperties: false, required: ['categoryId', 'tagIds'], properties: { categoryId: { type: ['string', 'null'], format: 'uuid' }, tagIds: { type: 'array', maxItems: MAX_SOURCE_DEFAULT_TAGS, uniqueItems: true, items: uuid } } } as const;
+export type CatalogRouteDependencies = { db: Database; pool: pg.Pool };
+
 /** Categories and tags, score definitions and category prompts, article assignments, tag merge and policy, source defaults. */
-export function registerCatalogRoutes(app: FastifyInstance, deps: HttpDependencies, events: EventHub) {
+export function registerCatalogRoutes(app: FastifyInstance, deps: CatalogRouteDependencies, events: EventHub) {
   const { broadcast } = events;
   const catalog = new CatalogStore(deps.db);
   for (const kind of ['categories', 'tags'] as const) {

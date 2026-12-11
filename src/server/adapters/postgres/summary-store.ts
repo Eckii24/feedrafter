@@ -1,4 +1,4 @@
-import { isSummarizableContentQuality } from '../../domain/content-quality.js';
+import { isSummarizableContentQuality } from '../../modules/catalog/domain/content-quality.js';
 import { and, desc, eq, gt } from 'drizzle-orm';
 import { validSummaryString, validSummaryText, type ArticleSummary } from '../../../shared/summaries.js';
 import type { SummaryCandidate } from '../../application/summarize-article.js';

@@ -1,9 +1,9 @@
-import { isProcessableContentQuality } from '../../domain/content-quality.js';
+import { isProcessableContentQuality } from '../../modules/catalog/domain/content-quality.js';
 import { randomUUID } from 'node:crypto';
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { fromDrizzle, type PgBoss } from 'pg-boss';
-import { articleFingerprint, decodeChainMetadataV1, decodeHandoffReceiptV1, readChainMetadata, readHandoffReceipt, readPreparationReceipt } from '../../domain/article-handoff.js';
-import { CatalogStore, RejectTagCandidate, type CategoryCandidate, type CategoryPublication, type TagCandidate, type TagPublication } from './catalog-store.js';
+import { articleFingerprint, decodeChainMetadataV1, decodeHandoffReceiptV1, readChainMetadata, readHandoffReceipt, readPreparationReceipt } from '../../modules/catalog/domain/article-handoff.js';
+import { CatalogStore, RejectTagCandidate, type CategoryCandidate, type CategoryPublication, type TagCandidate, type TagPublication } from '../../modules/catalog/infra/catalog-store.js';
 import { enqueueScoreTask } from './score-admission.js';
 import { tagFailureStates } from './score-handoff.js';
 import type { Database } from '../../kernel/db/client.js';

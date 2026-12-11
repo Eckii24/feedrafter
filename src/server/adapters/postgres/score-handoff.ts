@@ -1,4 +1,4 @@
-import { articleFingerprint, readChainMetadata, readHandoffReceipt, readPreparationReceipt, type ChainMetadataV1, type HandoffReceiptV1, type PreparationReceiptV1 } from '../../domain/article-handoff.js';
+import { articleFingerprint, readChainMetadata, readHandoffReceipt, readPreparationReceipt, type ChainMetadataV1, type HandoffReceiptV1, type PreparationReceiptV1 } from '../../modules/catalog/domain/article-handoff.js';
 
 export type ScoreHandoff = {
   root: ChainMetadataV1;

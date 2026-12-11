@@ -12,14 +12,14 @@ import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
 import { CategoryTaskInputStore } from '../../src/server/adapters/postgres/category-task-input-store.js';
 import { TagTaskInputStore } from '../../src/server/adapters/postgres/tag-task-input-store.js';
 import { ScoreTaskInputStore } from '../../src/server/adapters/postgres/score-task-input-store.js';
-import { CatalogStore } from '../../src/server/adapters/postgres/catalog-store.js';
+import { CatalogStore } from '../../src/server/modules/catalog/infra/catalog-store.js';
 import { ScoreStore } from '../../src/server/adapters/postgres/score-store.js';
 import { ScoreAdmission } from '../../src/server/adapters/postgres/score-admission.js';
 import { categorize } from '../../src/server/application/categorize.js';
 import { assignTags } from '../../src/server/application/assign-tags.js';
 import { runStoredScoreTask } from '../../src/server/application/run-stored-score-task.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';
-import { articleFingerprint, readChainMetadata, readHandoffReceipt } from '../../src/server/domain/article-handoff.js';
+import { articleFingerprint, readChainMetadata, readHandoffReceipt } from '../../src/server/modules/catalog/domain/article-handoff.js';
 import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
 
 const docker = (...args: string[]) => execFileSync('docker', ['--host', 'unix:///var/run/docker.sock', ...args], { encoding: 'utf8' }).trim();

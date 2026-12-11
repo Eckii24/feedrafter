@@ -1,7 +1,7 @@
-import { isProcessableContentQuality } from '../../domain/content-quality.js';
+import { isProcessableContentQuality } from '../../modules/catalog/domain/content-quality.js';
 import type pg from 'pg';
 import { fallbackCategoryId } from '../../../shared/taxonomy.js';
-import { articleFingerprint, readChainMetadata, readPreparationReceipt, type ChainMetadataV1 } from '../../domain/article-handoff.js';
+import { articleFingerprint, readChainMetadata, readPreparationReceipt, type ChainMetadataV1 } from '../../modules/catalog/domain/article-handoff.js';
 import { copyRequestModel, validateRequestModel, type RequestModel } from '../../kernel/ai/request-model.js';
 
 export type CategoryTaskInput = {

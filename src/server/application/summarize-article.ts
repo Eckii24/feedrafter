@@ -1,5 +1,5 @@
 import type { AiOutcome, AiPort, GenerationRequest } from '../kernel/ai/ai.js';
-import { isSummarizableContentQuality } from '../domain/content-quality.js';
+import { isSummarizableContentQuality } from '../modules/catalog/domain/content-quality.js';
 import { validSummaryString, validSummaryText } from '../../shared/summaries.js';
 import { measureRequest, modelLabel, validateRequestModel, type RequestModel } from '../kernel/ai/request-model.js';
 

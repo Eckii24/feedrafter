@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { CatalogStore } from '../../src/server/adapters/postgres/catalog-store.js';
+import { CatalogStore } from '../../src/server/modules/catalog/infra/catalog-store.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
 
