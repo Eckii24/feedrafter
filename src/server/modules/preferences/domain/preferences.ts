@@ -1,4 +1,4 @@
-import { DEFAULT_SIGNAL_WEIGHTS, type SignalWeights } from '../../shared/preferences.js';
+import { DEFAULT_SIGNAL_WEIGHTS, type SignalWeights } from '../../../../shared/preferences.js';
 
 export type VoteValue = -1 | 0 | 1;
 export interface Vote { value: VoteValue; votedAt: Date }

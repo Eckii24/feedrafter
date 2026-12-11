@@ -8,7 +8,7 @@ import { ScoreTaskInputStore } from '../../src/server/adapters/postgres/score-ta
 import { ContentStore } from '../../src/server/modules/content/infra/content-store.js';
 import { CatalogStore } from '../../src/server/modules/catalog/infra/catalog-store.js';
 import { ScoreStore } from '../../src/server/adapters/postgres/score-store.js';
-import { PreferenceStore } from '../../src/server/adapters/postgres/preference-store.js';
+import { PreferenceStore } from '../../src/server/modules/preferences/infra/preference-store.js';
 import { TagMergeStore } from '../../src/server/modules/catalog/infra/tag-merge-store.js';
 import { processContextChunks } from '../../src/server/application/process-context-chunks.js';
 import { prepareContext, selectContext } from '../../src/server/application/prepare-context.js';

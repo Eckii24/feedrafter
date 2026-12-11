@@ -1,6 +1,6 @@
-import { DEFAULT_PREFERENCE_HALF_LIFE_DAYS, DEVIATION_EPSILON, PREFERENCE_SMOOTHING } from '../../domain/preferences.js';
-import { DEFAULT_SIGNAL_WEIGHTS } from '../../../shared/preferences.js';
-import { fallbackCategoryId } from '../../../shared/taxonomy.js';
+import { DEFAULT_PREFERENCE_HALF_LIFE_DAYS, DEVIATION_EPSILON, PREFERENCE_SMOOTHING } from '../domain/preferences.js';
+import { DEFAULT_SIGNAL_WEIGHTS } from '../../../../shared/preferences.js';
+import { fallbackCategoryId } from '../../../../shared/taxonomy.js';
 
 /**
  * SQL building blocks of the personal preference; the rules are documented in domain/preferences.ts

@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { DEFAULT_TAG_POLICY, tagPolicyProblem, type TagPolicy } from '../../src/shared/tag-policy.js';
 import type { SavedSummary } from '../../src/web/api.js';
 import { createProcessingState, handleProcessing } from './processing-api';
-import { computePreferences, type ArticleState } from '../../src/server/domain/preferences.js';
+import { computePreferences, type ArticleState } from '../../src/server/modules/preferences/domain/preferences.js';
 import { DEFAULT_SIGNAL_WEIGHTS, type SignalWeights } from '../../src/shared/preferences.js';
 
 /**

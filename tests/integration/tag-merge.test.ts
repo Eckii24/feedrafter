@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
-import { PreferenceStore } from '../../src/server/adapters/postgres/preference-store.js';
+import { PreferenceStore } from '../../src/server/modules/preferences/infra/preference-store.js';
 import { CatalogStore } from '../../src/server/modules/catalog/infra/catalog-store.js';
 import { TagMergeStore } from '../../src/server/modules/catalog/infra/tag-merge-store.js';
 import { buildHttpApp } from '../../src/server/http/app.js';

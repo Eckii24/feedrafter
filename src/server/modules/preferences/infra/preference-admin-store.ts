@@ -1,9 +1,9 @@
 import type pg from 'pg';
-import { DEFAULT_PREFERENCE_HALF_LIFE_DAYS, decay, validateHalfLifeDays, validateManualOffset, type VoteValue } from '../../domain/preferences.js';
+import { DEFAULT_PREFERENCE_HALF_LIFE_DAYS, decay, validateHalfLifeDays, validateManualOffset, type VoteValue } from '../domain/preferences.js';
 import { PREFERENCE_ARTICLES, preferenceMeta, preferenceTargets, type PreferenceType } from './preference-sql.js';
-import { InvalidRequest } from '../../kernel/http/errors.js';
-import { fallbackCategoryId } from '../../../shared/taxonomy.js';
-import { DEFAULT_SIGNAL_WEIGHTS, SIGNAL_WEIGHT_KEYS, validateSignalWeight, type SignalWeights } from '../../../shared/preferences.js';
+import { InvalidRequest } from '../../../kernel/http/errors.js';
+import { fallbackCategoryId } from '../../../../shared/taxonomy.js';
+import { DEFAULT_SIGNAL_WEIGHTS, SIGNAL_WEIGHT_KEYS, validateSignalWeight, type SignalWeights } from '../../../../shared/preferences.js';
 
 export type PreferenceKind = 'tags' | 'sources' | 'categories';
 const TYPE: Record<PreferenceKind, PreferenceType> = { tags: 'tag', sources: 'source', categories: 'category' };

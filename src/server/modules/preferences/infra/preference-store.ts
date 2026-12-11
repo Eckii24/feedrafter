@@ -1,7 +1,7 @@
 import type pg from 'pg';
-import type { VoteValue } from '../../domain/preferences.js';
+import type { VoteValue } from '../domain/preferences.js';
 import { PREFERENCE_ARTICLES, preferenceMeta, preferenceTargets } from './preference-sql.js';
-import { fallbackCategoryId } from '../../../shared/taxonomy.js';
+import { fallbackCategoryId } from '../../../../shared/taxonomy.js';
 
 export type FeedbackTargetType = 'tag' | 'source' | 'category';
 export interface FeedbackTarget { type: FeedbackTargetType; id: string }

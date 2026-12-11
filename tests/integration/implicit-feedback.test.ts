@@ -4,9 +4,9 @@ import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import { DEFAULT_SIGNAL_WEIGHTS } from '../../src/shared/preferences.js';
-import { PreferenceAdminStore } from '../../src/server/adapters/postgres/preference-admin-store.js';
-import { PREFERENCE_ARTICLES, preferenceMeta, preferenceTargets } from '../../src/server/adapters/postgres/preference-sql.js';
-import { computePreferences, type ArticleState } from '../../src/server/domain/preferences.js';
+import { PreferenceAdminStore } from '../../src/server/modules/preferences/infra/preference-admin-store.js';
+import { PREFERENCE_ARTICLES, preferenceMeta, preferenceTargets } from '../../src/server/modules/preferences/infra/preference-sql.js';
+import { computePreferences, type ArticleState } from '../../src/server/modules/preferences/domain/preferences.js';
 
 const host = { host: 'localhost:3000', origin: 'http://localhost:3000' };
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;

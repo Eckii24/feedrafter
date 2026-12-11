@@ -1,17 +1,20 @@
 import type { FastifyInstance } from 'fastify';
-import { PreferenceAdminStore, type PreferenceKind, type PreferenceQuery } from '../../adapters/postgres/preference-admin-store.js';
-import { PreferenceStore, type FeedbackTarget } from '../../adapters/postgres/preference-store.js';
-import { ReaderStore } from '../../adapters/postgres/reader-store.js';
-import type { VoteValue } from '../../domain/preferences.js';
-import { SIGNAL_WEIGHT_KEYS, type SignalWeights } from '../../../shared/preferences.js';
-import type { HttpDependencies } from '../app.js';
-import { notFound, type EventHub } from '../../kernel/http/plumbing.js';
-import { commonResponses, idParams, nullableString, uuid } from '../../kernel/http/schemas.js';
+import { PreferenceAdminStore, type PreferenceKind, type PreferenceQuery } from '../infra/preference-admin-store.js';
+import { PreferenceStore, type FeedbackTarget } from '../infra/preference-store.js';
+import { ArticleVoteStore } from '../infra/article-vote-store.js';
+import type { VoteValue } from '../domain/preferences.js';
+import { SIGNAL_WEIGHT_KEYS, type SignalWeights } from '../../../../shared/preferences.js';
+import type pg from 'pg';
+import type { Database } from '../../../kernel/db/client.js';
+import { notFound, type EventHub } from '../../../kernel/http/plumbing.js';
+import { commonResponses, idParams, nullableString, uuid } from '../../../kernel/http/schemas.js';
+
+export type PreferenceRouteDependencies = { db: Database; pool: pg.Pool };
 
 /** Preference settings and lists, manual offsets, per-article feedback and the article vote. */
-export function registerPreferenceRoutes(app: FastifyInstance, deps: HttpDependencies, events: EventHub) {
+export function registerPreferenceRoutes(app: FastifyInstance, deps: PreferenceRouteDependencies, events: EventHub) {
   const { broadcast } = events;
-  const reader = new ReaderStore(deps.db); const preferences = new PreferenceStore(deps.pool);
+  const votes = new ArticleVoteStore(deps.db); const preferences = new PreferenceStore(deps.pool);
   const preferenceAdmin = new PreferenceAdminStore(deps.pool);
   const signalWeightProperties = {
     target: { type: 'number', exclusiveMinimum: 0, description: 'A vote on one source, category or tag' }, article: { type: 'number', exclusiveMinimum: 0, description: 'A thumbs-up/down on the whole article' },
@@ -42,20 +45,20 @@ export function registerPreferenceRoutes(app: FastifyInstance, deps: HttpDepende
   const articleVote = { anyOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, required: ['value', 'votedAt'], properties: { value: { enum: [-1, 0, 1] }, votedAt: { type: 'string' } } }] } as const;
   const feedbackResponse = { type: 'object', required: ['targets', 'articleVote'], properties: { articleVote: { ...articleVote, description: 'Thumbs-up/down on the whole article; applies to every target without its own vote' }, targets: { type: 'array', items: { type: 'object', required: ['type', 'id', 'label', 'detached', 'value', 'votedAt', 'preference', 'signals'], properties: { type: { enum: ['tag', 'source', 'category'] }, id: uuid, label: { type: 'string' }, detached: { type: 'boolean' }, value: { enum: [-1, 0, 1, null] }, votedAt: nullableString, preference: preferenceValue, signals: signalCount } } } } } as const;
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id/feedback', { schema: { params: idParams, response: { 200: feedbackResponse, ...commonResponses } } }, async (request, reply) => {
-    const targets = await preferences.list(request.params.id); return targets ? { targets, articleVote: await reader.getArticleVote(request.params.id) } : reply.code(404).send(notFound(request.id));
+    const targets = await preferences.list(request.params.id); return targets ? { targets, articleVote: await votes.getArticleVote(request.params.id) } : reply.code(404).send(notFound(request.id));
   });
   app.post<{ Params: { id: string }; Body: { value: VoteValue; targets: FeedbackTarget[] } }>('/api/v1/articles/:id/feedback', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['value', 'targets'], properties: { value: { enum: [-1, 0, 1] }, targets: { type: 'array', minItems: 1, maxItems: 100, items: feedbackTarget } } }, response: { 200: feedbackResponse, ...commonResponses } } }, async (request, reply) => {
     const result = await preferences.vote(request.params.id, request.body.value, request.body.targets);
     if (result === 'not_found') return reply.code(404).send(notFound(request.id));
     if (result === 'invalid') return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid target', requestId: request.id } });
     broadcast('article.changed', request.params.id);
-    return { targets: (await preferences.list(request.params.id)) ?? [], articleVote: await reader.getArticleVote(request.params.id) };
+    return { targets: (await preferences.list(request.params.id)) ?? [], articleVote: await votes.getArticleVote(request.params.id) };
   });
   // Thumbs-up/down on the whole article; DELETE removes it. The response is the refreshed feedback state.
   const articleVoteReply = async (request: { id: string; params: { id: string } }, reply: { code: (status: number) => { send: (body: unknown) => unknown } }, value: VoteValue | null) => {
-    if (!await reader.setArticleVote(request.params.id, value)) return reply.code(404).send(notFound(request.id));
+    if (!await votes.setArticleVote(request.params.id, value)) return reply.code(404).send(notFound(request.id));
     broadcast('article.changed', request.params.id);
-    return { targets: (await preferences.list(request.params.id)) ?? [], articleVote: await reader.getArticleVote(request.params.id) };
+    return { targets: (await preferences.list(request.params.id)) ?? [], articleVote: await votes.getArticleVote(request.params.id) };
   };
   app.put<{ Params: { id: string }; Body: { value: VoteValue } }>('/api/v1/articles/:id/vote', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['value'], properties: { value: { enum: [-1, 0, 1] } } }, response: { 200: feedbackResponse, ...commonResponses } } }, async (request, reply) => articleVoteReply(request, reply, request.body.value));
   app.delete<{ Params: { id: string } }>('/api/v1/articles/:id/vote', { schema: { params: idParams, response: { 200: feedbackResponse, ...commonResponses } } }, async (request, reply) => articleVoteReply(request, reply, null));

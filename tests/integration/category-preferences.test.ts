@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
-import { decay } from '../../src/server/domain/preferences.js';
+import { decay } from '../../src/server/modules/preferences/domain/preferences.js';
 import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
 
 type Target = { type: string; id: string; label: string; detached: boolean; value: number | null; votedAt: string | null; preference: number; signals: number };

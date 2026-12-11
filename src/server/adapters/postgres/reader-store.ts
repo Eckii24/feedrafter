@@ -38,21 +38,6 @@ export class ReaderStore {
       .where(eq(articles.id, id)).returning({ id: articles.id });
     return Boolean(row);
   }
-  async getArticleVote(id: string) {
-    const [row] = await this.db.select({ value: articleVotes.value, votedAt: articleVotes.votedAt }).from(articleVotes).where(eq(articleVotes.articleId, id));
-    return row ? { value: row.value as -1 | 0 | 1, votedAt: row.votedAt.toISOString() } : null;
-  }
-  /** Sets (or with null removes) the article vote; false when the article does not exist. */
-  async setArticleVote(id: string, value: -1 | 0 | 1 | null) {
-    return this.db.transaction(async tx => {
-      const [article] = await tx.select({ id: articles.id }).from(articles).where(eq(articles.id, id)).for('update');
-      if (!article) return false;
-      if (value === null) await tx.delete(articleVotes).where(eq(articleVotes.articleId, id));
-      else await tx.insert(articleVotes).values({ articleId: id, value, votedAt: sql`clock_timestamp()` })
-        .onConflictDoUpdate({ target: articleVotes.articleId, set: { value, votedAt: sql`clock_timestamp()` } });
-      return true;
-    });
-  }
 }
 
 /** Read state plus its timestamp: set on the transition to read, kept while read, cleared when unread. */

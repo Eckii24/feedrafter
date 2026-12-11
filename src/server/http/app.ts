@@ -16,7 +16,7 @@ import { registerContentRoutes } from '../modules/content/index.js';
 import { registerEnrichmentRoutes } from './routes/enrichment.js';
 import { registerFeedRoutes } from '../modules/feeds/index.js';
 import { registerMailRoutes } from './routes/mail.js';
-import { registerPreferenceRoutes } from './routes/preferences.js';
+import { registerPreferenceRoutes } from '../modules/preferences/index.js';
 import { registerReaderRoutes } from './routes/reader.js';
 import { registerReadingListRoutes } from './routes/reading-list.js';
 import { registerSummaryRoutes } from '../modules/summaries/index.js';

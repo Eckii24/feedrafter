@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { articleContribution, computePreferences, decay, DEFAULT_PREFERENCE_HALF_LIFE_DAYS, PREFERENCE_SMOOTHING, validateHalfLifeDays, validateManualOffset, type ArticleState } from '../../src/server/domain/preferences.js';
+import { articleContribution, computePreferences, decay, DEFAULT_PREFERENCE_HALF_LIFE_DAYS, PREFERENCE_SMOOTHING, validateHalfLifeDays, validateManualOffset, type ArticleState } from '../../src/server/modules/preferences/domain/preferences.js';
 import { DEFAULT_SIGNAL_WEIGHTS, validateSignalWeight } from '../../src/shared/preferences.js';
 
 const asOf = new Date('2026-07-01T00:00:00Z');
