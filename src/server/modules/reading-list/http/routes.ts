@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { KarakeepJobs } from '../infra/karakeep-jobs.js';
 import { notFound, type EventHub } from '../../../kernel/http/plumbing.js';
 import { commonResponses, errorSchema, idParams, okResponse, uuid } from '../../../kernel/http/schemas.js';
@@ -19,11 +19,6 @@ const configSchema = { type: 'object', required: ['backend', 'karakeepAvailable'
 const reused = { type: 'boolean' } as const;
 const nativeSave = { type: 'object', required: ['backend', 'reused'], properties: { backend: { const: 'native', type: 'string' }, reused } } as const;
 const queueSave = { type: 'object', required: ['backend', 'taskId', 'state', 'reused'], properties: { backend: { const: 'karakeep', type: 'string' }, taskId: uuid, state: { type: 'string' }, reused } } as const;
-// Fastify can coerce singleton arrays before enum validation; require a JSON string.
-async function validateBackendBody(request: FastifyRequest) {
-  const body = request.body;
-  if (!body || typeof body !== 'object' || Array.isArray(body) || ('backend' in body && typeof body.backend !== 'string')) throw new InvalidRequest('Invalid reading list body');
-}
 
 const backendChanged = (requestId: string) => ({ error: { code: 'READING_LIST_BACKEND_CHANGED', message: 'The current reading list backend does not support this request', requestId } });
 
@@ -35,11 +30,11 @@ export function registerReadingListRoutes(app: FastifyInstance, deps: ReadingLis
   const karakeepUnavailable = (requestId: string) => ({ error: { code: 'KARAKEEP_UNAVAILABLE', message: 'Karakeep unavailable', requestId } });
   const invalidUrl = (requestId: string) => ({ error: { code: 'INVALID_ARTICLE_URL', message: 'Article has no suitable original URL', requestId } });
   app.get('/api/v1/reading-list', { schema: { response: { 200: configSchema, ...commonResponses } } }, async () => config(await getReadingListBackend(deps.db)));
-  app.put<{ Body: { backend: ReadingListBackend } }>('/api/v1/reading-list', { preValidation: validateBackendBody, schema: { body: { ...backendBody, required: ['backend'] }, response: { 200: configSchema, ...commonResponses } } }, async request => {
+  app.put<{ Body: { backend: ReadingListBackend } }>('/api/v1/reading-list', { schema: { body: { ...backendBody, required: ['backend'] }, response: { 200: configSchema, ...commonResponses } } }, async request => {
     await setReadingListBackend(deps.db, request.body.backend);
     return config(request.body.backend);
   });
-  app.post<{ Params: { id: string }; Body: { backend?: ReadingListBackend } }>('/api/v1/articles/:id/reading-list', { preValidation: validateBackendBody, schema: { params: idParams, body: backendBody, response: { 200: nativeSave, 202: queueSave, 409: errorSchema, 422: errorSchema, ...commonResponses } } }, async (request, reply) => {
+  app.post<{ Params: { id: string }; Body: { backend?: ReadingListBackend } }>('/api/v1/articles/:id/reading-list', { schema: { params: idParams, body: backendBody, response: { 200: nativeSave, 202: queueSave, 409: errorSchema, 422: errorSchema, ...commonResponses } } }, async (request, reply) => {
     const backend = await getReadingListBackend(deps.db);
     if (request.body.backend && request.body.backend !== backend) return reply.code(409).send(backendChanged(request.id));
     const adapter: ReadingList | undefined = backend === 'native' ? native : deps.karakeep;
@@ -58,10 +53,6 @@ export function registerReadingListRoutes(app: FastifyInstance, deps: ReadingLis
   });
   app.post<{ Body: { url: string; backend: ReadingListBackend } }>('/api/v1/reading-list/urls', {
     bodyLimit: 32_000,
-    preValidation: async request => {
-      await validateBackendBody(request);
-      if (typeof request.body.url !== 'string') throw new InvalidRequest('Expected a public HTTP(S) URL');
-    },
     schema: {
       body: { type: 'object', additionalProperties: false, required: ['url', 'backend'], properties: {
         url: { type: 'string', minLength: 1, maxLength: maxManualUrlLength }, backend: backendSchema,

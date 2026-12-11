@@ -100,15 +100,6 @@ export function registerModelRoutes(app: FastifyInstance, deps: ModelRouteDepend
       } },
       response: { 200: modelItem, ...commonResponses },
     },
-    // Ajv would coerce 5 to "5"; only real JSON strings and null are model names.
-    preValidation: async (request, reply) => {
-      const body = request.body;
-      if (!body || typeof body !== 'object' || Array.isArray(body)) return;
-      for (const key of ['provider', 'model'] as const) {
-        const value = (body as Record<string, unknown>)[key];
-        if (key in body && value !== null && typeof value !== 'string') return invalid(request, reply);
-      }
-    },
   }, async (request, reply) => {
     const { role } = request.params;
     let primary: ModelReference | null;

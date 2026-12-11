@@ -9,6 +9,7 @@ import type { ReservationIntent, TerminalUsage } from '../../src/server/kernel/a
 import { buildHttpApp, type HttpDependencies } from '../../src/server/http/app.js';
 import { registerBudgetRoutes, type BucketCeilings } from '../../src/server/modules/system/http/budgets.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
+import { schemaController } from '../../src/server/kernel/http/validation.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;
 const noCeilings: LocalCeilings = { classifierConcurrency: null, automaticDaily: null, automaticConcurrency: null };
@@ -19,7 +20,7 @@ const done: TerminalUsage & { status: 'succeeded' } = { status: 'succeeded', inp
 
 /** A bare route instance with the production Ajv options, a fixed UTC clock and real PostgreSQL. */
 async function routes(ceilings?: BucketCeilings): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false, ajv: { customOptions: { removeAdditional: false } } });
+  const app = Fastify({ logger: false, ajv: { customOptions: { removeAdditional: false } }, schemaController });
   // The application's error handler: the 400 response schema expects `{ error: { code, message, requestId } }`.
   app.setErrorHandler((error, request, reply) => {
     const status = (error as { validation?: unknown }).validation ? 400 : 500;

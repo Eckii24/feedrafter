@@ -9,6 +9,7 @@ import { ScoreTaskInputStore } from '../../src/server/modules/enrichment/infra/s
 import { registerModelRoutes } from '../../src/server/modules/system/http/models.js';
 import { modelRoleNames } from '../../src/shared/settings.js';
 import { createUsageDatabase } from '../helpers/usage-database.js';
+import { schemaController } from '../../src/server/kernel/http/validation.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;
 const jev = { provider: 'typesafe', model: 'jev-latest' };
@@ -17,7 +18,7 @@ const json = { 'content-type': 'application/json' };
 
 /** A bare route instance with the production Ajv options and real PostgreSQL; `changed` records the events the page would receive. */
 async function routes(processingEnabled?: boolean, runtime?: { workerRefused: boolean; summariesMissing: boolean }): Promise<{ app: FastifyInstance; events: string[] }> {
-  const app = Fastify({ logger: false, ajv: { customOptions: { removeAdditional: false } } });
+  const app = Fastify({ logger: false, ajv: { customOptions: { removeAdditional: false } }, schemaController });
   app.setErrorHandler((error, request, reply) => {
     const status = (error as { validation?: unknown }).validation ? 400 : 500;
     void reply.code(status).send({ error: { code: status === 400 ? 'INVALID_REQUEST' : 'INTERNAL_ERROR', message: String((error as Error).message), requestId: request.id } });

@@ -1,5 +1,6 @@
 import Fastify from 'fastify';
 import { latestMigrationVersion } from '../kernel/db/migrate.js';
+import { schemaController } from '../kernel/http/validation.js';
 import { createEventHub, registerErrorHandler, registerSecurityHooks, registerStatic, registerSwagger } from '../kernel/http/plumbing.js';
 import { registerCatalogRoutes } from '../modules/catalog/index.js';
 import { registerContentRoutes, type ContentRouteDependencies } from '../modules/content/index.js';
@@ -24,7 +25,7 @@ export interface HttpDependencies extends ContentRouteDependencies, EnrichmentRo
 export async function buildHttpApp(deps: HttpDependencies) {
   // Readiness expects the newest migration shipped with this build (drizzle/ next to dist/ in the image).
   const migrationVersion = latestMigrationVersion();
-  const app = Fastify({ logger: false, bodyLimit: 16384, trustProxy: deps.trustedProxies.length ? deps.trustedProxies : false, ajv: { customOptions: { removeAdditional: false } } });
+  const app = Fastify({ logger: false, bodyLimit: 16384, trustProxy: deps.trustedProxies.length ? deps.trustedProxies : false, ajv: { customOptions: { removeAdditional: false } }, schemaController });
   await registerSwagger(app);
   const events = createEventHub(app, deps);
   // Hooks, error and not-found handling before any route.

@@ -14,6 +14,13 @@ describe('HTTP security and contracts', () => {
       expect((await app.inject({ method: 'PATCH', url, headers: { host: 'localhost:3000', 'content-type': 'text/plain' }, payload: '{}' })).statusCode).toBe(400);
       expect((await app.inject({ method: 'PATCH', url, headers: { host: 'localhost:3000' }, payload: { isRead: true, surprise: 1 } })).statusCode).toBe(400);
       expect((await app.inject({ method: 'PATCH', url, headers: { host: 'localhost:3000' }, payload: { isRead: 'true' } })).statusCode).toBe(400);
+      // Framework client errors keep their status and get a matching code (not a blanket 400).
+      const oversized = await app.inject({ method: 'PATCH', url, headers: { host: 'localhost:3000', 'content-type': 'application/json' }, payload: JSON.stringify({ isRead: true, pad: 'x'.repeat(20_000) }) });
+      expect(oversized.statusCode).toBe(413);
+      expect(oversized.json().error).toMatchObject({ code: 'PAYLOAD_TOO_LARGE', message: 'Request body too large', requestId: expect.any(String) });
+      const malformed = await app.inject({ method: 'PATCH', url, headers: { host: 'localhost:3000', 'content-type': 'application/json' }, payload: '{"isRead":' });
+      expect(malformed.statusCode).toBe(400);
+      expect(malformed.json().error.code).toBe('INVALID_REQUEST');
       expect((await app.inject({ method: 'POST', url: '/api/v1/pipeline/runs', headers: { host: 'localhost:3000' }, payload: {} })).statusCode).toBe(503);
       const shell = await app.inject({ url: '/', headers: { host: 'localhost:3000' } });
       expect(shell.statusCode).toBe(200);

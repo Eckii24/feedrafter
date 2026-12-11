@@ -22,6 +22,7 @@
   "dependencies": {
     "@earendil-works/pi-ai": "1.4.0",
     "@earendil-works/pi-coding-agent": "1.4.0",
+    "@fastify/ajv-compiler": "4.0.7",
     "@fastify/static": "10.1.8",
     "@fastify/swagger": "9.9.2",
     "@fastify/type-provider-typebox": "6.3.0",

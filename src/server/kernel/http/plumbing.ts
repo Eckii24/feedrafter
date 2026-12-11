@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { resolve } from 'node:path';
 import type pg from 'pg';
 import { InvalidRequest } from './errors.js';
-import { scoreBooleanFields, scoreTextFields } from './schemas.js';
+import { scoreTextFields } from './schemas.js';
 
 export const notFound = (requestId: string) => ({ error: { code: 'NOT_FOUND', message: 'Not found', requestId } });
 
@@ -60,7 +60,7 @@ export function createEventHub(app: FastifyInstance, deps: { pool: pg.Pool }) {
 }
 export type EventHub = ReturnType<typeof createEventHub>;
 
-/** Security headers, host/origin/CSRF checks and JSON body type checks Fastify would otherwise coerce. */
+/** Security headers, host/origin/CSRF checks and the body rules the schemas cannot express. */
 export function registerSecurityHooks(app: FastifyInstance, deps: { origin: string; extraOrigins?: string[] }) {
   const allowedOrigins = [deps.origin, ...(deps.extraOrigins ?? [])].map(item => { const url = new URL(item); return { origin: url.origin, host: url.host.toLowerCase() }; });
   app.addHook('onRequest', async (request, reply) => {
@@ -76,60 +76,38 @@ export function registerSecurityHooks(app: FastifyInstance, deps: { origin: stri
       if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? '')) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'JSON content type required', requestId: request.id } });
     }
   });
+  // Types are checked by the (non-coercing) body schemas; these are the rules JSON Schema cannot express.
   app.addHook('preValidation', async (request, reply) => {
-    if (request.method === 'PATCH' && request.body && typeof request.body === 'object' && !Array.isArray(request.body)) {
-      const body = request.body as Record<string, unknown>;
-      const preferenceSettingsRoute = request.routeOptions.url === '/api/v1/settings/preferences';
-      const key = preferenceSettingsRoute ? (('halfLifeDays' in body) ? 'halfLifeDays' : null) : /^\/api\/v1\/(tags|sources|categories)\/:id\/preference$/.test(request.routeOptions.url ?? '') ? 'manualOffset' : null;
-      if (key && (typeof body[key] !== 'number' || !Number.isFinite(body[key]) || (key === 'halfLifeDays' && body[key] <= 0))) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
-      // Signal strengths must be real JSON numbers, not strings coerced by Fastify.
-      if (preferenceSettingsRoute && body.weights && typeof body.weights === 'object' && Object.values(body.weights).some(value => typeof value !== 'number')) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
-    }
-    // Fastify coerces strings and booleans to integers; a policy value must really be a JSON number.
-    if (request.method === 'PATCH' && request.routeOptions.url === '/api/v1/settings/tag-policy' && request.body && typeof request.body === 'object' && !Array.isArray(request.body)) {
-      if (Object.values(request.body).some(value => typeof value !== 'number')) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
-    }
-    if (request.method === 'POST' && request.routeOptions.url === '/api/v1/tags/merge' && request.body && typeof request.body === 'object' && !Array.isArray(request.body)) {
-      const body = request.body as Record<string, unknown>;
-      if (typeof body.targetId !== 'string' || !Array.isArray(body.sourceIds) || body.sourceIds.some(id => typeof id !== 'string')) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
-    }
-    if (request.method === 'POST' && request.routeOptions.url === '/api/v1/articles/:id/feedback' && request.body && typeof request.body === 'object' && !Array.isArray(request.body)) {
-      const body = request.body as Record<string, unknown>;
-      if (typeof body.value !== 'number' || !Array.isArray(body.targets) || body.targets.some(target => !target || typeof target !== 'object' || Array.isArray(target) || typeof target.id !== 'string' || typeof target.type !== 'string')) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
-    }
-    if (request.method === 'POST' && request.routeOptions.url === '/api/v1/mail-queue/acknowledgements' && request.body && typeof request.body === 'object' && !Array.isArray(request.body)) {
-      const ids = (request.body as Record<string, unknown>).articleIds;
-      if (ids !== undefined && (!Array.isArray(ids) || ids.some(id => typeof id !== 'string'))) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
-    }
-    if (['POST', 'PATCH'].includes(request.method) && /^\/api\/v1\/(categories|tags)(\/:id)?$/.test(request.routeOptions.url ?? '') && request.body && typeof request.body === 'object' && !Array.isArray(request.body)) {
-      const body = request.body as Record<string, unknown>;
-      if (('label' in body && typeof body.label !== 'string') || ('archived' in body && typeof body.archived !== 'boolean')) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
-    }
-    if (['POST', 'PATCH'].includes(request.method) && /^\/api\/v1\/scores(\/:id)?$/.test(request.routeOptions.url ?? '') && request.body && typeof request.body === 'object' && !Array.isArray(request.body)) {
-      const body = request.body as Record<string, unknown>;
-      const invalidText = Object.entries(scoreTextFields).some(([key, max]) => key in body && (typeof body[key] !== 'string' || !(body[key] as string).trim() || (body[key] as string).length > max || (body[key] as string).includes('\0')));
-      if (invalidText || scoreBooleanFields.some(key => key in body && typeof body[key] !== 'boolean')) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
-    }
-    if (request.method === 'PUT' && request.routeOptions.url === '/api/v1/scores/:id/category-prompts/:categoryId' && request.body && typeof request.body === 'object' && !Array.isArray(request.body)) {
-      const prompt = (request.body as Record<string, unknown>).prompt;
-      if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 10000 || prompt.includes('\0')) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid prompt', requestId: request.id } });
-    }
-    if (!['PATCH', 'PUT'].includes(request.method) || !request.body || typeof request.body !== 'object' || Array.isArray(request.body)) return;
+    if (!request.body || typeof request.body !== 'object' || Array.isArray(request.body)) return;
     const body = request.body as Record<string, unknown>;
-    if (request.routeOptions.url === '/api/v1/sources/:id/fallback-permission' && body.override !== null && typeof body.override !== 'boolean') return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
-    if (request.routeOptions.url === '/api/v1/settings/source-permissions/host' && (typeof body.host !== 'string' || typeof body.allowed !== 'boolean')) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
-    if (request.routeOptions.url === '/api/v1/articles/:id/category' && typeof body.categoryId !== 'string') return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid category ID', requestId: request.id } });
-    if (('selected' in body && typeof body.selected !== 'boolean') || ('isRead' in body && typeof body.isRead !== 'boolean') || ('isFavorite' in body && typeof body.isFavorite !== 'boolean') || ('importEnabled' in body && typeof body.importEnabled !== 'boolean') || ('freshrssMarkRead' in body && typeof body.freshrssMarkRead !== 'boolean') || ('importIntervalSeconds' in body && typeof body.importIntervalSeconds !== 'number')) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
+    const route = request.routeOptions.url ?? '';
+    const blank = (value: unknown) => typeof value === 'string' && (!value.trim() || value.includes('\0'));
+    if (['POST', 'PATCH'].includes(request.method) && /^\/api\/v1\/scores(\/:id)?$/.test(route) && Object.keys(scoreTextFields).some(key => blank(body[key]))) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } });
+    if (request.method === 'PUT' && route === '/api/v1/scores/:id/category-prompts/:categoryId' && blank(body.prompt)) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid prompt', requestId: request.id } });
   });
 }
 
 export function registerErrorHandler(app: FastifyInstance) {
   app.setErrorHandler((error, request, reply) => {
     const e = error as { validation?: unknown; statusCode?: number };
-    const status = error instanceof InvalidRequest || e.validation || (e.statusCode && e.statusCode >= 400 && e.statusCode < 500) ? 400 : 500;
-    void reply.code(status).send({ error: { code: status === 400 ? 'INVALID_REQUEST' : 'INTERNAL_ERROR', message: status === 400 ? 'Invalid request' : 'Internal error', requestId: request.id } });
+    const clientError = !!e.statusCode && e.statusCode >= 400 && e.statusCode < 500;
+    // Framework errors whose status tells the client something keep it; any other client error is a plain 400.
+    const kept = !(error instanceof InvalidRequest || e.validation) && clientError ? keptClientErrors[e.statusCode!] : undefined;
+    const [status, code, message] = kept ? [e.statusCode!, ...kept]
+      : error instanceof InvalidRequest || e.validation || clientError ? [400, 'INVALID_REQUEST', 'Invalid request'] : [500, 'INTERNAL_ERROR', 'Internal error'];
+    void reply.code(status).send({ error: { code, message, requestId: request.id } });
   });
 }
+
+/** Client errors raised by Fastify itself (body size, content type, unknown method) that are reported as they are. */
+const keptClientErrors: Record<number, readonly [code: string, message: string]> = {
+  404: ['NOT_FOUND', 'Not found'],
+  405: ['METHOD_NOT_ALLOWED', 'Method not allowed'],
+  406: ['NOT_ACCEPTABLE', 'Not acceptable'],
+  413: ['PAYLOAD_TOO_LARGE', 'Request body too large'],
+  415: ['UNSUPPORTED_MEDIA_TYPE', 'Unsupported media type'],
+  429: ['RATE_LIMITED', 'Too many requests'],
+};
 
 /** The built web app from dist/web and the JSON 404 for everything else. */
 export async function registerStatic(app: FastifyInstance) {

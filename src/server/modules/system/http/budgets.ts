@@ -77,13 +77,6 @@ export function registerBudgetRoutes(app: FastifyInstance, deps: BudgetRouteDepe
       } },
       response: { 200: budgetItem, ...commonResponses },
     },
-    // Ajv coerces "5" to 5 and "" to null; only real JSON numbers and null are limits.
-    preValidation: async (request, reply) => {
-      const body = request.body;
-      if (!body || typeof body !== 'object' || Array.isArray(body)) return;
-      const { dailyRequests, concurrency } = body as Record<string, unknown>;
-      if (('dailyRequests' in body && dailyRequests !== null && typeof dailyRequests !== 'number') || ('concurrency' in body && typeof concurrency !== 'number')) return invalid(request, reply);
-    },
   }, async (request, reply) => {
     try { validateBudgetPatch(request.params.bucket, request.body); }
     catch (error) { if (error instanceof RangeError) return invalid(request, reply, error.message); throw error; }
