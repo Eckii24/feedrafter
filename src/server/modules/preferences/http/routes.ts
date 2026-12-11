@@ -9,14 +9,31 @@ import type pg from 'pg';
 import type { Database } from '../../../kernel/db/client.js';
 import { notFound, type EventHub } from '../../../kernel/http/plumbing.js';
 import { commonResponses, idParams, nullableString, uuid } from '../../../kernel/http/schemas.js';
+import { Type } from 'typebox';
+import { bindReadOperation } from '../../../kernel/http/operations.js';
+import { defineReadOperation, type ReadOperation } from '../../../kernel/operations.js';
 
 export type PreferenceRouteDependencies = { db: Database; pool: pg.Pool };
 
-/** Preference settings and lists, manual offsets, per-article feedback and the article vote. */
-export function registerPreferenceRoutes(app: FastifyInstance, deps: PreferenceRouteDependencies, events: EventHub) {
+const explained = { tags: ['Tag', 'tag'], sources: ['Source', 'source'], categories: ['Category', 'category'] } as const satisfies Record<PreferenceKind, readonly [string, string]>;
+type Explanation = NonNullable<Awaited<ReturnType<PreferenceAdminStore['explain']>>>;
+
+/** `preferences.explainTag|Source|Category`: how one target's preference comes about (read only). */
+function createPreferenceOperations(store: PreferenceAdminStore) {
+  const explain = (kind: PreferenceKind) => defineReadOperation({
+    name: `preferences.explain${explained[kind][0]}`,
+    description: `Explain the current preference of one ${explained[kind][1]}: its signals, manual adjustment, baseline and rank.`,
+    input: Type.Unsafe<{ id: string }>(idParams), output: Type.Unsafe<Explanation>(preferenceExplanationSchema),
+  }, ({ id }) => store.explain(kind, id));
+  return { tags: explain('tags'), sources: explain('sources'), categories: explain('categories') };
+}
+
+/** Preference settings and lists, manual offsets, per-article feedback and the article vote. Returns its read operations. */
+export function registerPreferenceRoutes(app: FastifyInstance, deps: PreferenceRouteDependencies, events: EventHub): ReadOperation[] {
   const { broadcast } = events;
   const votes = new ArticleVoteStore(deps.db); const preferences = new PreferenceStore(deps.pool);
   const preferenceAdmin = new PreferenceAdminStore(deps.pool);
+  const explainOperations = createPreferenceOperations(preferenceAdmin);
   const signalWeightProperties = {
     target: { type: 'number', exclusiveMinimum: 0, description: 'A vote on one source, category or tag' }, article: { type: 'number', exclusiveMinimum: 0, description: 'A thumbs-up/down on the whole article' },
     summaryOpened: { type: 'number', minimum: 0 }, contentOpened: { type: 'number', minimum: 0, description: 'Raw text expanded' }, favorite: { type: 'number', minimum: 0 }, karakeep: { type: 'number', minimum: 0 }, mail: { type: 'number', minimum: 0 },
@@ -38,7 +55,7 @@ export function registerPreferenceRoutes(app: FastifyInstance, deps: PreferenceR
   const preferencePage = { type: 'object', required: ['asOf', 'halfLifeDays', 'items', 'nextCursor'], properties: { asOf: { type: 'string' }, halfLifeDays: { type: 'number' }, items: { type: 'array', items: preferenceItem }, nextCursor: nullableString } } as const;
   const preferenceVotes = { type: 'object', required: ['asOf', 'halfLifeDays', 'truncated', 'items'], properties: { asOf: { type: 'string' }, halfLifeDays: { type: 'number' }, truncated: { type: 'boolean' }, items: { type: 'array', items: { type: 'object', required: ['articleId', 'title', 'value', 'votedAt', 'contribution'], properties: { articleId: uuid, title: nullableString, value: { enum: [-1, 0, 1] }, votedAt: { type: 'string' }, contribution: { type: 'number' } } } } } } as const;
   for (const kind of ['tags', 'sources', 'categories'] as const satisfies readonly PreferenceKind[]) {
-    app.get<{ Params: { id: string } }>(`/api/v1/preferences/${kind}/:id/explanation`, { schema: { summary: 'Explain the current preference from its signals, adjustment, baseline and rank', params: idParams, response: { 200: preferenceExplanationSchema, ...commonResponses } } }, async (request, reply) => (await preferenceAdmin.explain(kind, request.params.id)) ?? reply.code(404).send(notFound(request.id)));
+    bindReadOperation(app, `/api/v1/preferences/${kind}/:id/explanation`, 'params', explainOperations[kind]);
     app.get<{ Params: { id: string } }>(`/api/v1/preferences/${kind}/:id/votes`, { schema: { params: idParams, response: { 200: preferenceVotes, ...commonResponses } } }, async (request, reply) => (await preferenceAdmin.listVotes(kind, request.params.id)) ?? reply.code(404).send(notFound(request.id)));
     app.patch<{ Params: { id: string }; Body: { manualOffset: number } }>(`/api/v1/${kind}/:id/preference`, { schema: { params: idParams, body: offsetBody, response: { 200: offsetResponse, ...commonResponses } } }, async (request, reply) => (await preferenceAdmin.setOffset(kind, request.params.id, request.body.manualOffset)) ?? reply.code(404).send(notFound(request.id)));
     app.get<{ Querystring: PreferenceQuery }>(`/api/v1/preferences/${kind}`, { schema: { querystring: { type: 'object', additionalProperties: false, properties: { query: { type: 'string', maxLength: 200, pattern: '^[^\\u0000]*$' }, sort: { enum: ['name', 'preference', 'signals', 'positive', 'negative', 'votes', 'articles'], default: 'name' }, direction: { enum: ['asc', 'desc'], default: 'asc' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, cursor: { type: 'string', minLength: 1, maxLength: 2048 }, includeArchived: { type: 'boolean', default: true } } }, response: { 200: preferencePage, ...commonResponses } } }, async request => preferenceAdmin.list(kind, request.query));
@@ -69,4 +86,5 @@ export function registerPreferenceRoutes(app: FastifyInstance, deps: PreferenceR
     broadcast('article.changed', request.params.id);
     return { ok: true };
   });
+  return Object.values(explainOperations);
 }

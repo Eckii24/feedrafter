@@ -20,7 +20,10 @@ describe('Operation catalog', () => {
       const response = await app.inject({ url: '/api/v1/operations', headers: { host: 'localhost:3000' } });
       expect(response.statusCode).toBe(200);
       const operations = createArticleOperations(deps.db);
-      expect(response.json()).toEqual({ items: Object.values(operations).map(({ name, description, safety, input, output }) => ({ name, description, safety, input, output })) });
+      const items = response.json().items as { name: string; safety: string; input: unknown; output: unknown }[];
+      expect(items.map(item => item.name)).toEqual(['catalog.listScores', 'reader.searchArticles', 'reader.getArticle', 'reader.listViews', 'feeds.listSources', 'preferences.explainTag', 'preferences.explainSource', 'preferences.explainCategory']);
+      expect(items.every(item => item.safety === 'read' && typeof item.input === 'object' && typeof item.output === 'object')).toBe(true);
+      expect(items.find(item => item.name === 'reader.getArticle')).toEqual((({ name, description, safety, input, output }) => ({ name, description, safety, input, output }))(operations.get));
       await expect(operations.get.execute({ id: 'invalid id' })).rejects.toBeInstanceOf(InvalidOperationInput);
       await expect(operations.search.execute({ limit: '1' })).rejects.toBeInstanceOf(InvalidOperationInput);
       await expect(operations.search.execute({ unknown: true })).rejects.toBeInstanceOf(InvalidOperationInput);

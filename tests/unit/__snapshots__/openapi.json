@@ -1413,7 +1413,8 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Search reader articles by title, optionally filtered by read state, category, tag, or source."
       }
     },
     "/api/v1/articles/read-state": {
@@ -1884,7 +1885,8 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get one reader article’s metadata and reader state by its ID."
       },
       "patch": {
         "parameters": [
@@ -11487,7 +11489,7 @@
             "description": "Default Response"
           }
         },
-        "summary": "Explain the current preference from its signals, adjustment, baseline and rank"
+        "summary": "Explain the current preference of one category: its signals, manual adjustment, baseline and rank."
       }
     },
     "/api/v1/preferences/categories/{id}/votes": {
@@ -12397,7 +12399,7 @@
             "description": "Default Response"
           }
         },
-        "summary": "Explain the current preference from its signals, adjustment, baseline and rank"
+        "summary": "Explain the current preference of one source: its signals, manual adjustment, baseline and rank."
       }
     },
     "/api/v1/preferences/sources/{id}/votes": {
@@ -13307,7 +13309,7 @@
             "description": "Default Response"
           }
         },
-        "summary": "Explain the current preference from its signals, adjustment, baseline and rank"
+        "summary": "Explain the current preference of one tag: its signals, manual adjustment, baseline and rank."
       }
     },
     "/api/v1/preferences/tags/{id}/votes": {
@@ -14186,7 +14188,8 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "List the saved reader views (name and complete list filter) in display order; the first is the start view."
       },
       "post": {
         "requestBody": {
@@ -16441,7 +16444,8 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "List the score definitions (including inactive and deleted ones) in display order, with their prompts and settings."
       },
       "post": {
         "requestBody": {
@@ -22695,7 +22699,8 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "List the feed sources (up to 1000, by title) with their IDs and icon URLs."
       }
     },
     "/api/v1/sources/{id}/defaults": {

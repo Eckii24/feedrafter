@@ -11,6 +11,9 @@ import type pg from 'pg';
 import type { Database } from '../../../kernel/db/client.js';
 import { notFound, type EventHub } from '../../../kernel/http/plumbing.js';
 import { commonResponses, errorSchema, idParams, nullableString, okResponse, scoreBooleanFields, uuid } from '../../../kernel/http/schemas.js';
+import { Type } from 'typebox';
+import { bindReadOperation } from '../../../kernel/http/operations.js';
+import { defineReadOperation, noInput, type ReadOperation } from '../../../kernel/operations.js';
 
 const catalogLabel = { type: 'string', description: 'After normalization, 1–200 characters; must not contain NUL.' } as const;
 const catalogCreateBody = { type: 'object', additionalProperties: false, required: ['label'], properties: { label: catalogLabel } } as const;
@@ -27,7 +30,7 @@ const sourceDefaultsBody = { type: 'object', additionalProperties: false, requir
 export type CatalogRouteDependencies = { db: Database; pool: pg.Pool };
 
 /** Categories and tags, score definitions and category prompts, article assignments, tag merge and policy, source defaults. */
-export function registerCatalogRoutes(app: FastifyInstance, deps: CatalogRouteDependencies, events: EventHub) {
+export function registerCatalogRoutes(app: FastifyInstance, deps: CatalogRouteDependencies, events: EventHub): ReadOperation[] {
   const { broadcast } = events;
   const catalog = new CatalogStore(deps.db);
   for (const kind of ['categories', 'tags'] as const) {
@@ -65,7 +68,11 @@ export function registerCatalogRoutes(app: FastifyInstance, deps: CatalogRouteDe
     app.patch<{ Params: { id: string }; Body: unknown }>(`${path}/:id`, { schema: { params: idParams, body: catalogPatchBody, response: { 200: record, 400: errorSchema, 403: errorSchema, 404: errorSchema, 409: errorSchema, 500: errorSchema } } }, async (request, reply) => mutate(request, reply, false));
   }
   const scoreErrors = { 400: errorSchema, 403: errorSchema, 404: errorSchema, 409: errorSchema, 500: errorSchema };
-  app.get('/api/v1/scores', { schema: { response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: scoreRecord } } }, ...scoreErrors } } }, async () => ({ items: await catalog.listScoreDefinitions() }));
+  const listScores = defineReadOperation({
+    name: 'catalog.listScores', description: 'List the score definitions (including inactive and deleted ones) in display order, with their prompts and settings.',
+    input: noInput, output: Type.Unsafe<{ items: Awaited<ReturnType<CatalogStore['listScoreDefinitions']>> }>({ type: 'object', required: ['items'], properties: { items: { type: 'array', items: scoreRecord } } }),
+  }, async () => ({ items: await catalog.listScoreDefinitions() }));
+  bindReadOperation(app, '/api/v1/scores', 'none', listScores, scoreErrors);
   app.post<{ Body: Omit<ScoreDefinitionInput, 'autoSummaryMinScore' | 'includeCategoryWeight'> & { autoSummaryMinScore?: number | null; includeCategoryWeight?: boolean } }>('/api/v1/scores', { schema: { body: scoreBody, response: { 201: scoreRecord, ...scoreErrors } } }, async (request, reply) => reply.code(201).send(await catalog.createScoreDefinition({ ...request.body, autoSummaryMinScore: request.body.autoSummaryMinScore ?? null, includeCategoryWeight: request.body.includeCategoryWeight ?? false, invertColors: request.body.invertColors ?? false })));
   // Static path before the :id routes. The display order of the scores that are not deleted.
   app.put<{ Body: { ids: string[] } }>('/api/v1/scores/order', { schema: { body: { type: 'object', additionalProperties: false, required: ['ids'], properties: { ids: { type: 'array', maxItems: 500, items: uuid } } }, response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: scoreRecord } } }, ...scoreErrors } } }, async (request, reply) => {
@@ -148,4 +155,5 @@ export function registerCatalogRoutes(app: FastifyInstance, deps: CatalogRouteDe
     broadcast('settings.changed', 'tag-policy');
     return result.policy;
   });
+  return [listScores];
 }

@@ -1,4 +1,4 @@
-import type { Static, TSchema } from 'typebox';
+import { Type, type Static, type TSchema } from 'typebox';
 import { Check } from 'typebox/value';
 
 export class InvalidOperationInput extends Error {}
@@ -23,3 +23,5 @@ export function defineReadOperation<I extends TSchema, O extends TSchema>(
     return handler(input);
   } };
 }
+/** The input of an operation that takes none. */
+export const noInput = Type.Unsafe<Record<string, never>>({ type: 'object', additionalProperties: false, properties: {} });

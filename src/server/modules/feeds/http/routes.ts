@@ -8,6 +8,10 @@ import type { ImportJobs } from '../infra/import-jobs.js';
 import type { SourceIcons } from '../infra/source-icon-store.js';
 import { notFound, type EventHub } from '../../../kernel/http/plumbing.js';
 import { commonResponses, errorSchema, idParams, nullableString, runDto, runSchema, uuid } from '../../../kernel/http/schemas.js';
+import { listSourceNames } from '../infra/source-names.js';
+import { Type } from 'typebox';
+import { bindReadOperation } from '../../../kernel/http/operations.js';
+import { defineReadOperation, noInput, type ReadOperation } from '../../../kernel/operations.js';
 
 const settingsSchema = { type: 'object', required: ['importEnabled', 'importIntervalSeconds', 'nextImportAt', 'freshrssMarkRead'], properties: { importEnabled: { type: 'boolean' }, importIntervalSeconds: { type: 'integer' }, nextImportAt: nullableString, freshrssMarkRead: { type: 'boolean' } } } as const;
 const importSettingsBody = (row: { importEnabled: boolean; importIntervalSeconds: number; nextImportAt: Date | null; freshrssMarkRead: boolean }) =>
@@ -19,15 +23,16 @@ export type FeedRouteDependencies = {
   icons?: Pick<SourceIcons, 'get'>;
 };
 
-/** Feed sources and icons, import runs and import settings. */
-export function registerFeedRoutes(app: FastifyInstance, deps: FeedRouteDependencies, events: EventHub) {
+/** Feed sources and icons, import runs and import settings. Returns its read operations. */
+export function registerFeedRoutes(app: FastifyInstance, deps: FeedRouteDependencies, events: EventHub): ReadOperation[] {
   const { send, broadcast } = events;
   const imports = new ImportStore(deps.db); const tasks = new TaskStore(deps.db);
   // Readable source names for the reader's filter and labels (no permission data).
-  app.get('/api/v1/sources', { schema: { response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: { type: 'object', required: ['id', 'title', 'iconUrl'], properties: { id: uuid, title: nullableString, iconUrl: nullableString } } } } }, ...commonResponses } } }, async () => {
-    const result = await deps.pool.query<{ id: string; title: string | null; icon_key: string | null }>('select id, title, icon_key from sources order by lower(coalesce(title, \'\')), id limit 1000');
-    return { items: result.rows.map(row => ({ id: row.id, title: row.title, iconUrl: sourceIconUrl(row.id, row.icon_key) })) };
-  });
+  const listSources = defineReadOperation({
+    name: 'feeds.listSources', description: 'List the feed sources (up to 1000, by title) with their IDs and icon URLs.',
+    input: noInput, output: Type.Unsafe<{ items: { id: string; title: string | null; iconUrl: string | null }[] }>({ type: 'object', required: ['items'], properties: { items: { type: 'array', items: { type: 'object', required: ['id', 'title', 'iconUrl'], properties: { id: uuid, title: nullableString, iconUrl: nullableString } } } } }),
+  }, async () => ({ items: (await listSourceNames(deps.pool)).map(row => ({ id: row.id, title: row.title, iconUrl: sourceIconUrl(row.id, row.icon_key) })) }));
+  bindReadOperation(app, '/api/v1/sources', 'none', listSources);
   // Cached FreshRSS favicon; the advertised icon URL is never requested, only the configured FreshRSS host.
   app.get<{ Params: { id: string } }>('/api/v1/sources/:id/icon', { schema: { params: idParams, response: { 400: errorSchema, 403: errorSchema, 404: errorSchema, 500: errorSchema } } }, async (request, reply) => {
     const icon = await deps.icons?.get(request.params.id);
@@ -46,4 +51,5 @@ export function registerFeedRoutes(app: FastifyInstance, deps: FeedRouteDependen
   app.patch<{ Body: { importEnabled?: boolean; importIntervalSeconds?: number; freshrssMarkRead?: boolean } }>('/api/v1/settings/import', { schema: { body: { type: 'object', additionalProperties: false, minProperties: 1, properties: { importEnabled: { type: 'boolean' }, importIntervalSeconds: { type: 'integer', minimum: 60, maximum: 2147483647 }, freshrssMarkRead: { type: 'boolean' } } }, response: { 200: settingsSchema, ...commonResponses } } }, async request => {
     const row = await imports.patchSettings(request.body, new Date()); broadcast('settings.changed', 'import'); return importSettingsBody(row);
   });
+  return [listSources];
 }

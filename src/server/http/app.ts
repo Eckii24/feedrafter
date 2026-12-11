@@ -9,6 +9,7 @@ import { registerFeedRoutes, type FeedRouteDependencies } from '../modules/feeds
 import { registerMailRoutes } from '../modules/mail/index.js';
 import { registerPreferenceRoutes } from '../modules/preferences/index.js';
 import { registerOperationCatalogRoute } from '../kernel/http/operations.js';
+import type { ReadOperation } from '../kernel/operations.js';
 import { createArticleOperations, registerReaderRoutes } from '../modules/reader/index.js';
 import { registerReadingListRoutes, type ReadingListRouteDependencies } from '../modules/reading-list/index.js';
 import { registerSummaryRoutes, type SummaryRouteDependencies } from '../modules/summaries/index.js';
@@ -33,17 +34,19 @@ export async function buildHttpApp(deps: HttpDependencies) {
   registerErrorHandler(app);
   await registerStatic(app);
   // Pass the same dependencies to each module: queue commands can attach after routes are registered.
-  registerCatalogRoutes(app, deps, events);
+  // Modules that serve read operations return them for the catalog at /api/v1/operations.
+  const operations: ReadOperation[] = [];
+  operations.push(...registerCatalogRoutes(app, deps, events));
   registerSystemRoutes(app, deps, events, migrationVersion, () => !!deps.scoreAdmission && !deps.summaries);
   const articleOperations = createArticleOperations(deps.db);
-  registerOperationCatalogRoute(app, Object.values(articleOperations));
-  registerReaderRoutes(app, deps, events, articleOperations);
+  operations.push(...Object.values(articleOperations), ...registerReaderRoutes(app, deps, events, articleOperations));
   registerEnrichmentRoutes(app, deps);
   registerSummaryRoutes(app, deps);
-  registerFeedRoutes(app, deps, events);
+  operations.push(...registerFeedRoutes(app, deps, events));
   registerContentRoutes(app, deps, events);
   registerReadingListRoutes(app, deps, events);
-  registerPreferenceRoutes(app, deps, events);
+  operations.push(...registerPreferenceRoutes(app, deps, events));
   registerMailRoutes(app, deps, events);
+  registerOperationCatalogRoute(app, operations);
   return app;
 }

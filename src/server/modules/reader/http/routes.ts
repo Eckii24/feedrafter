@@ -11,9 +11,11 @@ import { bindReadOperation } from '../../../kernel/http/operations.js';
 import type { createArticleOperations } from './article-operations.js';
 import { articleDto, articleSchema } from './article-schema.js';
 import { commonResponses, errorSchema, idParams, nullableString, okResponse, uuid, uuidList, uuidPattern } from '../../../kernel/http/schemas.js';
+import { Type } from 'typebox';
+import { defineReadOperation, noInput, type ReadOperation } from '../../../kernel/operations.js';
 
 /** Article list, groups and state, implicit open signals, reader settings, score colours and saved views. */
-export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database; pool: pg.Pool }, events: EventHub, operations: ReturnType<typeof createArticleOperations>) {
+export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database; pool: pg.Pool }, events: EventHub, operations: ReturnType<typeof createArticleOperations>): ReadOperation[] {
   const { broadcast } = events;
   const reader = new ReaderStore(deps.db);
   bindReadOperation(app, '/api/v1/articles', 'querystring', operations.search);
@@ -63,7 +65,11 @@ export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database;
   const readerViews = new ReaderViewStore(deps.pool);
   const scoreFilterValid = (filters: ReaderViewFilters | undefined) => !filters || ((filters.sort === 'score') === (filters.scoreId !== '') && (filters.group === 'score') === Boolean(filters.groupScoreId));
   const invalidView = (requestId: string) => ({ error: { code: 'INVALID_REQUEST', message: 'A score sort needs a score, and only a score sort may name one', requestId } });
-  app.get('/api/v1/reader-views', { schema: { response: { 200: readerViewList, ...commonResponses } } }, async () => ({ items: await readerViews.list() }));
+  const listViews = defineReadOperation({
+    name: 'reader.listViews', description: 'List the saved reader views (name and complete list filter) in display order; the first is the start view.',
+    input: noInput, output: Type.Unsafe<{ items: Awaited<ReturnType<ReaderViewStore['list']>> }>(readerViewList),
+  }, async () => ({ items: await readerViews.list() }));
+  bindReadOperation(app, '/api/v1/reader-views', 'none', listViews);
   app.post<{ Body: { name: string; filters: ReaderViewFilters } }>('/api/v1/reader-views', { schema: { body: { type: 'object', additionalProperties: false, required: ['name', 'filters'], properties: { name: viewName, filters: readerViewFiltersSchema } }, response: { 201: readerViewSchema, 409: errorSchema, ...commonResponses } } }, async (request, reply) => {
     if (!scoreFilterValid(request.body.filters)) return reply.code(400).send(invalidView(request.id));
     const created = await readerViews.create(request.body.name, request.body.filters);
@@ -87,4 +93,5 @@ export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database;
   app.patch<{ Params: { id: string }; Body: { isRead?: boolean; isFavorite?: boolean } }>('/api/v1/articles/:id', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, minProperties: 1, properties: { isRead: { type: 'boolean' }, isFavorite: { type: 'boolean' } } }, response: { 200: articleSchema, ...commonResponses } } }, async (request, reply) => { const row = await reader.patch(request.params.id, request.body); if (!row) return reply.code(404).send(notFound(request.id)); broadcast('article.changed', row.id); return articleDto(row); });
   // Bulk local read state for the screening toolbar; no FreshRSS acknowledgement and no per-article event.
   app.post<{ Body: { ids: string[]; isRead: boolean } }>('/api/v1/articles/read-state', { schema: { body: { type: 'object', additionalProperties: false, required: ['ids', 'isRead'], properties: { ids: { type: 'array', minItems: 1, maxItems: 100, items: uuid }, isRead: { type: 'boolean' } } }, response: { 200: { type: 'object', required: ['updated'], properties: { updated: { type: 'integer' } } }, ...commonResponses } } }, async request => ({ updated: await reader.setReadState(request.body.ids, request.body.isRead) }));
+  return [listViews];
 }
