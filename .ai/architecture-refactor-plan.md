@@ -37,7 +37,7 @@ kernel (config, db, queue/tasks, ai, net, clock, http, operations), catalog, con
 7. Erklärungen (Präferenz + Score, inkl. `article_scores.input_snapshot`).
 8. Migration + Leseliste (native/Karakeep, Einstellung, UI „Leseliste“, Ansicht).
 9. Manuelle URLs.
-10. Chat (Pi-Sessions im Worker, Turns/Bestätigungen in PG, SSE, UI).
+10. Chat **zurückgestellt auf Nutzerwunsch**. In dieser Runde keine Chat-Laufzeit, kein Provider-Schlüssel und keine Änderung am Deployment für Chat. Die registrierten Leseoperationen bleiben als Grundlage.
 11. UX-Fixes (siehe unten), Doku.
 
 ## UX/Bugs (Review, zu prüfen)

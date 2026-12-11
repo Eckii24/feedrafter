@@ -54,8 +54,7 @@ test('saving sends all three values, confirms, keeps the focus and survives a re
   await expect(section(page).getByTestId('tag-policy-count')).toContainText('sind noch 148 Plätze frei');
   await expect(section(page).getByText('Gespeichert: 150.')).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
-  await page.getByRole('tab', { name: 'Kategorien & Schlagwörter', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Kategorien & Schlagwörter', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(limit(page)).toHaveValue('150');
   await expect(perArticle(page)).toHaveValue('5');
   await expect(target(page)).toHaveValue('120');

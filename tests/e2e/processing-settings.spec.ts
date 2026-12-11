@@ -327,8 +327,7 @@ test.describe('KI & Limits', () => {
     await expect(importer(page).locator('time')).toHaveCount(0);
     state.processing.import.nextImportAt = new Date(Date.now() - 5 * 60_000).toISOString();
     await page.reload();
-    await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
-    await page.getByRole('tab', { name: 'Allgemein', exact: true }).click();
+    await expect(page.getByRole('tab', { name: 'Allgemein', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(importer(page)).toContainText('Fällig seit');
     await expect(importer(page).locator('time')).toHaveAttribute('datetime', state.processing.import.nextImportAt);
   });

@@ -701,7 +701,6 @@ test('the appearance is chosen under Einstellungen › Allgemein and kept per de
   await page.emulateMedia({ colorScheme: 'light' });
   await page.reload();
   await expect(html).toHaveClass(/dark/);
-  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
   await expect(theme.getByRole('radio', { name: 'Dunkel' })).toBeChecked();
   await theme.getByText('Automatisch', { exact: true }).click();
   await expect(html).not.toHaveClass(/dark/);

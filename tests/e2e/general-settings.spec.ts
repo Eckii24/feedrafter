@@ -16,6 +16,30 @@ test('Allgemein is the first and default tab', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Präferenzen aus Stimmen und Signalen' })).toBeVisible();
 });
 
+test('settings tab survives reload; Back restores reader and Forward restores the same tab', async ({ page }) => {
+  await mockSettingsApi(page);
+  await openGeneral(page);
+  const sources = page.getByRole('tab', { name: 'Quellen', exact: true });
+  await sources.click();
+  await expect(page).toHaveURL(/#settings\/sources$/);
+  await page.reload();
+  await expect(sources).toHaveAttribute('aria-selected', 'true');
+  await page.goBack();
+  await expect(page.getByRole('button', { name: 'Einstellungen', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goForward();
+  await expect(sources).toHaveAttribute('aria-selected', 'true');
+});
+
+test('direct settings link returns to the reader without leaving the app', async ({ page }) => {
+  await mockSettingsApi(page);
+  await page.goto('/?title=Linux#settings/sources');
+  await expect(page.getByRole('tab', { name: 'Quellen', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: '← Zurück zur Liste', exact: true }).click();
+  await expect(page).toHaveURL(/\?title=Linux$/);
+  await expect(page.getByRole('button', { name: 'Einstellungen', exact: true })).toBeFocused();
+});
+
 test('half-life: failure keeps the input and focus, success saves; offline disables the forms', async ({ page, context }) => {
   let halfLife = 90;
   let failHalfLife = true;

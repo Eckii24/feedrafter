@@ -13,7 +13,7 @@ import { GroupedList, useCollapsedGroups } from './features/reader/GroupedList';
 import { BookmarkIcon, ListChecksIcon, RefreshIcon } from './lib/icons';
 import { pullThreshold, usePullToRefresh } from './features/reader/pull';
 import { ReaderHeader } from './features/reader/ReaderHeader';
-import { SettingsPage } from './features/settings/SettingsPage';
+import { SettingsPage, settingsTabFromHash, type SettingsTab } from './features/settings/SettingsPage';
 import { filtersFromSearch, filtersToSearch } from './features/reader/filters';
 import { useTheme } from './lib/theme';
 import { Toolbar } from './features/reader/Toolbar';
@@ -22,7 +22,7 @@ import { useLiveUpdates, useOnline, type Changes } from './lib/live';
 import { AddReadingListUrl } from './features/reading-list/AddReadingListUrl';
 import { useReadingList } from './features/reading-list/useReadingList';
 
-type View = 'reader' | 'settings';
+const settingsEntry = 'feedrafterSettingsEntry';
 /** The page shown: jumped to by number (`page` at `offset`), then followed by `cursors` pages ("Weiter"). */
 type Paging = { page: number; offset: number; cursors: string[] };
 const firstPage: Paging = { page: 1, offset: 0, cursors: [] };
@@ -30,7 +30,25 @@ const firstPage: Paging = { page: 1, offset: 0, cursors: [] };
 export default function App() {
   const online = useOnline();
   const [theme, setTheme] = useTheme();
-  const [view, setView] = useState<View>('reader');
+  const [settingsTab, setSettingsTab] = useState(() => settingsTabFromHash(window.location.hash));
+  const reader = settingsTab === null;
+  useEffect(() => {
+    const sync = () => setSettingsTab(settingsTabFromHash(window.location.hash));
+    window.addEventListener('popstate', sync);
+    window.addEventListener('hashchange', sync);
+    return () => { window.removeEventListener('popstate', sync); window.removeEventListener('hashchange', sync); };
+  }, []);
+  const previousReader = useRef(reader);
+  const returnToTop = useRef(false);
+  useEffect(() => {
+    document.title = reader ? 'Feedrafter' : 'Einstellungen – Feedrafter';
+    const returned = reader && !previousReader.current;
+    previousReader.current = reader;
+    if (!returned) return;
+    if (returnToTop.current) { window.scrollTo(0, 0); returnToTop.current = false; }
+    const settings = document.getElementById('nav-settings');
+    (settings?.getClientRects().length ? settings : document.getElementById('nav-menu'))?.focus({ preventScroll: true });
+  }, [reader]);
   // Filters in the URL (a bookmark, a reload, "Artikel anzeigen" in the settings) win over the start view.
   const [filters, setFilters] = useState<Filters>(() => filtersFromSearch(window.location.search) ?? defaultFilters);
   // The first saved view is the start view. The list waits until the views arrived or failed.
@@ -47,11 +65,11 @@ export default function App() {
   }
   // The URL follows the filters (replacing, not adding history entries); the start view needs no parameters.
   useEffect(() => {
-    if (!defaultsApplied) return;
+    if (!defaultsApplied || !reader) return;
     const start = views.views[0];
     const search = start && sameFilters(start.filters, filters) ? '' : filtersToSearch(filters);
     if (search !== window.location.search.replace(/^\?/, '')) window.history.replaceState(window.history.state, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`);
-  }, [filters, defaultsApplied, views.views]);
+  }, [filters, defaultsApplied, views.views, reader]);
   const [paging, setPaging] = useState<Paging>(firstPage);
   const position: PagePosition = paging.cursors.length ? { cursor: paging.cursors.at(-1)! } : { offset: paging.offset };
   const pageNumber = paging.page + paging.cursors.length;
@@ -66,7 +84,6 @@ export default function App() {
   const [error, setError] = useState('');
   const [listStale, setListStale] = useState(false);
   const [importing, setImporting] = useState(false);
-  const reader = view === 'reader';
   const [nativeView, setNativeView] = useState(false);
   const [nativeTitle, setNativeTitle] = useState('');
   const [nativeFilters, setNativeFilters] = useState<Filters>({ ...defaultFilters, read: 'all' });
@@ -109,7 +126,7 @@ export default function App() {
   const expandedRef = useRef<string | null>(null);
   expandedRef.current = expandedId;
   const readerRef = useRef(true);
-  readerRef.current = view === 'reader';
+  readerRef.current = reader;
   const visibleRef = useRef(new Set<string>());
   visibleRef.current = new Set(shown.map(item => item.id));
 
@@ -179,8 +196,8 @@ export default function App() {
     setFilters(target);
     setViewId(views.views.find(view => sameFilters(view.filters, target))?.id ?? null);
     setPaging(firstPage); setNotice('');
+    returnToTop.current = true;
     backToReader();
-    window.scrollTo(0, 0);
   }
   function selectView(view: ReaderView) {
     setFilters(view.filters);
@@ -247,15 +264,18 @@ export default function App() {
     // Opening is neutral feedback; it only keeps a later "read" from counting as skipped.
     if (!open) reportOpened(id, 'opened', online);
   }
+  function openSettings() {
+    window.history.pushState({ [settingsEntry]: true }, '', '#settings');
+    setSettingsTab('general');
+  }
+  function selectSettingsTab(tab: SettingsTab) {
+    window.history.replaceState(window.history.state, '', `#settings/${tab}`);
+    setSettingsTab(tab);
+  }
   function backToReader() {
-    setView('reader');
-    views.reload();
-    setOptionsVersion(n => n + 1);
-    setListStale(true);
-    requestAnimationFrame(() => {
-      const settings = document.getElementById('nav-settings');
-      (settings?.getClientRects().length ? settings : document.getElementById('nav-menu'))?.focus({ preventScroll: true });
-    });
+    if (window.history.state?.[settingsEntry]) { window.history.back(); return; }
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`);
+    setSettingsTab(null);
   }
 
   async function toggleRead(article: Article) {
@@ -311,7 +331,7 @@ export default function App() {
     stopSelecting();
   }
 
-  if (view === 'settings') return <div className="min-h-screen bg-slate-100 text-slate-900"><SettingsPage online={online} onBack={backToReader} onShowArticles={showArticles} theme={theme} onTheme={setTheme}
+  if (settingsTab) return <div className="min-h-screen bg-slate-100 text-slate-900"><SettingsPage tab={settingsTab} onTab={selectSettingsTab} online={online} onBack={backToReader} onShowArticles={showArticles} theme={theme} onTheme={setTheme}
     readingList={{ ...readingList, setConfig: config => { readingList.setConfig(config); setNativeView(false); setPaging(firstPage); setReload(n => n + 1); } }} /></div>;
 
   const visibleGroups = (grouped.groups ?? []).filter(group => group.count > 0);
@@ -351,7 +371,7 @@ export default function App() {
   return <div className="min-h-screen bg-slate-100 text-slate-900">
     <ReaderHeader summary={summary} activity={activity} activityFailed={activityFailed} online={online} importing={importing}
       listStale={listStale} refreshing={listLoading || !defaultsApplied} onRefresh={refreshList}
-      onImport={() => void startImport()} onSettings={() => setView('settings')} />
+      onImport={() => void startImport()} onSettings={openSettings} />
     {pull > 0 && <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 z-20 flex justify-center" style={{ top: `${3.5 + pull / 16}rem` }}>
       <span className={`grid size-10 place-items-center rounded-full bg-surface shadow-md ring-1 ring-slate-200 ${pull >= pullThreshold ? 'text-brand-700' : 'text-slate-400'}`}
         style={{ transform: `rotate(${pull * 3}deg)` }}><RefreshIcon /></span>

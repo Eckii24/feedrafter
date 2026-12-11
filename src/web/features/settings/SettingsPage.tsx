@@ -23,15 +23,19 @@ const tabs = [
   { id: 'scores', label: 'Bewertungen & Zusammenfassung' },
   { id: 'processing', label: 'KI & Limits' },
 ] as const;
-type TabId = (typeof tabs)[number]['id'];
+export type SettingsTab = (typeof tabs)[number]['id'];
+export function settingsTabFromHash(hash: string): SettingsTab | null {
+  if (hash === '#settings') return 'general';
+  if (!hash.startsWith('#settings/')) return null;
+  return tabs.find(item => hash === `#settings/${item.id}`)?.id ?? 'general';
+}
 
 /** One settings page with five tabs, "Allgemein" first. Panels stay mounted so unsaved edits survive a tab switch. */
-export function SettingsPage({ online, onBack, onShowArticles, theme, onTheme, readingList }: { online: boolean; onBack: () => void; onShowArticles: ShowArticles; theme: ThemeMode; onTheme(mode: ThemeMode): void; readingList: ReadingListApi }) {
-  const [tab, setTab] = useState<TabId>('general');
+export function SettingsPage({ tab, onTab, online, onBack, onShowArticles, theme, onTheme, readingList }: { tab: SettingsTab; onTab: (tab: SettingsTab) => void; online: boolean; onBack: () => void; onShowArticles: ShowArticles; theme: ThemeMode; onTheme(mode: ThemeMode): void; readingList: ReadingListApi }) {
   // Bumped when the vote half-life changes, so the tag list drops weights and cursors computed with the old one.
   const [halfLifeRevision, setHalfLifeRevision] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
-  const buttons = useRef(new Map<TabId, HTMLButtonElement>());
+  const buttons = useRef(new Map<SettingsTab, HTMLButtonElement>());
   useEffect(() => { heading.current?.focus(); }, []);
 
   // Arrow keys, Home and End move between tabs (roving tabindex: only the selected tab is in the tab order).
@@ -42,7 +46,7 @@ export function SettingsPage({ online, onBack, onShowArticles, theme, onTheme, r
       : event.key === 'Home' ? 0 : event.key === 'End' ? last : -1;
     if (next < 0) return;
     event.preventDefault();
-    setTab(tabs[next]!.id);
+    onTab(tabs[next]!.id);
     buttons.current.get(tabs[next]!.id)?.focus();
   }
 
@@ -53,7 +57,7 @@ export function SettingsPage({ online, onBack, onShowArticles, theme, onTheme, r
     </div>
     <div role="tablist" aria-label="Einstellungsbereiche" className="mt-4 flex flex-wrap gap-1 border-b border-slate-300">
       {tabs.map((item, index) => <button key={item.id} type="button" role="tab" id={`settings-tab-${item.id}`} aria-selected={tab === item.id} aria-controls={`settings-panel-${item.id}`}
-        tabIndex={tab === item.id ? 0 : -1} onClick={() => setTab(item.id)} onKeyDown={event => onKeyDown(event, index)}
+        tabIndex={tab === item.id ? 0 : -1} onClick={() => onTab(item.id)} onKeyDown={event => onKeyDown(event, index)}
         ref={node => { if (node) buttons.current.set(item.id, node); else buttons.current.delete(item.id); }}
         className={`min-h-11 rounded-t-lg px-3 text-sm font-medium ${tab === item.id ? 'border-b-2 border-brand-700 text-brand-900' : 'text-slate-600 hover:text-slate-900'}`}>{item.label}</button>)}
     </div>
