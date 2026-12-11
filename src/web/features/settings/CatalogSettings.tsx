@@ -9,6 +9,7 @@ import { archivedBadge, catalogError, CreateForm, decimal, Fact, field, input, M
 import { TagPolicySettings, useTagPolicy } from './TagPolicySettings';
 import { TagSettings } from './TagSettings';
 import { Votes } from '../preferences/Weighting';
+import { useUnsavedChanges } from '../../lib/unsaved';
 
 type Category = { id: string; label: string; archivedAt: string | null };
 /** Props shared by both sections: one entry is open on the whole tab; editing happens in a dialog. */
@@ -67,6 +68,7 @@ function CategorySection({ online, revision, openId, onOpen, onShowArticles }: S
 
   const path = (id: string) => `/api/v1/categories/${encodeURIComponent(id)}`;
   const savedOf = (item: Category) => ({ label: item.label, manualOffset: prefs[item.id]?.manualOffset });
+  useUnsavedChanges(items.some(item => changedParts(savedOf(item), drafts[item.id] ?? {}).length > 0));
   const nameField = (id: string) => `category-panel-${id}-label`;
   const editButton = (id: string) => `category-edit-${id}`;
   const create = (label: string) => write(async () => { await request('/api/v1/categories', mutation('POST', { label })); return 'Kategorie angelegt.'; }, { id: 'create' });

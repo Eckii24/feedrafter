@@ -4,6 +4,7 @@ import type { UsageBucket } from '../../../shared/settings';
 import { mutation, request } from '../../lib/api';
 import { bucketTexts, budgetChanged, budgetPatch, ceilingText, concurrencyField, dailyField, dailyText, effectiveText, type Budget, type BudgetDraft } from './processing-logic';
 import { field, input, NoteText, primary, secondary, SettingHelp, useFocusRestore, type Note } from './settings-ui';
+import { useUnsavedChanges } from '../../lib/unsaved';
 
 const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
 const concurrencyChoices = Array.from({ length: maxBucketConcurrency }, (_, i) => String(i + 1));
@@ -19,6 +20,7 @@ export function LimitsSection({ online, onSaved }: { online: boolean; onSaved: (
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  useUnsavedChanges(!!items && items.some(budget => budgetChanged(budget, drafts[budget.bucket])));
   const saves = useRef(0);
   const saveButtons = useRef(new Map<UsageBucket, HTMLButtonElement>());
   const focus = useFocusRestore(busy);

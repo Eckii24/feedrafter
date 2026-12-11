@@ -8,6 +8,7 @@ import { changedParts, clearParts, parseOffset, type CatalogDraft } from './sett
 import { archivedBadge, catalogError, CreateForm, decimal, Fact, field, input, Modal, NoteText, offsetError, primary, SectionHeader, secondary, SettingHelp, useCatalogWrites } from './settings-ui';
 import type { TagRef } from '../../lib/TagPicker';
 import { Votes } from '../preferences/Weighting';
+import { useUnsavedChanges } from '../../lib/unsaved';
 
 type MergeTag = Pick<TagRef, 'id' | 'label'>;
 type MergeGroup = { target: MergeTag; sources: MergeTag[] };
@@ -35,6 +36,7 @@ export function TagSettings({ online, revision, openId, onOpen, onShowArticles, 
   const [options, setOptions] = useState<TagRef[]>([]);
   const [suggestions, setSuggestions] = useState<MergeGroup[] | null>(null);
   const [drafts, setDrafts] = useState<Record<string, CatalogDraft>>({});
+  useUnsavedChanges(!!page && page.items.some(tag => changedParts(tag, drafts[tag.id] ?? {}).length > 0));
   const [editId, setEditId] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const optionsSequence = useRef(0);

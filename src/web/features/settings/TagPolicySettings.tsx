@@ -3,6 +3,7 @@ import { TAG_POLICY_BOUNDS, type TagPolicy } from '../../../shared/tag-policy';
 import { HttpError, mutation, request } from '../../lib/api';
 import { catalogFill, policyDirty, readPolicyDraft, shownValue, type PolicyDraft, type PolicyField } from './tag-policy-form';
 import { field, input, NoteText, primary, secondary, SettingHelp, useFocusRestore, type Note } from './settings-ui';
+import { useUnsavedChanges } from '../../lib/unsaved';
 
 const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
 const path = '/api/v1/settings/tag-policy';
@@ -53,6 +54,7 @@ export function TagPolicySettings({ online, activeTags, state }: { online: boole
   const submit = useRef<HTMLButtonElement>(null);
   const focus = useFocusRestore(busy);
   const locked = !online || !navigator.onLine || busy || !policy;
+  useUnsavedChanges(!!policy && policyDirty(policy, draft));
   const { catalogLimit: limit, newTagsPerArticle: perArticle } = TAG_POLICY_BOUNDS;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {

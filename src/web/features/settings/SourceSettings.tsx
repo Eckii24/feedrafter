@@ -7,6 +7,7 @@ import { loadPreferences, type Preference } from '../preferences/preferences';
 import { AddButton, decimal, Fact, Modal, SectionHeader, SettingHelp, SortSelect, useFocusRestore, type ShowArticles } from './settings-ui';
 import { createTag, TagChips, TagPicker, type TagRef } from '../../lib/TagPicker';
 import { Votes } from '../preferences/Weighting';
+import { useUnsavedChanges } from '../../lib/unsaved';
 
 type SourceRow = { id: string; title: string | null; articleCount: number; unreadCount: number; defaultCategory: TagRef | null; defaultTags: TagRef[]; manualOffset: number };
 type Permissions = { sources: { id: string; contextId: string; externalFeedId: string; title: string | null; override: boolean | null }[]; hostRules: { host: string; allowed: boolean }[] };
@@ -173,6 +174,7 @@ export function SourceSettings({ online, onShowArticles }: { online: boolean; on
 
   const names = data ? displayNames(data.sources) : new Map<string, string>();
   const sorted = data ? sortSources(data.sources, sort, names, data.weights) : [];
+  useUnsavedChanges(!!data && data.sources.some(row => changedSections(row, data.permissions.sources.find(source => source.id === row.id)?.override ?? null, drafts[row.id] ?? {}).length > 0));
 
   return <>
     <section aria-labelledby="sources-heading" className="space-y-4">

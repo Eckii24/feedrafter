@@ -3,6 +3,7 @@ import { mutation, request } from '../../lib/api';
 import { field, input, NoteText, offlineNotice, primary, secondary, SettingHelp, useFocusRestore, type Note } from './settings-ui';
 import { themeText, type ThemeMode } from '../../lib/theme';
 import { SIGNAL_WEIGHT_KEYS, type SignalWeights } from '../../../shared/preferences';
+import { useUnsavedChanges } from '../../lib/unsaved';
 
 type Loaded = { halfLifeDays: number; weights: SignalWeights };
 type WeightKey = keyof SignalWeights;
@@ -65,6 +66,7 @@ export function GeneralSettings({ online, theme, onTheme, onHalfLifeSaved }: { o
   }
 
   const halfLife = halfLifeDraft ?? String(data?.halfLifeDays ?? '');
+  useUnsavedChanges(!!data && ((halfLifeDraft !== undefined && halfLifeDraft !== String(data.halfLifeDays)) || Object.entries(weightDrafts).some(([key, value]) => value !== String(data.weights?.[key as WeightKey] ?? ''))));
 
   return <div className="space-y-8">
     {!online && <p role="status" className={offlineNotice}>Offline. Einstellungen sind nicht änderbar.</p>}

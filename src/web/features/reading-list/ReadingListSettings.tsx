@@ -3,6 +3,7 @@ import { mutation, request } from '../../lib/api';
 import type { ReadingListBackend, ReadingListConfig } from '../../../shared/reading-list';
 import { field, input, NoteText, primary, secondary, type Note } from '../settings/settings-ui';
 import type { ReadingListApi } from './useReadingList';
+import { useUnsavedChanges } from '../../lib/unsaved';
 
 export function ReadingListSettings({ online, readingList }: { online: boolean; readingList: Pick<ReadingListApi, 'config' | 'setConfig' | 'configError' | 'reloadConfig'> }) {
   const { config, setConfig, configError, reloadConfig } = readingList;
@@ -10,6 +11,7 @@ export function ReadingListSettings({ online, readingList }: { online: boolean; 
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
   const value = draft ?? config?.backend;
+  useUnsavedChanges(!!config && draft !== null && draft !== config.backend);
 
   async function save() {
     if (!online || saving || !value || value === config?.backend) return;

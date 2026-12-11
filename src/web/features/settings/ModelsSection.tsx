@@ -3,6 +3,7 @@ import { HttpError, mutation, request } from '../../lib/api';
 import { modelChanged, modelChoice, modelKey, modelProblem, modelRestore, modelTarget, modelTexts, modelText, restartText, type ModelItem, type ModelValue } from './processing-logic';
 import { badge, field, input, NoteText, primary, secondary, SettingHelp, useFocusRestore, type Note } from './settings-ui';
 import type { ModelRole } from '../../../shared/settings';
+import { useUnsavedChanges } from '../../lib/unsaved';
 
 const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
 /** The server's reasons are English and short; the page says what it means for the user. */
@@ -25,6 +26,7 @@ export function ModelsSection({ online }: { online: boolean }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  useUnsavedChanges(!!items && items.some(item => modelChanged(item, drafts[item.role])));
   const saves = useRef(0);
   const opener = useRef<HTMLElement | null>(null);
   const returning = useRef(false);

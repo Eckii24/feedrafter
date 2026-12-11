@@ -256,3 +256,46 @@ test('390px: the settings tabs stay on one row that scrolls sideways; the select
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await expect(page.getByRole('tab', { name: 'KI & Limits' })).toBeInViewport({ ratio: 1 });
 });
+
+test('unsaved settings: leaving asks first (button, browser Back, closing); saved or reverted edits leave freely', async ({ page }) => {
+  await mockSettingsApi(page, async (route, path) => {
+    if (path !== '/api/v1/settings/preferences') return false;
+    await route.fulfill({ json: { halfLifeDays: 90 } });
+    return true;
+  });
+  await openGeneral(page);
+  const field = page.getByLabel('Halbwertszeit der Stimmen (Tage)');
+  const back = page.getByRole('button', { name: '← Zurück zur Liste', exact: true });
+  const ask = page.getByRole('alertdialog', { name: 'Ungespeicherte Änderungen verwerfen?' });
+  await expect(field).toHaveValue('90');
+  await field.fill('30');
+
+  await back.click();
+  await ask.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(field).toHaveValue('30');
+  await expect(back).toBeFocused();
+
+  await page.goBack();
+  await expect(ask).toBeVisible();
+  await expect(page).toHaveURL(/#settings\/general$/);
+  await ask.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(field).toHaveValue('30');
+
+  let unloadAsked = false;
+  page.once('dialog', dialog => { unloadAsked = dialog.type() === 'beforeunload'; void dialog.dismiss(); });
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => unloadAsked).toBe(true);
+
+  await page.goBack();
+  await ask.getByRole('button', { name: 'Verwerfen' }).click();
+  await expect(page.getByRole('button', { name: 'Einstellungen', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+
+  // Back to the same value: nothing is unsaved, so the list is reached without a question.
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  await field.fill('30');
+  await field.fill('90');
+  await back.click();
+  await expect(ask).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Einstellungen', exact: true })).toBeVisible();
+});

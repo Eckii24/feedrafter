@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { request } from '../../lib/api';
 import { SectionHeader, SettingHelp } from './settings-ui';
+import { useUnsavedChanges } from '../../lib/unsaved';
 
 type Settings = { prompt: string; defaultPrompt: string };
 
@@ -10,6 +11,7 @@ export function SummaryPromptSettings({ online }: { online: boolean }) {
   const [draft, setDraft] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  useUnsavedChanges(!!settings && draft !== settings.prompt);
   useEffect(() => {
     if (!online) return;
     let active = true;

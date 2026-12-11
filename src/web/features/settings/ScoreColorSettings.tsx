@@ -3,6 +3,7 @@ import { defaultScoreColors, defaultScoreThresholds, validColors, validThreshold
 import { mutation, request } from '../../lib/api';
 import { applyScoreColors, colorNames, levelRange } from '../reader/score-colors';
 import { input, NoteText, primary, secondary, SectionHeader, type Note } from './settings-ui';
+import { useUnsavedChanges } from '../../lib/unsaved';
 
 const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
 const levels: ScoreLevel[] = [4, 3, 2, 1, 0];
@@ -39,6 +40,7 @@ export function ScoreColorSettings({ online }: { online: boolean }) {
   const preview = parsed ?? saved?.thresholds ?? defaultScoreThresholds;
   const changed = !!saved && (draft.some((value, index) => Number(value) !== saved.thresholds[index]) || colors.some((color, index) => color.toLowerCase() !== saved.colors[index]));
   const locked = !online || busy || !saved;
+  useUnsavedChanges(changed);
 
   async function submit(event: FormEvent) {
     event.preventDefault();

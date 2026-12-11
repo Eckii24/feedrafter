@@ -3,6 +3,7 @@ import { mutation, request } from '../../lib/api';
 import { relativeTime } from '../../lib/format';
 import { convertInterval, importChanged, importPatch, intervalField, intervalText, type ImportDraft, type ImportSettings, type IntervalUnit } from './processing-logic';
 import { field, input, NoteText, primary, secondary, SettingHelp, useFocusRestore, type Note } from './settings-ui';
+import { useUnsavedChanges } from '../../lib/unsaved';
 
 const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
 
@@ -55,6 +56,7 @@ export function ImportSection({ online }: { online: boolean }) {
   const enabled = draft.enabled ?? data?.importEnabled ?? false;
   const markRead = draft.markRead ?? data?.freshrssMarkRead ?? false;
   const interval = data ? intervalField(data, draft) : { value: '', unit: 'hours' as IntervalUnit };
+  useUnsavedChanges(!!data && importChanged(data, draft));
 
   return <section aria-labelledby="import-heading" className="space-y-3">
     <div className="space-y-2">

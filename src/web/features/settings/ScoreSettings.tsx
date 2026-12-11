@@ -4,6 +4,7 @@ import { fallbackCategoryId } from '../../../shared/taxonomy';
 import { mutation, request } from '../../lib/api';
 import { useConfirm } from '../../lib/confirm';
 import { AddButton, archivedBadge, badge, Modal, SectionHeader, SettingHelp } from './settings-ui';
+import { useUnsavedChanges } from '../../lib/unsaved';
 
 type Score = ScoreDefinitionInput & { id: string; deletedAt: string | null };
 type Category = { id: string; label: string; archivedAt: string | null };
@@ -161,6 +162,7 @@ const preview = (text: string) => { const flat = text.replace(/\s+/g, ' ').trim(
 function CategoryPrompts({ score, categories, online, disabled }: { score: Score; categories: Category[]; online: boolean; disabled: boolean }) {
   const [items, setItems] = useState<CategoryPrompt[]>([]);
   const [form, setForm] = useState<PromptForm | null>(null);
+  useUnsavedChanges(!!form && form.draft !== (items.find(item => item.categoryId === form.categoryId)?.prompt ?? ''));
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
@@ -249,7 +251,10 @@ function ScoreForm({ initial, title, submitLabel, disabled, save, remove, onCanc
   const [draft, setDraft] = useState<ScoreDefinitionInput>(() => ({ name: initial.name, description: initial.description, prompt: initial.prompt, active: initial.active, includeTitle: initial.includeTitle, includeContent: initial.includeContent, includeCategory: initial.includeCategory, includeTagWeights: initial.includeTagWeights, includeSourceWeight: initial.includeSourceWeight, includeCategoryWeight: initial.includeCategoryWeight ?? false, autoSummaryMinScore: initial.autoSummaryMinScore ?? null, invertColors: initial.invertColors ?? false }));
   // The threshold is typed as text so it can be cleared while editing; a valid number is copied into the draft.
   const [threshold, setThreshold] = useState(String(initial.autoSummaryMinScore ?? defaultAutoSummaryScore));
-  const reset = () => { setDraft(empty); setThreshold(String(defaultAutoSummaryScore)); };
+  const reset = () => { setDraft(empty); setThreshold(String(defaultAutoSummaryScore)); start.current = { draft: empty, threshold: String(defaultAutoSummaryScore) }; };
+  // Compared with the values the form started from (or was reset to after creating a score).
+  const start = useRef({ draft, threshold });
+  useUnsavedChanges((Object.keys(start.current.draft) as (keyof ScoreDefinitionInput)[]).some(key => draft[key] !== start.current.draft[key]) || threshold !== start.current.threshold);
   return <form onSubmit={e => { e.preventDefault(); void save(draft).then(ok => { if (ok && !remove) reset(); }); }}>
     <fieldset disabled={disabled} className="min-w-0 space-y-3"><legend className="sr-only">{title}</legend>
       <label className={field}>Name<input required maxLength={200} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} className={input} /></label>

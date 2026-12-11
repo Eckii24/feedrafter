@@ -3,6 +3,8 @@ import { reportOpened } from './features/reader/signals';
 import { mutation, request, type Article } from './lib/api';
 import { ArticleScores } from './features/reader/ArticleScores';
 import { Logo } from './lib/Logo';
+import { useConfirm } from './lib/confirm';
+import { discardRequest, hasUnsavedChanges } from './lib/unsaved';
 import { useActivity } from './features/activity/ActivityControl';
 import { activitySummary } from './features/activity/activity';
 import { ArticleRow } from './features/reader/ArticleRow';
@@ -32,8 +34,24 @@ export default function App() {
   const [theme, setTheme] = useTheme();
   const [settingsTab, setSettingsTab] = useState(() => settingsTabFromHash(window.location.hash));
   const reader = settingsTab === null;
+  const settingsTabRef = useRef(settingsTab);
+  settingsTabRef.current = settingsTab;
+  const confirm = useConfirm();
+  // Set while leaving the settings after the user agreed to discard unsaved changes; the next history step passes.
+  const discardConfirmed = useRef(false);
   useEffect(() => {
-    const sync = () => setSettingsTab(settingsTabFromHash(window.location.hash));
+    const sync = () => {
+      const next = settingsTabFromHash(window.location.hash);
+      const leaving = next === null && settingsTabRef.current !== null;
+      if (leaving && !discardConfirmed.current && hasUnsavedChanges()) {
+        // Browser Back left the settings: stay (a new entry for the open tab) and ask; on "Verwerfen" go back again.
+        const tab = settingsTabRef.current!;
+        window.history.pushState({ [settingsEntry]: true }, '', `#settings/${tab}`);
+        void confirm(discardRequest).then(ok => { if (ok) { discardConfirmed.current = true; window.history.back(); } });
+        return;
+      }
+      setSettingsTab(next);
+    };
     window.addEventListener('popstate', sync);
     window.addEventListener('hashchange', sync);
     return () => { window.removeEventListener('popstate', sync); window.removeEventListener('hashchange', sync); };
@@ -45,6 +63,7 @@ export default function App() {
     const returned = reader && !previousReader.current;
     previousReader.current = reader;
     if (!returned) return;
+    discardConfirmed.current = false;
     if (returnToTop.current) { window.scrollTo(0, 0); returnToTop.current = false; }
     const settings = document.getElementById('nav-settings');
     (settings?.getClientRects().length ? settings : document.getElementById('nav-menu'))?.focus({ preventScroll: true });
@@ -191,14 +210,15 @@ export default function App() {
   const summary = activitySummary(activity, activityFailed, online, live);
 
   /** From the settings: the reader with every article (read or not) matching `next`, e.g. one source. */
-  function showArticles(next: Partial<Filters>) {
+  async function showArticles(next: Partial<Filters>) {
+    if (!await mayLeaveSettings()) return;
     const target = { ...defaultFilters, read: 'all' as const, ...next };
     setNativeView(false);
     setFilters(target);
     setViewId(views.views.find(view => sameFilters(view.filters, target))?.id ?? null);
     setPaging(firstPage); setNotice('');
     returnToTop.current = true;
-    backToReader();
+    leaveSettings();
   }
   function selectView(view: ReaderView) {
     setFilters(view.filters);
@@ -273,7 +293,18 @@ export default function App() {
     window.history.replaceState(window.history.state, '', `#settings/${tab}`);
     setSettingsTab(tab);
   }
-  function backToReader() {
+  /** True when nothing is unsaved in the settings or the user agreed to discard it. */
+  async function mayLeaveSettings() {
+    if (!hasUnsavedChanges()) return true;
+    if (!await confirm(discardRequest)) return false;
+    discardConfirmed.current = true;
+    return true;
+  }
+  async function backToReader() {
+    if (!await mayLeaveSettings()) return;
+    leaveSettings();
+  }
+  function leaveSettings() {
     if (window.history.state?.[settingsEntry]) { window.history.back(); return; }
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`);
     setSettingsTab(null);
@@ -332,7 +363,7 @@ export default function App() {
     stopSelecting();
   }
 
-  if (settingsTab) return <div className="min-h-screen bg-slate-100 text-slate-900"><SettingsPage tab={settingsTab} onTab={selectSettingsTab} online={online} onBack={backToReader} onShowArticles={showArticles} theme={theme} onTheme={setTheme}
+  if (settingsTab) return <div className="min-h-screen bg-slate-100 text-slate-900"><SettingsPage tab={settingsTab} onTab={selectSettingsTab} online={online} onBack={() => void backToReader()} onShowArticles={next => void showArticles(next)} theme={theme} onTheme={setTheme}
     readingList={{ ...readingList, setConfig: config => { readingList.setConfig(config); setNativeView(false); setPaging(firstPage); setReload(n => n + 1); } }} /></div>;
 
   const visibleGroups = (grouped.groups ?? []).filter(group => group.count > 0);
