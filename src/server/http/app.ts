@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import type { BucketCeilings } from './budgets.js';
-import type { SummaryRequests } from '../adapters/postgres/summary-jobs.js';
+import type { SummaryRequests } from '../modules/summaries/index.js';
 import type { SourceIcons } from '../modules/feeds/index.js';
 import type { Database } from '../kernel/db/client.js';
 import type { ImportJobs } from '../modules/feeds/index.js';
@@ -19,7 +19,7 @@ import { registerMailRoutes } from './routes/mail.js';
 import { registerPreferenceRoutes } from './routes/preferences.js';
 import { registerReaderRoutes } from './routes/reader.js';
 import { registerReadingListRoutes } from './routes/reading-list.js';
-import { registerSummaryRoutes } from './routes/summaries.js';
+import { registerSummaryRoutes } from '../modules/summaries/index.js';
 import { registerSystemRoutes } from './routes/system.js';
 
 export interface HttpDependencies { db: Database; pool: pg.Pool; origin: string; /** Further exact browser origins accepted besides `origin`. */ extraOrigins?: string[]; trustedProxies: string[]; /** Emergency ceilings from the server environment, shown read-only next to the saved budgets. */ serverCeilings?: BucketCeilings; /** False when the worker runs no local processing, so no model role is used; absent means true. */ localProcessingEnabled?: boolean; imports?: { jobs: ImportJobs; contextId: string }; karakeep?: KarakeepJobs; scoreAdmission?: ScoreAdmission; retryScore?: ScoreAdmission['retryFailed']; retryPipeline?: (articleId: string, failedTaskId: string) => ReturnType<ArticleJobs['retryFailedPipeline']>; reclassify?: (articleId: string, scope?: ReclassifyScope) => ReturnType<ArticleJobs['reclassify']>; processArticles?: (ids: readonly string[]) => Promise<ExplicitEnqueueResult[]>; retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => Promise<ExplicitEnqueueResult[]>; summaries?: Pick<SummaryRequests, 'request'>; icons?: Pick<SourceIcons, 'get'> }

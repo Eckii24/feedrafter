@@ -1,9 +1,9 @@
-import { isSummarizableContentQuality } from '../../modules/catalog/domain/content-quality.js';
+import { isSummarizableContentQuality } from '../../catalog/index.js';
 import { and, desc, eq, gt } from 'drizzle-orm';
-import { validSummaryString, validSummaryText, type ArticleSummary } from '../../../shared/summaries.js';
-import type { SummaryCandidate } from '../../application/summarize-article.js';
-import type { Database } from '../../kernel/db/client.js';
-import { articleContents, articles, articleSummaries, processingTasks } from '../../kernel/db/schema/index.js';
+import { validSummaryString, validSummaryText, type ArticleSummary } from '../../../../shared/summaries.js';
+import type { SummaryCandidate } from '../application/summarize-article.js';
+import type { Database } from '../../../kernel/db/client.js';
+import { articleContents, articles, articleSummaries, processingTasks } from '../../../kernel/db/schema/index.js';
 
 export class SummaryStore {
   constructor(private readonly db: Database) {}

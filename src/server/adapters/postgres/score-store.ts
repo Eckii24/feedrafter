@@ -7,7 +7,7 @@ import type { Database } from "../../kernel/db/client.js";
 import { articleContents, articleScores, catalogEpoch, scoreDefinitions } from "../../kernel/db/schema/enrichment.js";
 import { articles } from "../../kernel/db/schema/import.js";
 import { processingTasks } from "../../kernel/db/schema/processing.js";
-import type { SummaryRequests } from "./summary-jobs.js";
+import type { SummaryRequests } from "../../modules/summaries/infra/summary-jobs.js";
 
 export type SuccessfulScore = typeof articleScores.$inferInsert;
 

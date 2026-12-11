@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { eventually } from '../helpers/article-processing-fixture.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { recoverInterruptedSummaries, startSummaryWorker, SummaryRequests } from '../../src/server/adapters/postgres/summary-jobs.js';
+import { recoverInterruptedSummaries, startSummaryWorker, SummaryRequests } from '../../src/server/modules/summaries/infra/summary-jobs.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import { UsageAttemptError } from '../../src/server/kernel/ai/usage-service.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';

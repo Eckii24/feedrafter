@@ -8,7 +8,7 @@ import { ImportStore } from './modules/feeds/index.js';
 import { KarakeepJobs } from './adapters/postgres/karakeep-jobs.js';
 import { ScoreAdmission } from './adapters/postgres/score-admission.js';
 import { SourceIcons } from './modules/feeds/index.js';
-import { SummaryRequests } from './adapters/postgres/summary-jobs.js';
+import { SummaryRequests } from './modules/summaries/index.js';
 import { buildHttpApp, type HttpDependencies } from './http/app.js';
 import { ceilingsByBucket, type ServeConfig } from './kernel/config/config.js';
 import { summaryModelEnabled } from './local-processing.js';

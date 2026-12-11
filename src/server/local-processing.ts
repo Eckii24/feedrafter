@@ -7,7 +7,7 @@ import { createPiClassifier, createPiCodexGenerator } from './kernel/ai/pi/runti
 import { startArticleWorkers } from './adapters/postgres/article-worker.js';
 import type { Database } from './kernel/db/client.js';
 import { startExplicitPreparationWorker } from './adapters/postgres/explicit-article-processing.js';
-import { recoverInterruptedSummaries, startSummaryWorker, SummaryRequests } from './adapters/postgres/summary-jobs.js';
+import { recoverInterruptedSummaries, startSummaryWorker, SummaryRequests } from './modules/summaries/infra/summary-jobs.js';
 import { assertInferenceQueuesProvisioned, recoverInterruptedInference, startInferenceSweeper } from './adapters/postgres/inference-recovery.js';
 import { startAutomaticImportProcessing } from './modules/enrichment/infra/automatic-import-processing.js';
 import { startScoreWorker } from './adapters/postgres/score-worker.js';

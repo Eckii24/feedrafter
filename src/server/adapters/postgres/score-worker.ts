@@ -4,7 +4,7 @@ import { runStoredScoreTask } from '../../application/run-stored-score-task.js';
 import type { AiPort } from '../../kernel/ai/ai.js';
 import type { Database } from '../../kernel/db/client.js';
 import { SCORE_QUEUE } from './score-admission.js';
-import type { SummaryRequests } from './summary-jobs.js';
+import type { SummaryRequests } from '../../modules/summaries/infra/summary-jobs.js';
 import { ScoreStore } from './score-store.js';
 import { ScoreTaskInputStore, type ScoreTaskModels } from './score-task-input-store.js';
 import { TaskStore } from '../../kernel/queue/task-store.js';

@@ -1,7 +1,7 @@
-import type { AiOutcome, AiPort, GenerationRequest } from '../kernel/ai/ai.js';
-import { isSummarizableContentQuality } from '../modules/catalog/domain/content-quality.js';
-import { validSummaryString, validSummaryText } from '../../shared/summaries.js';
-import { measureRequest, modelLabel, validateRequestModel, type RequestModel } from '../kernel/ai/request-model.js';
+import type { AiOutcome, AiPort, GenerationRequest } from '../../../kernel/ai/ai.js';
+import { isSummarizableContentQuality } from '../../catalog/index.js';
+import { validSummaryString, validSummaryText } from '../../../../shared/summaries.js';
+import { measureRequest, modelLabel, validateRequestModel, type RequestModel } from '../../../kernel/ai/request-model.js';
 
 /** Unpublished candidate. The caller must fence its write against task ownership and content revision. */
 export type SummaryCandidate = { articleId: string; taskId: string; executionToken: string; generation: number; text: string; contentRevision: number; limitation: string | null; prompt?: string; model?: string };

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { summarizeArticle, type SummaryInput } from '../../src/server/application/summarize-article.js';
+import { summarizeArticle, type SummaryInput } from '../../src/server/modules/summaries/application/summarize-article.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 import type { VerifiedModel } from '../../src/server/kernel/ai/request-model.js';
 

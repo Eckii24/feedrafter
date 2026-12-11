@@ -1,10 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import { SummarySettings } from '../../adapters/postgres/summary-jobs.js';
-import { SummaryStore } from '../../adapters/postgres/summary-store.js';
-import { MAX_SUMMARY_PROMPT } from '../../../shared/summaries.js';
-import type { HttpDependencies } from '../app.js';
-import { notFound } from '../../kernel/http/plumbing.js';
-import { commonResponses, idParams, nullableString, uuid } from '../../kernel/http/schemas.js';
+import type { Database } from '../../../kernel/db/client.js';
+import { SummarySettings, type SummaryRequests } from '../infra/summary-jobs.js';
+import { SummaryStore } from '../infra/summary-store.js';
+import { MAX_SUMMARY_PROMPT } from '../../../../shared/summaries.js';
+import { notFound } from '../../../kernel/http/plumbing.js';
+import { commonResponses, idParams, nullableString, uuid } from '../../../kernel/http/schemas.js';
 
 // Latest explicit request (null when none): a running request never hides an older saved summary.
 const summaryRequestSchema = { oneOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, required: ['taskId', 'state', 'errorCode', 'updatedAt'], properties: { taskId: { type: 'string', format: 'uuid' }, state: { type: 'string' }, errorCode: nullableString, updatedAt: { type: 'string', format: 'date-time' } } }] } as const;
@@ -12,8 +12,14 @@ const summarySchema = { oneOf: [
   { type: 'object', additionalProperties: false, required: ['status'], properties: { status: { const: 'missing' }, request: summaryRequestSchema } },
   ...(['current', 'limited', 'outdated'] as const).map(status => ({ type: 'object', additionalProperties: false, required: ['status', 'text', 'contentRevision', 'limitation', 'completedAt'], properties: { status: { const: status }, text: { type: 'string' }, contentRevision: { type: 'integer', minimum: 1 }, limitation: status === 'current' ? { type: 'null' } : status === 'limited' ? { type: 'string' } : nullableString, completedAt: { type: 'string', format: 'date-time' }, model: nullableString, request: summaryRequestSchema } })),
 ] } as const;
+export type SummaryRouteDependencies = {
+  db: Database;
+  /** Explicit summary requests; absent until the queue is attached or while the summary role is mapped elsewhere. */
+  summaries?: Pick<SummaryRequests, 'request'>;
+};
+
 /** Saved summary, explicit summary request and the summary prompt setting. */
-export function registerSummaryRoutes(app: FastifyInstance, deps: HttpDependencies) {
+export function registerSummaryRoutes(app: FastifyInstance, deps: SummaryRouteDependencies) {
   const summaries = new SummaryStore(deps.db); const summarySettings = new SummarySettings(deps.db);
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id/summary', { schema: { params: idParams, response: { 200: summarySchema, ...commonResponses } } }, async (request, reply) => (await summaries.getForReader(request.params.id)) ?? reply.code(404).send(notFound(request.id)));
   // AC8: a summary is generated only on this explicit request, never on import.

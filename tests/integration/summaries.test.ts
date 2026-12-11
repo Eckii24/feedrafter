@@ -5,11 +5,11 @@ import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { describe, expect, it } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { SummaryStore } from '../../src/server/adapters/postgres/summary-store.js';
+import { SummaryStore } from '../../src/server/modules/summaries/infra/summary-store.js';
 import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
 import { MailStore } from '../../src/server/adapters/postgres/mail-store.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
-import type { SummaryCandidate } from '../../src/server/application/summarize-article.js';
+import type { SummaryCandidate } from '../../src/server/modules/summaries/application/summarize-article.js';
 
 describe('C21 partial summary persistence', () => {
   it('upgrades exact 0007, fences publication, preserves prior success and projects mail', async () => {
