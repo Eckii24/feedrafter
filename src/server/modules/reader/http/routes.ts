@@ -4,7 +4,8 @@ import { ReaderSettingsStore, readScoreColors, writeScoreColors, type ReaderSett
 import { ReaderStore } from '../infra/reader-store.js';
 import { ReaderViewStore, MAX_READER_VIEWS, type ReaderViewFilters } from '../infra/reader-view-store.js';
 import { groupByValues, groupKeyPattern, scoreColorPattern, validColors, validThresholds, type GroupBy, type ScoreThresholds } from '../../../../shared/grouping.js';
-import type { HttpDependencies } from '../../../http/app.js';
+import type pg from 'pg';
+import type { Database } from '../../../kernel/db/client.js';
 import { notFound, type EventHub } from '../../../kernel/http/plumbing.js';
 import { articleDto, articleSchema } from './article-schema.js';
 import { commonResponses, errorSchema, idParams, nullableString, okResponse, uuid, uuidList, uuidPattern } from '../../../kernel/http/schemas.js';
@@ -13,7 +14,7 @@ const categoryRef = { type: 'object', required: ['id', 'label'], properties: { i
 const articleReadSchema = { ...articleSchema, required: [...articleSchema.required, 'hasSummary', 'hasFeedback', 'karakeepState'], properties: { ...articleSchema.properties, karakeepState: { enum: ['none', 'pending', 'saved', 'uncertain'], description: 'Karakeep request of the article: none, queued/running, confirmed saved, or needs a manual check' }, hasFeedback: { type: 'boolean', description: 'At least one saved non-neutral vote on a tag, the source or a category (current or detached)' }, hasSummary: { type: 'boolean', description: 'A saved summary exists, even if it is limited or outdated' } } } as const;
 const articleListItemSchema = { ...articleReadSchema, required: [...articleReadSchema.required, 'category'], properties: { ...articleReadSchema.properties, category: { oneOf: [{ type: 'null' }, categoryRef] } } } as const;
 /** Article list, groups and state, implicit open signals, reader settings, score colours and saved views. */
-export function registerReaderRoutes(app: FastifyInstance, deps: HttpDependencies, events: EventHub) {
+export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database; pool: pg.Pool }, events: EventHub) {
   const { broadcast } = events;
   const reader = new ReaderStore(deps.db);
   app.get<{ Querystring: ReaderQuery }>('/api/v1/articles', { schema: { querystring: { type: 'object', additionalProperties: false, properties: {

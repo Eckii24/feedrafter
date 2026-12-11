@@ -44,6 +44,13 @@ Datenmodell, API, Jobzustände, Pilotlimits und Prüfplan sind in der [technisch
 - Nach Verbindungsabbruch gespeicherten Zustand erneut laden. Keine Arbeit durch mobile Hintergrundunterbrechung verlieren; keine lückenlose Live-Zustellung versprechen.
 - SSE über Nginx Proxy Manager praktisch prüfen; Proxy-Buffering und Timeouts berücksichtigen und Heartbeats vorsehen. Dies ist eine Betriebsanforderung, kein zusätzlicher mitgelieferter Proxy.
 
+### Code-Struktur
+
+- `src/server/main.ts` ist der CLI-Einstieg (`serve`, `worker`, `migrate`). `serve.ts` und `http/app.ts` verbinden HTTP-Routen mit Enqueue-Diensten; `worker.ts` hält den exklusiven Lock und startet die Module. `queues.ts` provisioniert die Modul-Queues ausschließlich bei `migrate`, unabhängig von aktivierten Diensten.
+- `src/server/kernel/`: gemeinsame Konfiguration, Datenbank, Queue/Tasks, KI/Nutzung, Netzwerk, Uhr und HTTP-Plumbing. Kein Import von Feature-Modulen.
+- `src/server/modules/<modul>/`: `domain/`, `application/`, `infra/` und `http/` nach Bedarf. Andere Module und Einstiegspunkte greifen nur über `index.ts` zu. Module importieren keine Einstiegspunkte. `src/shared/` enthält gemeinsame Verträge; die Web-App liegt unter `src/web/`.
+- Erlaubte direkte Modulimporte (zusätzlich zu Kernel und Shared): `content → catalog`; `feeds → catalog, content`; `summaries → catalog`; `enrichment → catalog, content, preferences, summaries`; `reading-list → reader`; `mail → reader`; `system → catalog`. `catalog`, `preferences` und `reader` importieren keine anderen Module. `tests/unit/architecture.test.ts` prüft die Grenzen.
+
 ## 5 · Persistenzzugriff und Migrationen
 
 - Drizzle ORM mit `pg` für den PostgreSQL-Zugriff.
@@ -51,6 +58,7 @@ Datenmodell, API, Jobzustände, Pilotlimits und Prüfplan sind in der [technisch
 - Keine direkte Schema-Synchronisierung gegen die Produktionsdatenbank.
 - SQL-nahe, typisierte Abfragen; explizites SQL bei Bedarf. Datenbankdetails bleiben im Persistenzadapter, nicht in der Geschäftslogik.
 - Migrationen werden bewusst geprüft; automatische Erzeugung ersetzt keine Prüfung von Datenverlust, Sperren oder Transaktionsverhalten.
+- Das Drizzle-Schema bleibt wegen modulübergreifender Fremdschlüssel in `src/server/kernel/db/schema/`. Fachliche Zuständigkeit (keine exklusiven Tabellenzugriffe): Feeds → Importkontexte, Quellen, Artikelimport, Feed-Rohinhalt und Bestätigungen; Content → Artikelinhalte, Artikeltyp-Korrekturen und Quellenfreigaben; Catalog → Kategorien, Tags, Score-Definitionen und Quellvorgaben; Enrichment → Artikelzuordnung, Scores und Kontextreduktion; Summaries → Zusammenfassungen; Preferences → Stimmen; Reader → Lesezustand, Favoriten und Ansichten; Reading List → Karakeep-Tasks; Mail → Mail-Zustand der Artikel; System → Betriebsansichten, Modellrollen und Budgets. Kernel-Tabellen für Tasks, Heartbeats und Nutzung sowie `app_settings` werden von mehreren Modulen verwendet.
 
 ## 6 · Hintergrundjobs und Wiederanlauf
 
@@ -120,7 +128,7 @@ Datenmodell, API, Jobzustände, Pilotlimits und Prüfplan sind in der [technisch
 
 ## 13 · Präferenzmodell: Stimmen, implizite Signale, normierte Präferenz
 
-Persönliche Präferenzen für Quellen, Kategorien und Schlagwörter (je ein **Typ**) entstehen aus expliziten Stimmen und impliziten Lesesignalen. Referenzimplementierung: `src/server/domain/preferences.ts`; die SQL-Bausteine in `adapters/postgres/preference-sql.ts` rechnen dieselben Regeln für alle Ziele eines Typs in einer Anweisung (ein Snapshot, `as_of` darin gelesen). Chips, Einstellungslisten und Score-Eingabe nutzen dieselben Bausteine und zeigen denselben Wert.
+Persönliche Präferenzen für Quellen, Kategorien und Schlagwörter (je ein **Typ**) entstehen aus expliziten Stimmen und impliziten Lesesignalen. Referenzimplementierung: `src/server/modules/preferences/domain/preferences.ts`; die SQL-Bausteine in `src/server/modules/preferences/infra/preference-sql.ts` rechnen dieselben Regeln für alle Ziele eines Typs in einer Anweisung (ein Snapshot, `as_of` darin gelesen). Chips, Einstellungslisten und Score-Eingabe nutzen dieselben Bausteine und zeigen denselben Wert.
 
 **Zustandsbasiert, kein Ereignislog.** Der Beitrag eines Artikels ist jederzeit eine reine Funktion seines aktuellen Zustands; Einzel- und Bulk-Aktionen wirken je Artikel gleich.
 

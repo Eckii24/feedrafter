@@ -5,4 +5,5 @@ export { prepareArticle } from './application/prepare-article.js';
 export type { ArticleQualityClassifier } from './application/prepare-article.js';
 export { articleKindForUrl } from './domain/article-kind.js';
 export { registerContentRoutes } from './http/routes.js';
+export type { ContentRouteDependencies } from './http/routes.js';
 export { ContentStore } from './infra/content-store.js';

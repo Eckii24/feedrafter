@@ -2,11 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { provisionArticleQueues } from '../../src/server/modules/enrichment/infra/article-worker.js';
-import { provisionImportQueues } from '../../src/server/modules/feeds/infra/import-runner.js';
-import { KARAKEEP_QUEUE } from '../../src/server/modules/reading-list/infra/karakeep-jobs.js';
+import { provisionQueues } from '../../src/server/queues.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { provisionScoreQueue } from '../../src/server/modules/enrichment/infra/score-admission.js';
 import { buildApplication } from '../../src/server/serve.js';
 import type { ServeConfig } from '../../src/server/kernel/config/config.js';
 import { eventually } from '../helpers/article-processing-fixture.js';
@@ -22,7 +19,7 @@ const bossConnections = async () => (await db.pool.query("select count(*)::int a
 async function migrate() {
   await migrateDatabase(db.pool);
   const boss = new PgBoss({ connectionString: url }); boss.on('error', () => {});
-  await boss.start(); await provisionImportQueues(boss); await boss.createQueue(KARAKEEP_QUEUE); await provisionScoreQueue(boss); await provisionArticleQueues(boss); await boss.stop();
+  await boss.start(); await provisionQueues(boss); await boss.stop();
 }
 
 beforeAll(async () => {

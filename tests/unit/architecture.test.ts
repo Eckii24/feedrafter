@@ -8,16 +8,16 @@ import { describe, expect, it } from 'vitest';
 const root = resolve('src');
 const server = join(root, 'server');
 
-/** Documented direct module dependencies; transitive ones follow the same order and are allowed too. */
+/** Direct module dependencies, mirrored in docs/architecture.md. */
 const moduleDependencies: Record<string, readonly string[]> = {
   catalog: [],
   content: ['catalog'],
-  feeds: ['content'],
-  preferences: ['catalog'],
-  summaries: ['content'],
+  feeds: ['catalog', 'content'],
+  preferences: [],
+  summaries: ['catalog'],
   enrichment: ['catalog', 'content', 'preferences', 'summaries'],
-  reader: ['preferences', 'enrichment'],
-  'reading-list': ['reader', 'feeds', 'content', 'summaries'],
+  reader: [],
+  'reading-list': ['reader'],
   mail: ['reader'],
   system: ['catalog'],
 };
@@ -47,13 +47,16 @@ const serverPath = (file: string) => { const path = relative(server, file); retu
 function violation(file: string, target: string): string | undefined {
   const from = serverPath(file); const to = serverPath(target);
   if (!from) return undefined;
-  if (from[0] === 'kernel' && !(to?.[0] === 'kernel' || relative(join(root, 'shared'), target).split(sep)[0] !== '..')) return 'kernel imports only kernel and src/shared';
-  if (from[0] === 'modules' && !(from[1]! in moduleDependencies)) return `modules/${from[1]} is not a documented module`;
-  if (!to || to[0] !== 'modules') return undefined;
-  if (from[0] === 'kernel') return 'kernel must not import a module';
-  if (from[0] !== 'modules' || from[1] === to[1]) return undefined;
-  if (!(to.length === 3 && to[2] === 'index.js')) return `modules/${from[1]} must import modules/${to[1]} through modules/${to[1]}/index.js`;
-  return reachable(from[1]!).has(to[1]!) ? undefined : `modules/${from[1]} must not depend on modules/${to[1]} (module order)`;
+  const shared = relative(join(root, 'shared'), target).split(sep)[0] !== '..';
+  if (from[0] === 'kernel' && !(to?.[0] === 'kernel' || shared)) return 'kernel imports only kernel and src/shared';
+  if (from[0] === 'modules') {
+    if (!(from[1]! in moduleDependencies)) return `modules/${from[1]} is not a documented module`;
+    if (!(to?.[0] === 'kernel' || to?.[0] === 'modules' || shared)) return 'modules do not import composition or web files';
+  }
+  if (to?.[0] !== 'modules' || (from[0] === 'modules' && from[1] === to[1])) return undefined;
+  if (!(to.length === 3 && to[2] === 'index.js')) return `import modules/${to[1]} through modules/${to[1]}/index.js`;
+  if (from[0] !== 'modules') return undefined;
+  return moduleDependencies[from[1]!]!.includes(to[1]!) ? undefined : `modules/${from[1]} must not depend on modules/${to[1]} (module order)`;
 }
 
 describe('architecture import rules', () => {
@@ -64,14 +67,16 @@ describe('architecture import rules', () => {
     expect(violation(at('kernel/db/schema/import.ts'), join(root, 'shared/summaries.js'))).toBeUndefined();
     expect(violation(at('kernel/http/plumbing.ts'), at('kernel/http/errors.js'))).toBeUndefined();
     expect(violation(at('modules/mail/http/routes.ts'), at('modules/reader/index.js'))).toBeUndefined();
-    expect(violation(at('modules/mail/http/routes.ts'), at('modules/catalog/index.js'))).toBeUndefined();
+    expect(violation(at('modules/mail/http/routes.ts'), at('modules/catalog/index.js'))).toBe('modules/mail must not depend on modules/catalog (module order)');
+    expect(violation(at('modules/reader/http/routes.ts'), at('http/app.js'))).toBe('modules do not import composition or web files');
     expect(violation(at('modules/mail/http/routes.ts'), at('modules/reader/infra/reader-store.js'))).toMatch('through modules/reader/index.js');
     expect(violation(at('modules/reader/http/routes.ts'), at('modules/reader/infra/reader-store.js'))).toBeUndefined();
     expect(violation(at('modules/reader/index.ts'), at('kernel/db/client.js'))).toBeUndefined();
     expect(violation(at('modules/catalog/infra/catalog-store.ts'), at('modules/content/index.js'))).toBe('modules/catalog must not depend on modules/content (module order)');
     expect(violation(at('modules/preferences/http/routes.ts'), at('modules/reader/index.js'))).toBe('modules/preferences must not depend on modules/reader (module order)');
     expect(violation(at('modules/unknown/index.ts'), at('kernel/db/client.js'))).toBe('modules/unknown is not a documented module');
-    expect(violation(at('serve.ts'), at('modules/reader/infra/reader-store.js'))).toBeUndefined();
+    expect(violation(at('serve.ts'), at('modules/reader/infra/reader-store.js'))).toMatch('through modules/reader/index.js');
+    expect(violation(at('serve.ts'), at('modules/reader/index.js'))).toBeUndefined();
     expect(importSpecifiers("import type {\n  A,\n} from './a.js';\nexport { b } from \"../b.js\";\nimport './c.js';\nawait import('./d.js');\nnew URL('./e.js', import.meta.url);")).toEqual(['./a.js', '../b.js', './c.js', './d.js', './e.js']);
   });
 

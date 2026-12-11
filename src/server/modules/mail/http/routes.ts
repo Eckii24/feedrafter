@@ -1,16 +1,16 @@
 import type { FastifyInstance } from 'fastify';
 import { MailStore } from '../infra/mail-store.js';
-import { ReaderStore } from '../../reader/index.js';
-import type { HttpDependencies } from '../../../http/app.js';
+import { ReaderStore, articleDto, articleSchema } from '../../reader/index.js';
+import type pg from 'pg';
+import type { Database } from '../../../kernel/db/client.js';
 import { notFound, type EventHub } from '../../../kernel/http/plumbing.js';
-import { articleDto, articleSchema } from '../../reader/index.js';
 import { commonResponses, errorSchema, idParams, nullableString, uuid } from '../../../kernel/http/schemas.js';
 
 const mailContentSchema = { type: 'object', required: ['status', 'text', 'quality', 'limitation', 'failureCode', 'sourceUrl', 'capturedAt'], properties: { status: { enum: ['missing', 'limited', 'available'] }, text: nullableString, quality: nullableString, limitation: nullableString, failureCode: nullableString, sourceUrl: nullableString, capturedAt: nullableString } } as const;
 const missingContentSchema = { type: 'object', required: ['status', 'text'], properties: { status: { const: 'missing' }, text: { type: 'null' } } } as const;
 const mailItemSchema = { type: 'object', required: ['id', 'url', 'title', 'sourceId', 'sourceTitle', 'author', 'publishedAt', 'importedAt', 'kind', 'selectedAt', 'content', 'transcript', 'summary'], properties: { id: uuid, url: nullableString, title: nullableString, sourceId: nullableString, sourceTitle: nullableString, author: nullableString, publishedAt: nullableString, importedAt: { type: 'string' }, kind: { enum: ['article', 'video'] }, selectedAt: { type: 'string' }, content: mailContentSchema, transcript: missingContentSchema, summary: { oneOf: [missingContentSchema, { type: 'object', required: ['status', 'text'], properties: { status: { enum: ['available', 'limited'] }, text: { type: 'string' } } }] } } } as const;
 /** Mail selection, the mail queue and delivery acknowledgements. */
-export function registerMailRoutes(app: FastifyInstance, deps: HttpDependencies, events: EventHub) {
+export function registerMailRoutes(app: FastifyInstance, deps: { db: Database; pool: pg.Pool }, events: EventHub) {
   const { broadcast } = events;
   const reader = new ReaderStore(deps.db); const mail = new MailStore(deps.pool);
   app.put<{ Params: { id: string }; Body: { selected: boolean } }>('/api/v1/articles/:id/mail-selection', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['selected'], properties: { selected: { type: 'boolean' } } }, response: { 200: articleSchema, 409: errorSchema, ...commonResponses } } }, async (request, reply) => {

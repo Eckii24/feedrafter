@@ -8,6 +8,10 @@ import { articles, processingTasks } from '../../../kernel/db/schema/index.js';
 import { readStateValues } from '../../reader/index.js';
 
 export const KARAKEEP_QUEUE = 'karakeep';
+
+export async function provisionReadingListQueues(boss: PgBoss): Promise<void> {
+  await boss.createQueue(KARAKEEP_QUEUE);
+}
 const action = 'karakeep';
 
 /**

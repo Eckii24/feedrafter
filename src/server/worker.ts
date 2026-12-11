@@ -1,15 +1,12 @@
 import { PgBoss } from 'pg-boss';
 import type pg from 'pg';
-import { FreshRssClient } from './modules/feeds/index.js';
-import { KarakeepClient } from './modules/reading-list/index.js';
+import { registerFeedWorker } from './modules/feeds/index.js';
+import { registerReadingListWorker } from './modules/reading-list/index.js';
 import { createDatabase } from './kernel/db/client.js';
-import { ImportStore } from './modules/feeds/index.js';
-import { startImportWorkers } from './modules/feeds/index.js';
-import { recoverKarakeep, startKarakeepWorker } from './modules/reading-list/index.js';
 import { startTagCleanup } from './modules/catalog/index.js';
 import { startWorkerHeartbeat, type ProcessingState } from './kernel/queue/worker-heartbeat.js';
 import type { AppConfig } from './kernel/config/config.js';
-import { startLocalProcessing, type LocalOverrides } from './modules/enrichment/index.js';
+import { registerEnrichmentWorker, type LocalOverrides } from './modules/enrichment/index.js';
 
 /** Exclusive worker ownership: claims, inference recovery and the heartbeat assume a single writer. */
 export const WORKER_LOCK: number[] = [18420, 3];
@@ -37,7 +34,7 @@ export async function startWorker(config: AppConfig, overrides?: LocalOverrides)
   let boss: PgBoss | undefined;
   let local: { close(): Promise<void> } | undefined;
   let heartbeat: { close(): void } | undefined;
-  let karakeepRecovery: NodeJS.Timeout | undefined;
+  let readingList: { close(): void } | undefined;
   let tagCleanup: ReturnType<typeof startTagCleanup> | undefined;
   let markLost!: () => void;
   const lost = new Promise<void>(resolve => { markLost = resolve; });
@@ -59,30 +56,19 @@ export async function startWorker(config: AppConfig, overrides?: LocalOverrides)
     let processing: ProcessingState = config.localProcessing ? 'refused' : 'disabled';
     if (config.localProcessing) {
       try {
-        local = await startLocalProcessing({ db: database.db, pool: database.pool, boss: queue, config: config.localProcessing, ...(overrides ? { overrides } : {}) });
+        local = await registerEnrichmentWorker({ db: database.db, pool: database.pool, boss: queue, config: config.localProcessing, ...(overrides ? { overrides } : {}) });
         processing = 'enabled';
       } catch { console.error('Local processing disabled for this run; imports and Karakeep keep running. Fix the cause above and restart.'); }
     }
     heartbeat = await startWorkerHeartbeat(lock, processing, () => markLost());
-    if (config.karakeep) {
-      await startKarakeepWorker(database.db, queue, new KarakeepClient(config.karakeep));
-      karakeepRecovery = setInterval(() => { void recoverKarakeep(database.db, queue).catch(() => { console.error('Karakeep recovery failed'); }); }, 60_000);
-      karakeepRecovery.unref();
-    }
-    if (config.fresh) {
-      const fresh = new FreshRssClient(config.fresh);
-      const context = await new ImportStore(database.db).ensureContext(config.fresh.baseUrl, config.fresh.email);
-      await startImportWorkers(database.pool, database.db, queue, async id => {
-        if (id !== context.id) throw new Error('Unknown import context');
-        return fresh;
-      }, [context.id], Boolean(local));
-    }
+    if (config.karakeep) readingList = await registerReadingListWorker(database.db, queue, config.karakeep);
+    if (config.fresh) await registerFeedWorker({ db: database.db, pool: database.pool, boss: queue, config: config.fresh, automaticProcessing: Boolean(local) });
     tagCleanup = startTagCleanup(database.pool);
     return {
       lost,
       async close() {
         try {
-          if (karakeepRecovery) clearInterval(karakeepRecovery);
+          readingList?.close();
           await tagCleanup?.close();
           await local?.close();
         } finally {
@@ -95,7 +81,7 @@ export async function startWorker(config: AppConfig, overrides?: LocalOverrides)
       },
     };
   } catch (error) {
-    if (karakeepRecovery) clearInterval(karakeepRecovery);
+    readingList?.close();
     heartbeat?.close();
     await tagCleanup?.close();
     await local?.close().catch(() => {});

@@ -4,10 +4,11 @@ import type { PgBoss } from 'pg-boss';
 import { servedModels } from '../../../shared/model-settings.js';
 import type { ModelRoleSettings } from '../../../shared/settings.js';
 import { createPiClassifier, createPiCodexGenerator } from '../../kernel/ai/pi/runtime.js';
-import { startArticleWorkers } from './infra/article-worker.js';
+import { provisionArticleQueues, startArticleWorkers } from './infra/article-worker.js';
+import { provisionScoreQueue } from './infra/score-admission.js';
 import type { Database } from '../../kernel/db/client.js';
 import { startExplicitPreparationWorker } from './infra/explicit-article-processing.js';
-import { recoverInterruptedSummaries, startSummaryWorker, SummaryRequests } from '../summaries/index.js';
+import { recoverInterruptedSummaries, startSummaryWorker, summaryModelEnabled, SummaryRequests } from '../summaries/index.js';
 import { assertInferenceQueuesProvisioned, recoverInterruptedInference, startInferenceSweeper } from './infra/inference-recovery.js';
 import { startAutomaticImportProcessing } from './infra/automatic-import-processing.js';
 import { startScoreWorker } from './infra/score-worker.js';
@@ -54,13 +55,12 @@ function assertPrivateAuth(): void {
   }
 }
 
-export type LocalOverrides = { createAi: (usage: UsageService, mappings: readonly ModelRoleSettings[]) => Promise<AiPort>; web: PublicWeb };
-
-/** Summaries are explicit and optional: available unless the database maps the summary role elsewhere. */
-export async function summaryModelEnabled(pool: pg.Pool): Promise<boolean> {
-  const summaryRow = (await pool.query<{ provider: string | null; model: string | null }>("select provider, model from model_roles where role='summary'")).rows[0];
-  return !summaryRow?.provider || (summaryRow.provider === generator.provider && summaryRow.model === generator.model);
+export async function provisionEnrichmentQueues(boss: PgBoss): Promise<void> {
+  await provisionScoreQueue(boss);
+  await provisionArticleQueues(boss);
 }
+
+export type LocalOverrides = { createAi: (usage: UsageService, mappings: readonly ModelRoleSettings[]) => Promise<AiPort>; web: PublicWeb };
 
 /**
  * Worker-only composition: every provider call, explicit or automatic, runs here. The web

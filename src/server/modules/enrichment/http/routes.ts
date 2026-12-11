@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { ScoreReaderStore } from '../infra/score-reader-store.js';
-import type { HttpDependencies } from '../../../http/app.js';
+import type pg from 'pg';
+import type { ArticleJobs, ReclassifyScope } from '../infra/article-jobs.js';
+import type { ScoreAdmission } from '../infra/score-admission.js';
 import { notFound } from '../../../kernel/http/plumbing.js';
 import { commonResponses, idParams, nullableString, uuid } from '../../../kernel/http/schemas.js';
 
@@ -11,8 +13,16 @@ const scoreResultItem = { type: 'object', additionalProperties: false, required:
   stale: { type: ['boolean', 'null'] }, condensed: { type: ['boolean', 'null'] }, limited: { type: ['boolean', 'null'] },
   latestTask: { anyOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, required: ['generation', 'state', 'errorCode'], properties: { generation: { type: 'integer' }, state: { type: 'string' }, errorCode: nullableString } }] },
 } } as const;
+export type EnrichmentRouteDependencies = {
+  pool: pg.Pool;
+  scoreAdmission?: ScoreAdmission;
+  retryScore?: ScoreAdmission['retryFailed'];
+  retryPipeline?: (articleId: string, failedTaskId: string) => ReturnType<ArticleJobs['retryFailedPipeline']>;
+  reclassify?: (articleId: string, scope?: ReclassifyScope) => ReturnType<ArticleJobs['reclassify']>;
+};
+
 /** Score results, pipeline and score retries, reclassification and score re-evaluation. */
-export function registerEnrichmentRoutes(app: FastifyInstance, deps: HttpDependencies) {
+export function registerEnrichmentRoutes(app: FastifyInstance, deps: EnrichmentRouteDependencies) {
   app.get<{ Querystring: { ids: string } }>('/api/v1/article-scores', { schema: { querystring: { type: 'object', additionalProperties: false, required: ['ids'], properties: { ids: { type: 'string', maxLength: 1109, pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(,[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}){0,29}$' } } }, response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: { type: 'object', required: ['articleId', 'scores'], properties: { articleId: uuid, scores: { type: 'array', items: scoreResultItem } } } } } }, ...commonResponses } } }, async request => ({ items: (await new ScoreReaderStore(deps.pool).getManyForReader(request.query.ids.split(','))).map(item => ({ articleId: item.articleId, scores: item.items })) }));
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id/scores', { schema: { params: idParams, response: { 200: { type: 'object', additionalProperties: false, required: ['items'], properties: { items: { type: 'array', items: scoreResultItem } } }, ...commonResponses } } }, async (request, reply) => (await new ScoreReaderStore(deps.pool).getForReader(request.params.id)) ?? reply.code(404).send(notFound(request.id)));
   app.post<{ Params: { id: string }; Body: { failedTaskId: string } }>('/api/v1/articles/:id/pipeline/retry', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, required: ['failedTaskId'], properties: { failedTaskId: uuid } }, response: { 202: { type: 'object', required: ['kind'], properties: { kind: { enum: ['admitted', 'not_eligible', 'not_found', 'needs_input', 'already_started'] }, categoryTaskId: uuid, tagsTaskId: uuid, scoreTaskIds: { type: 'array', items: uuid } } }, ...commonResponses } } }, async (request, reply) => {

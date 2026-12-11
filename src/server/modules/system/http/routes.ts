@@ -4,14 +4,23 @@ import { CatalogStore } from '../../catalog/index.js';
 import { TaskStore } from '../../../kernel/queue/task-store.js';
 import { UsageStore } from '../infra/usage-store.js';
 import { WORKER_NAME } from '../../../kernel/queue/worker-heartbeat.js';
-import type { HttpDependencies } from '../../../http/app.js';
-import { registerBudgetRoutes } from './budgets.js';
+import type pg from 'pg';
+import type { Database } from '../../../kernel/db/client.js';
+import { registerBudgetRoutes, type BucketCeilings } from './budgets.js';
 import { registerModelRoutes } from './models.js';
 import { notFound, type EventHub } from '../../../kernel/http/plumbing.js';
 import { commonResponses, idParams, nullableString, runDto, runSchema, uuid } from '../../../kernel/http/schemas.js';
 
+export type SystemRouteDependencies = {
+  db: Database; pool: pg.Pool;
+  /** Emergency ceilings from the environment, shown read-only next to the saved budgets. */
+  serverCeilings?: BucketCeilings;
+  /** False when the worker runs without local processing; absent means true. */
+  localProcessingEnabled?: boolean;
+};
+
 /** OpenAPI document, health, budgets and model roles, worker activity, task status and the live event stream. */
-export function registerSystemRoutes(app: FastifyInstance, deps: HttpDependencies, events: EventHub, migrationVersion: string) {
+export function registerSystemRoutes(app: FastifyInstance, deps: SystemRouteDependencies, events: EventHub, migrationVersion: string, summariesMissing: () => boolean) {
   const { broadcast, clients, dropClient, pollActivity } = events;
   const catalog = new CatalogStore(deps.db); const tasks = new TaskStore(deps.db);
   app.get('/api/v1/openapi.json', async () => app.swagger());
@@ -21,7 +30,7 @@ export function registerSystemRoutes(app: FastifyInstance, deps: HttpDependencie
     catch { return reply.code(503).send({ error: { code: 'NOT_READY', message: 'Not ready', requestId: req.id } }); }
   });
   registerBudgetRoutes(app, { usage: new UsageStore(deps.db), ...(deps.serverCeilings ? { ceilings: deps.serverCeilings } : {}), changed: id => broadcast('settings.changed', id) });
-  registerModelRoutes(app, { catalog, runtime: async () => ({ workerRefused: (await deps.pool.query<{ processing: string }>('select processing from worker_heartbeats where worker=$1', [WORKER_NAME])).rows[0]?.processing === 'refused', summariesMissing: !!deps.scoreAdmission && !deps.summaries }), ...(deps.localProcessingEnabled === undefined ? {} : { processingEnabled: deps.localProcessingEnabled }), changed: id => broadcast('settings.changed', id) });
+  registerModelRoutes(app, { catalog, runtime: async () => ({ workerRefused: (await deps.pool.query<{ processing: string }>('select processing from worker_heartbeats where worker=$1', [WORKER_NAME])).rows[0]?.processing === 'refused', summariesMissing: summariesMissing() }), ...(deps.localProcessingEnabled === undefined ? {} : { processingEnabled: deps.localProcessingEnabled }), changed: id => broadcast('settings.changed', id) });
   // Worker liveness, latest import run, task counts and the active/recently failed task list (max 50).
   const activityItem = { type: 'object', required: ['taskId', 'articleId', 'articleTitle', 'action', 'scoreName', 'state', 'errorCode', 'startedAt', 'updatedAt'], properties: {
     taskId: uuid, articleId: uuid, articleTitle: nullableString, action: { enum: ['prepare', 'category', 'tags', 'scores', 'summary'] }, scoreName: nullableString, state: { type: 'string' }, errorCode: nullableString, startedAt: nullableString, updatedAt: { type: 'string' },

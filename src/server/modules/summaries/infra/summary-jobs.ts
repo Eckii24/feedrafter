@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import type pg from 'pg';
+import { servedModels } from '../../../../shared/model-settings.js';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Database } from '../../../kernel/db/client.js';
 import { appSettings, articleContents, articles, articleSummaries, processingTasks } from '../../../kernel/db/schema/index.js';
@@ -10,6 +12,13 @@ import type { AiPort } from '../../../kernel/ai/ai.js';
 import { isSummarizableContentQuality } from '../../catalog/index.js';
 import { defaultSummaryPrompt, validateSummaryPrompt } from '../../../../shared/summaries.js';
 import { startPollLoop } from '../../../kernel/queue/poll-loop.js';
+
+/** Summaries are explicit and optional: available unless the database maps the summary role elsewhere. */
+export async function summaryModelEnabled(pool: pg.Pool): Promise<boolean> {
+  const summaryRow = (await pool.query<{ provider: string | null; model: string | null }>("select provider, model from model_roles where role='summary'")).rows[0];
+  const generator = servedModels.generator;
+  return !summaryRow?.provider || (summaryRow.provider === generator.provider && summaryRow.model === generator.model);
+}
 
 const unfinished = ['queued', 'running'];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

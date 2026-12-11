@@ -3,10 +3,7 @@ import { loadConfig, loadServeConfig } from './kernel/config/config.js';
 import { buildApplication } from './serve.js';
 import { createDatabase } from './kernel/db/client.js';
 import { migrateDatabase } from './kernel/db/migrate.js';
-import { provisionImportQueues } from './modules/feeds/index.js';
-import { KARAKEEP_QUEUE } from './modules/reading-list/index.js';
-import { provisionScoreQueue } from './modules/enrichment/index.js';
-import { provisionArticleQueues } from './modules/enrichment/index.js';
+import { provisionQueues } from './queues.js';
 import { startWorker } from './worker.js';
 
 const commands = ['serve', 'worker', 'migrate'] as const;
@@ -39,7 +36,7 @@ async function main() {
     boss.on('error', () => { console.error('Job queue error'); });
     try {
       const lock = await database.pool.connect();
-      try { await lock.query('select pg_advisory_lock($1, $2)', [18420, 2]); await migrateDatabase(database.pool); await boss.start(); await provisionImportQueues(boss); await boss.createQueue(KARAKEEP_QUEUE); await provisionScoreQueue(boss); await provisionArticleQueues(boss); }
+      try { await lock.query('select pg_advisory_lock($1, $2)', [18420, 2]); await migrateDatabase(database.pool); await boss.start(); await provisionQueues(boss); }
       finally { try { await lock.query('select pg_advisory_unlock($1, $2)', [18420, 2]); } finally { lock.release(); } }
     } finally { await boss.stop().catch(() => {}); await database.close(); }
     return;

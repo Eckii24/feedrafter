@@ -2,12 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { get, type IncomingMessage } from 'node:http';
 import { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { provisionArticleQueues } from '../../src/server/modules/enrichment/infra/article-worker.js';
+import { provisionQueues } from '../../src/server/queues.js';
 import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
-import { provisionImportQueues } from '../../src/server/modules/feeds/infra/import-runner.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { KARAKEEP_QUEUE } from '../../src/server/modules/reading-list/infra/karakeep-jobs.js';
-import { provisionScoreQueue } from '../../src/server/modules/enrichment/infra/score-admission.js';
 import { buildApplication } from '../../src/server/serve.js';
 import { startWorker } from '../../src/server/worker.js';
 import { eventually } from '../helpers/article-processing-fixture.js';
@@ -26,7 +23,7 @@ beforeAll(async () => {
   await migrateDatabase(db.pool);
   const boss = new PgBoss({ connectionString: url }); boss.on('error', () => {});
   await boss.start();
-  await provisionImportQueues(boss); await boss.createQueue(KARAKEEP_QUEUE); await provisionScoreQueue(boss); await provisionArticleQueues(boss);
+  await provisionQueues(boss);
   await boss.stop();
   contextId = (await new ImportStore(db.db).ensureContext('process-split', 'synthetic')).id;
 }, 90000);
@@ -35,6 +32,12 @@ afterAll(async () => { if (db) await db.dispose(); });
 const serve = async (overrides: Partial<Parameters<typeof buildApplication>[0]> = {}) => { const web = await buildApplication({ databaseUrl: url, origin: base.origin, host: base.host, port: base.port, trustedProxies: [], karakeepEnabled: false, localProcessingEnabled: false, ...overrides }); await web.attached; return web; };
 
 describe('web and worker split', () => {
+  it('provisions all module queues even when the worker features are disabled', async () => {
+    const { rows } = await db.pool.query<{ name: string }>('select name from pgboss.queue order by name');
+    const moduleQueues = rows.map(row => row.name).filter(name => !name.startsWith('__pgboss__'));
+    expect(moduleQueues).toEqual(['category', 'import', 'import-wake', 'karakeep', 'score', 'tags']);
+  });
+
   it('the web process registers no queue handler and no schedule, even with every integration enabled', async () => {
     const work = vi.spyOn(PgBoss.prototype, 'work');
     const schedule = vi.spyOn(PgBoss.prototype, 'schedule');

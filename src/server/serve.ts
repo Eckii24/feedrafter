@@ -1,17 +1,12 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { PgBoss } from 'pg-boss';
 import { createDatabase } from './kernel/db/client.js';
-import { ArticleJobs, type ReclassifyScope } from './modules/enrichment/index.js';
-import { enqueueExplicitArticles, enqueueFailedPreparationRetry } from './modules/enrichment/index.js';
-import { ImportJobs } from './modules/feeds/index.js';
-import { ImportStore } from './modules/feeds/index.js';
+import { createEnrichmentCommands } from './modules/enrichment/index.js';
+import { ImportJobs, ImportStore, SourceIcons } from './modules/feeds/index.js';
 import { KarakeepJobs } from './modules/reading-list/index.js';
-import { ScoreAdmission } from './modules/enrichment/index.js';
-import { SourceIcons } from './modules/feeds/index.js';
-import { SummaryRequests } from './modules/summaries/index.js';
+import { summaryModelEnabled, SummaryRequests } from './modules/summaries/index.js';
 import { buildHttpApp, type HttpDependencies } from './http/app.js';
 import { ceilingsByBucket, type ServeConfig } from './kernel/config/config.js';
-import { summaryModelEnabled } from './modules/enrichment/index.js';
 
 const RETRY_MS = 3000;
 type QueueDependencies = Pick<HttpDependencies, 'imports' | 'karakeep' | 'scoreAdmission' | 'retryScore' | 'retryPipeline' | 'reclassify' | 'processArticles' | 'retryPreparation' | 'summaries'>;
@@ -23,12 +18,7 @@ async function attachQueue(config: ServeConfig, database: ReturnType<typeof crea
   try {
     await boss.start();
     const processing = config.localProcessingEnabled ? {
-      processArticles: (ids: readonly string[]) => enqueueExplicitArticles({ db: database.db }, ids),
-      retryPreparation: (attempts: readonly { articleId: string; failedTaskId: string }[]) => enqueueFailedPreparationRetry({ db: database.db }, attempts),
-      retryPipeline: (articleId: string, failedTaskId: string) => new ArticleJobs(database.db, boss).retryFailedPipeline(articleId, failedTaskId, new Date()),
-      reclassify: (articleId: string, scope?: ReclassifyScope) => new ArticleJobs(database.db, boss).reclassify(articleId, new Date(), scope),
-      retryScore: (articleId: string, failedTaskId: string) => new ScoreAdmission(database.db, boss).retryFailed(articleId, failedTaskId),
-      scoreAdmission: new ScoreAdmission(database.db, boss),
+      ...createEnrichmentCommands(database.db, boss),
       ...((await summaryModelEnabled(database.pool)) ? { summaries: new SummaryRequests(database.db) } : {}),
     } : {};
     let imports;
