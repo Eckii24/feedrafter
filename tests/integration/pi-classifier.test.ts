@@ -7,7 +7,7 @@ import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { PostgresUsageAdmissionStore } from '../../src/server/kernel/ai/usage-admission-store.js';
 import { createPiClassifier } from '../../src/server/kernel/ai/pi/runtime.js';
 import { UsageService } from '../../src/server/kernel/ai/usage-service.js';
-import { createArticleQualityClassifier } from '../../src/server/application/classify-article-quality.js';
+import { createArticleQualityClassifier } from '../../src/server/modules/content/application/classify-article-quality.js';
 import { systemClock } from '../../src/server/kernel/clock/clock.js';
 import type { ClassificationRequest } from '../../src/server/kernel/ai/ai.js';
 import { createFakeProvider } from '../helpers/fake-provider.js';

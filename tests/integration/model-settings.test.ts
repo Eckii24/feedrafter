@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { CatalogStore } from '../../src/server/modules/catalog/infra/catalog-store.js';
-import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
+import { ContentStore } from '../../src/server/modules/content/infra/content-store.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ScoreStore } from '../../src/server/adapters/postgres/score-store.js';
 import { ScoreTaskInputStore } from '../../src/server/adapters/postgres/score-task-input-store.js';

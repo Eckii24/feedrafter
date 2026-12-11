@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createArticleQualityClassifier } from '../../src/server/application/classify-article-quality.js';
+import { createArticleQualityClassifier } from '../../src/server/modules/content/application/classify-article-quality.js';
 import type { VerifiedModel } from '../../src/server/kernel/ai/request-model.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 

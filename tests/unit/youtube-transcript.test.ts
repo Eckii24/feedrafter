@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Readable } from 'node:stream';
 import { createPublicWeb } from '../../src/server/kernel/net/request.js';
-import { fetchYouTubeTranscript } from '../../src/server/adapters/web/youtube-transcript.js';
+import { fetchYouTubeTranscript } from '../../src/server/modules/content/infra/youtube-transcript.js';
 
 const player = { videoDetails: { videoId: 'abcdefghijk', lengthSeconds: '10' }, captions: { playerCaptionsTracklistRenderer: { captionTracks: [{ baseUrl: 'https://www.youtube.com/api/timedtext?v=abcdefghijk&lang=en', languageCode: 'en', kind: 'asr' }] } } };
 function fixture(captionUrl = 'https://www.youtube.com/api/timedtext?v=abcdefghijk&lang=en') {

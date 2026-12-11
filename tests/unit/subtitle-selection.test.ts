@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { selectSubtitleTracks, type SubtitleTrack } from '../../src/server/domain/subtitle-selection.js';
-import { parseWebVtt } from '../../src/server/domain/webvtt.js';
+import { selectSubtitleTracks, type SubtitleTrack } from '../../src/server/modules/content/domain/subtitle-selection.js';
+import { parseWebVtt } from '../../src/server/modules/content/domain/webvtt.js';
 
 const track = (id: string, language: string, provenance: SubtitleTrack['provenance'], format = 'vtt'): SubtitleTrack =>
   ({ id, language, provenance, format });

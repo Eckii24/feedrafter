@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
+import { ContentStore } from '../../src/server/modules/content/infra/content-store.js';
 import { PgBoss } from 'pg-boss';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
@@ -8,7 +8,7 @@ import { ImportJobs, processAutomaticImportsOnce, runImport } from '../../src/se
 import { provisionImportQueues } from '../../src/server/adapters/postgres/import-runner.js';
 import { provisionArticleQueues } from '../../src/server/adapters/postgres/article-worker.js';
 import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
-import { createArticleQualityClassifier } from '../../src/server/application/classify-article-quality.js';
+import { createArticleQualityClassifier } from '../../src/server/modules/content/application/classify-article-quality.js';
 
 it('parks a budget-denied import without draining the backlog and resumes it after the cooldown', async () => {
   const f = await createUsageDatabase();

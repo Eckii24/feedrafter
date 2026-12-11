@@ -1,13 +1,21 @@
 import type { FastifyInstance } from 'fastify';
-import { SourcePermissionStore } from '../../adapters/postgres/source-permission-store.js';
-import { normalizePermissionHost } from '../../domain/source-permission.js';
-import type { HttpDependencies } from '../app.js';
-import { registerArticleContentRoute } from '../article-content.js';
-import { notFound, type EventHub } from '../../kernel/http/plumbing.js';
-import { commonResponses, idParams, nullableString, okResponse, uuid } from '../../kernel/http/schemas.js';
+import { SourcePermissionStore } from '../infra/source-permission-store.js';
+import { normalizePermissionHost } from '../domain/source-permission.js';
+import type pg from 'pg';
+import type { ExplicitEnqueueResult } from '../application/explicit-preparation.js';
+import { registerArticleContentRoute } from './article-content.js';
+import { notFound, type EventHub } from '../../../kernel/http/plumbing.js';
+import { commonResponses, idParams, nullableString, okResponse, uuid } from '../../../kernel/http/schemas.js';
+
+export type ContentRouteDependencies = {
+  pool: pg.Pool;
+  /** Enqueue-only explicit preparation; absent until the queue is attached or without local processing. */
+  processArticles?: (ids: readonly string[]) => Promise<ExplicitEnqueueResult[]>;
+  retryPreparation?: (attempts: readonly { articleId: string; failedTaskId: string }[]) => Promise<ExplicitEnqueueResult[]>;
+};
 
 /** Article content, explicit preparation (start, status, retry) and source fallback permissions. */
-export function registerContentRoutes(app: FastifyInstance, deps: HttpDependencies, events: EventHub) {
+export function registerContentRoutes(app: FastifyInstance, deps: ContentRouteDependencies, events: EventHub) {
   const { broadcast } = events;
   registerArticleContentRoute(app, deps.pool);
   // Read task metadata only: result payloads and execution credentials stay private.

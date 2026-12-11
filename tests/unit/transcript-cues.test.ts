@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeTranscriptCues, type TimestampedTranscript, type TranscriptCue } from '../../src/server/domain/transcript-cues.js';
+import { normalizeTranscriptCues, type TimestampedTranscript, type TranscriptCue } from '../../src/server/modules/content/domain/transcript-cues.js';
 
 const transcript = (cues: TranscriptCue[]): TimestampedTranscript => ({
   language: 'de-CH', method: 'automatic-subtitles:source-v1', duration: 30, cues,

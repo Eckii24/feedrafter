@@ -13,7 +13,7 @@ import { startAutomaticImportProcessing } from './adapters/postgres/import-jobs.
 import { startScoreWorker } from './adapters/postgres/score-worker.js';
 import { PostgresUsageAdmissionStore } from './kernel/ai/usage-admission-store.js';
 import { createPublicWeb } from './kernel/net/request.js';
-import { createArticleQualityClassifier } from './application/classify-article-quality.js';
+import { createArticleQualityClassifier } from './modules/content/application/classify-article-quality.js';
 import type { UnverifiedLocalModel } from './kernel/ai/request-model.js';
 import { UsageService } from './kernel/ai/usage-service.js';
 import { ceilingsByBucket, type AppConfig } from './kernel/config/config.js';

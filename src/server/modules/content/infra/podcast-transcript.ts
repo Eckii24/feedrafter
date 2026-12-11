@@ -1,7 +1,7 @@
 import { DOMParser } from 'linkedom';
-import { parseWebVtt } from '../../domain/webvtt.js';
-import type { PublicWeb } from '../../kernel/net/public-web.js';
-import { publicUrl } from '../../kernel/net/public-url.js';
+import { parseWebVtt } from '../domain/webvtt.js';
+import type { PublicWeb } from '../../../kernel/net/public-web.js';
+import { publicUrl } from '../../../kernel/net/public-url.js';
 
 const LIMIT = 2 * 1024 * 1024;
 function decoded(body: Buffer): string { return new TextDecoder('utf-8', { fatal: true }).decode(body); }

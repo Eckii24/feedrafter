@@ -6,7 +6,7 @@ import { PgBoss } from 'pg-boss';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createDatabase } from '../../src/server/kernel/db/client.js';
-import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
+import { ContentStore } from '../../src/server/modules/content/infra/content-store.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { provisionScoreQueue, SCORE_QUEUE, ScoreAdmission } from '../../src/server/adapters/postgres/score-admission.js';
 import { ScoreStore } from '../../src/server/adapters/postgres/score-store.js';

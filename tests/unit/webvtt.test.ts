@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseWebVtt } from '../../src/server/domain/webvtt.js';
+import { parseWebVtt } from '../../src/server/modules/content/domain/webvtt.js';
 
 const options = { language: 'de-CH', method: 'automatic-subtitles:source-v1', duration: 4000, maxInputBytes: 10000 };
 const parse = (text: string) => parseWebVtt(text, options);

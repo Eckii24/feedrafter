@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { createUsageDatabase } from './usage-database.js';
-import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
+import { ContentStore } from '../../src/server/modules/content/infra/content-store.js';
 import { CatalogStore } from '../../src/server/modules/catalog/infra/catalog-store.js';
 import { TagTaskInputStore } from '../../src/server/adapters/postgres/tag-task-input-store.js';
 import { TaskStore } from '../../src/server/kernel/queue/task-store.js';

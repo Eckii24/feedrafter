@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { articleKindForUrl } from "../../domain/article-kind.js";
+import { articleKindForUrl } from "../../modules/content/domain/article-kind.js";
 import type { FreshRssEntry, FreshRssSubscription } from "../../ports/freshrss.js";
 import type { Database } from "../../kernel/db/client.js";
 import { acknowledgements, appSettings, articleFeedContents, articles, importContexts, sources } from "../../kernel/db/schema/index.js";

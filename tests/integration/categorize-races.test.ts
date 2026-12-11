@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
+import { ContentStore } from '../../src/server/modules/content/infra/content-store.js';
 import { CatalogStore } from '../../src/server/modules/catalog/infra/catalog-store.js';
 import { CategoryTaskInputStore } from '../../src/server/adapters/postgres/category-task-input-store.js';
 import { TaskStore } from '../../src/server/kernel/queue/task-store.js';

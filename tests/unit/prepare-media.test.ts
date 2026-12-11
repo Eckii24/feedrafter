@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { Readable } from 'node:stream';
 import { createPublicWeb } from '../../src/server/kernel/net/request.js';
-import { prepareArticle } from '../../src/server/application/prepare-article.js';
+import { prepareArticle } from '../../src/server/modules/content/application/prepare-article.js';
 
 it('records unavailable YouTube captions without publishing page HTML as article content', async () => {
   const web = createPublicWeb({ resolver: async () => ['8.8.8.8'], transport: async () => ({ status: 200, headers: {}, body: Readable.from(['var ytInitialPlayerResponse = {"videoDetails":{"videoId":"abcdefghijk","lengthSeconds":"10"},"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[]}}};']) }) });

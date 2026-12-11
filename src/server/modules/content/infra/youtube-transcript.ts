@@ -1,7 +1,7 @@
-import type { PublicWeb } from '../../kernel/net/public-web.js';
-import { publicUrl } from '../../kernel/net/public-url.js';
-import { youtubeVideoId } from '../../domain/article-kind.js';
-import { normalizeTranscriptCues, type TranscriptCue } from '../../domain/transcript-cues.js';
+import type { PublicWeb } from '../../../kernel/net/public-web.js';
+import { publicUrl } from '../../../kernel/net/public-url.js';
+import { youtubeVideoId } from '../domain/article-kind.js';
+import { normalizeTranscriptCues, type TranscriptCue } from '../domain/transcript-cues.js';
 
 const MAX_PAGE = 10 * 1024 * 1024;
 const MAX_CAPTIONS = 2 * 1024 * 1024;

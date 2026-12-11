@@ -1,13 +1,13 @@
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
-import { extractHtml } from '../../src/server/adapters/web/extract.js';
+import { extractHtml } from '../../src/server/modules/content/infra/extract.js';
 import { createPublicWeb, type TransportSeam } from '../../src/server/kernel/net/request.js';
-import { prepareArticle, type ArticleFeedEvidence, type ArticleQualityClassifier, type ArticleExtractionFallback, type FeedEvidence } from '../../src/server/application/prepare-article.js';
-import { QualityClassifierPause } from '../../src/server/application/classify-article-quality.js';
-import type { ContentExecutionContext, ContentStore } from '../../src/server/adapters/postgres/content-store.js';
+import { prepareArticle, type ArticleFeedEvidence, type ArticleQualityClassifier, type ArticleExtractionFallback, type FeedEvidence } from '../../src/server/modules/content/application/prepare-article.js';
+import { QualityClassifierPause } from '../../src/server/modules/content/application/classify-article-quality.js';
+import type { ContentExecutionContext, ContentStore } from '../../src/server/modules/content/infra/content-store.js';
 import type { PublicWeb } from '../../src/server/kernel/net/public-web.js';
-import type { SourceFallbackPermission } from '../../src/server/ports/source-fallback-permission.js';
+import type { SourceFallbackPermission } from '../../src/server/modules/content/application/source-fallback-permission.js';
 
 const context: ContentExecutionContext = { articleId: 'article', taskId: 'task', action: 'prepare', generation: 1, executionToken: 'token', expectedContentRevision: 4 };
 const paragraph = 'A thoughtful report with independent details and meaningful factual information. '.repeat(30);

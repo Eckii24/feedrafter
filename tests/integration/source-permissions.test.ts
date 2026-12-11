@@ -4,10 +4,10 @@ import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { SourcePermissionStore } from '../../src/server/adapters/postgres/source-permission-store.js';
+import { SourcePermissionStore } from '../../src/server/modules/content/infra/source-permission-store.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
-import { prepareArticle } from '../../src/server/application/prepare-article.js';
-import type { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
+import { prepareArticle } from '../../src/server/modules/content/application/prepare-article.js';
+import type { ContentStore } from '../../src/server/modules/content/infra/content-store.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;
 let store: SourcePermissionStore;

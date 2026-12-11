@@ -5,7 +5,7 @@ import { createUsageDatabase } from '../helpers/usage-database.js';
 import { linkedScoreFixture } from '../helpers/linked-score-fixture.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ScoreTaskInputStore } from '../../src/server/adapters/postgres/score-task-input-store.js';
-import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
+import { ContentStore } from '../../src/server/modules/content/infra/content-store.js';
 import { CatalogStore } from '../../src/server/modules/catalog/infra/catalog-store.js';
 import { ScoreStore } from '../../src/server/adapters/postgres/score-store.js';
 import { PreferenceStore } from '../../src/server/adapters/postgres/preference-store.js';

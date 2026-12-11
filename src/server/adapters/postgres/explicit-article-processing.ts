@@ -1,21 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
-import { prepareArticle, type ArticleQualityClassifier } from '../../application/prepare-article.js';
+import { prepareArticle, type ArticleQualityClassifier } from '../../modules/content/application/prepare-article.js';
 import type { PublicWeb } from '../../kernel/net/public-web.js';
 import { ArticleJobs } from './article-jobs.js';
 import type { Database } from '../../kernel/db/client.js';
-import { ContentStore } from './content-store.js';
+import { ContentStore } from '../../modules/content/infra/content-store.js';
 import { articleContents, articles, processingTasks } from '../../kernel/db/schema/index.js';
 import { startPollLoop } from '../../kernel/queue/poll-loop.js';
+import type { ExplicitEnqueueResult } from '../../modules/content/application/explicit-preparation.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ARTICLES = 20;
 const active = ['waiting_dependency', 'queued', 'running', 'retry_wait', 'paused_budget', 'paused_auth', 'needs_input'];
-
-export type ExplicitEnqueueResult =
-  | { articleId: string; kind: 'not_found' | 'ineligible' | 'already_started' }
-  | { articleId: string; kind: 'queued'; prepareTaskId: string };
 
 /**
  * Web side: records an explicit first-time preparation as a queued task and returns.

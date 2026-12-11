@@ -4,10 +4,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase } from '../../src/server/kernel/db/client.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
-import { ContentStore, type ContentExecutionContext } from '../../src/server/adapters/postgres/content-store.js';
+import { ContentStore, type ContentExecutionContext } from '../../src/server/modules/content/infra/content-store.js';
 import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
-import { prepareArticle } from '../../src/server/application/prepare-article.js';
-import type { SourceFallbackPermission } from '../../src/server/ports/source-fallback-permission.js';
+import { prepareArticle } from '../../src/server/modules/content/application/prepare-article.js';
+import type { SourceFallbackPermission } from '../../src/server/modules/content/application/source-fallback-permission.js';
 import { readPreparationReceipt } from '../../src/server/modules/catalog/domain/article-handoff.js';
 
 const docker = (...args: string[]) => execFileSync('docker', ['--host', 'unix:///var/run/docker.sock', ...args], { encoding: 'utf8' }).trim();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { articleKindForUrl, youtubeVideoId } from '../../src/server/domain/article-kind.js';
+import { articleKindForUrl, youtubeVideoId } from '../../src/server/modules/content/domain/article-kind.js';
 
 describe('article kind', () => {
   it.each([

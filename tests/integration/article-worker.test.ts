@@ -6,14 +6,14 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { ArticleJobs } from '../../src/server/adapters/postgres/article-jobs.js';
 import { provisionArticleQueues, startArticleWorkers } from '../../src/server/adapters/postgres/article-worker.js';
 import { createDatabase } from '../../src/server/kernel/db/client.js';
-import { ContentStore } from '../../src/server/adapters/postgres/content-store.js';
+import { ContentStore } from '../../src/server/modules/content/infra/content-store.js';
 import { ImportStore } from '../../src/server/adapters/postgres/import-store.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { provisionScoreQueue } from '../../src/server/adapters/postgres/score-admission.js';
 import { ScoreStore } from '../../src/server/adapters/postgres/score-store.js';
 import { startScoreWorker } from '../../src/server/adapters/postgres/score-worker.js';
 import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
-import { prepareArticle } from '../../src/server/application/prepare-article.js';
+import { prepareArticle } from '../../src/server/modules/content/application/prepare-article.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
 

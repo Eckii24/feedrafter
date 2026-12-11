@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { Readable } from 'node:stream';
 import { createPublicWeb } from '../../src/server/kernel/net/request.js';
-import { fetchPodcastTranscript } from '../../src/server/adapters/web/podcast-transcript.js';
+import { fetchPodcastTranscript } from '../../src/server/modules/content/infra/podcast-transcript.js';
 
 it('does not follow a feed transcript link into a private network', async () => {
   let calls = 0;

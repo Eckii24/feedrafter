@@ -1,4 +1,4 @@
-import { youtubeVideoId } from '../../shared/youtube.js';
+import { youtubeVideoId } from '../../../../shared/youtube.js';
 
 export { youtubeVideoId };
 

@@ -1,12 +1,12 @@
-import { fetchYouTubeTranscript } from '../adapters/web/youtube-transcript.js';
-import { fetchPodcastTranscript } from '../adapters/web/podcast-transcript.js';
+import { fetchYouTubeTranscript } from '../infra/youtube-transcript.js';
+import { fetchPodcastTranscript } from '../infra/podcast-transcript.js';
 import { QualityClassifierPause } from './classify-article-quality.js';
-import type { ContentExecutionContext, ContentStore } from '../adapters/postgres/content-store.js';
-import { extractHtml } from '../adapters/web/extract.js';
-import { publicUrl } from '../kernel/net/public-url.js';
+import type { ContentExecutionContext, ContentStore } from '../infra/content-store.js';
+import { extractHtml } from '../infra/extract.js';
+import { publicUrl } from '../../../kernel/net/public-url.js';
 import { normalizePermissionHost } from '../domain/source-permission.js';
-import type { PublicWeb, PublicWebResponse } from '../kernel/net/public-web.js';
-import type { SourceFallbackPermission } from '../ports/source-fallback-permission.js';
+import type { PublicWeb, PublicWebResponse } from '../../../kernel/net/public-web.js';
+import type { SourceFallbackPermission } from './source-fallback-permission.js';
 
 /** Ports are deliberately inert: no model, agent or production fallback is wired here. */
 export interface ArticleQualityClassifier {
