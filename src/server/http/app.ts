@@ -39,6 +39,7 @@ import type { ImportJobs } from '../adapters/postgres/import-jobs.js';
 import type { KarakeepJobs } from '../adapters/postgres/karakeep-jobs.js';
 import type { ScoreAdmission } from '../adapters/postgres/score-admission.js';
 import { WORKER_NAME } from '../adapters/postgres/worker-heartbeat.js';
+import { latestMigrationVersion } from '../adapters/postgres/migrate.js';
 import type { ArticleJobs, ReclassifyScope } from '../adapters/postgres/article-jobs.js';
 import type { ExplicitEnqueueResult } from '../adapters/postgres/explicit-article-processing.js';
 import type pg from 'pg';
@@ -82,8 +83,6 @@ const summarySchema = { oneOf: [
 ] } as const;
 const mailContentSchema = { type: 'object', required: ['status', 'text', 'quality', 'limitation', 'failureCode', 'sourceUrl', 'capturedAt'], properties: { status: { enum: ['missing', 'limited', 'available'] }, text: nullableString, quality: nullableString, limitation: nullableString, failureCode: nullableString, sourceUrl: nullableString, capturedAt: nullableString } } as const;
 const missingContentSchema = { type: 'object', required: ['status', 'text'], properties: { status: { const: 'missing' }, text: { type: 'null' } } } as const;
-// Bump with every new migration (drizzle/meta/_journal.json "when").
-const LATEST_MIGRATION_VERSION = '1796792739418';
 const mailItemSchema = { type: 'object', required: ['id', 'url', 'title', 'sourceId', 'sourceTitle', 'author', 'publishedAt', 'importedAt', 'kind', 'selectedAt', 'content', 'transcript', 'summary'], properties: { id: uuid, url: nullableString, title: nullableString, sourceId: nullableString, sourceTitle: nullableString, author: nullableString, publishedAt: nullableString, importedAt: { type: 'string' }, kind: { enum: ['article', 'video'] }, selectedAt: { type: 'string' }, content: mailContentSchema, transcript: missingContentSchema, summary: { oneOf: [missingContentSchema, { type: 'object', required: ['status', 'text'], properties: { status: { enum: ['available', 'limited'] }, text: { type: 'string' } } }] } } } as const;
 const runSchema = { type: 'object', required: ['id', 'contextId', 'status', 'phase', 'fetchedCount', 'confirmedCount', 'pendingCount', 'startedAt', 'endedAt', 'errorCode'], properties: {
   id: uuid, contextId: uuid, status: { type: 'string' }, phase: { type: 'string' }, fetchedCount: { type: 'integer' }, confirmedCount: { type: 'integer' }, pendingCount: { type: 'integer' }, startedAt: { type: 'string' }, endedAt: nullableString, errorCode: nullableString,
@@ -104,6 +103,8 @@ function runDto(row: NonNullable<Awaited<ReturnType<TaskStore['getRun']>>>) {
   return { id: row.id, contextId: row.contextId, status: row.status, phase: row.phase, fetchedCount: row.fetchedCount, confirmedCount: row.confirmedCount, pendingCount: row.pendingCount, startedAt: row.startedAt.toISOString(), endedAt: row.endedAt?.toISOString() ?? null, errorCode: row.errorCode };
 }
 export async function buildHttpApp(deps: HttpDependencies) {
+  // Readiness expects the newest migration shipped with this build (drizzle/ next to dist/ in the image).
+  const migrationVersion = latestMigrationVersion();
   const app = Fastify({ logger: false, bodyLimit: 16384, trustProxy: deps.trustedProxies.length ? deps.trustedProxies : false, ajv: { customOptions: { removeAdditional: false } } });
   await app.register(swagger, { openapi: { info: { title: 'Feedrafter API', version: '1.0.0' } } });
   const reader = new ReaderStore(deps.db); const summaries = new SummaryStore(deps.db); const summarySettings = new SummarySettings(deps.db); const preferences = new PreferenceStore(deps.pool); const mail = new MailStore(deps.pool); const imports = new ImportStore(deps.db); const tasks = new TaskStore(deps.db);
@@ -289,7 +290,7 @@ export async function buildHttpApp(deps: HttpDependencies) {
   app.get('/api/v1/openapi.json', async () => app.swagger());
   app.get('/api/v1/health/live', { schema: { response: { 200: { type: 'object', properties: { status: { const: 'ok' } }, required: ['status'] } } } }, async () => ({ status: 'ok' }));
   app.get('/api/v1/health/ready', { schema: { response: { 200: { type: 'object', properties: { status: { const: 'ok' } }, required: ['status'] }, ...commonResponses } } }, async (req, reply) => {
-    try { const result = await deps.pool.query("select to_regclass('public.articles') is not null and to_regclass('public.processing_runs') is not null and to_regclass('public.app_settings') is not null and to_regclass('drizzle.__drizzle_migrations') is not null as ready"); if (!result.rows[0]?.ready) throw new Error(); const version = await deps.pool.query('select max(created_at)::text as version from drizzle.__drizzle_migrations'); if (version.rows[0]?.version !== LATEST_MIGRATION_VERSION) throw new Error(); const epoch = await deps.pool.query('select 1 from catalog_epoch where id = 1'); if (!epoch.rowCount) throw new Error(); return { status: 'ok' }; }
+    try { const result = await deps.pool.query("select to_regclass('public.articles') is not null and to_regclass('public.processing_runs') is not null and to_regclass('public.app_settings') is not null and to_regclass('drizzle.__drizzle_migrations') is not null as ready"); if (!result.rows[0]?.ready) throw new Error(); const version = await deps.pool.query('select max(created_at)::text as version from drizzle.__drizzle_migrations'); if (version.rows[0]?.version !== migrationVersion) throw new Error(); const epoch = await deps.pool.query('select 1 from catalog_epoch where id = 1'); if (!epoch.rowCount) throw new Error(); return { status: 'ok' }; }
     catch { return reply.code(503).send({ error: { code: 'NOT_READY', message: 'Not ready', requestId: req.id } }); }
   });
   app.get<{ Querystring: ReaderQuery }>('/api/v1/articles', { schema: { querystring: { type: 'object', additionalProperties: false, properties: {
