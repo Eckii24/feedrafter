@@ -1,6 +1,6 @@
 # D1 API reference
 
-The generated `GET /api/v1/openapi.json` is authoritative for implemented JSON schemas, required fields, bounds and responses. Routes below reflect `src/server/http/app.ts`; [server-api.md](server-api.md) covers configuration and deployment security. D1 has no application login: use only behind the private access boundary. Supply the Host matching `APP_ORIGIN`; browser Origin, when present, must match exactly. Mutations require JSON and reject cross-site requests. Errors use `{ "error": { "code", "message", "requestId" } }`; errors are deliberately redacted.
+The generated `GET /api/v1/openapi.json` is authoritative for implemented JSON schemas, required fields, bounds and responses. Routes below reflect `src/server/http/routes/*.ts` (assembled by `src/server/http/app.ts`; the contract is pinned by `tests/unit/__snapshots__/openapi.json`); [server-api.md](server-api.md) covers configuration and deployment security. D1 has no application login: use only behind the private access boundary. Supply the Host matching `APP_ORIGIN`; browser Origin, when present, must match exactly. Mutations require JSON and reject cross-site requests. Errors use `{ "error": { "code", "message", "requestId" } }`; errors are deliberately redacted.
 
 | Method and path | D1 behavior |
 | --- | --- |

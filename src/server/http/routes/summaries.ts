@@ -1,0 +1,36 @@
+import type { FastifyInstance } from 'fastify';
+import { SummarySettings } from '../../adapters/postgres/summary-jobs.js';
+import { SummaryStore } from '../../adapters/postgres/summary-store.js';
+import { MAX_SUMMARY_PROMPT } from '../../../shared/summaries.js';
+import type { HttpDependencies } from '../app.js';
+import { notFound } from '../plumbing.js';
+import { commonResponses, idParams, nullableString, uuid } from '../schemas.js';
+
+// Latest explicit request (null when none): a running request never hides an older saved summary.
+const summaryRequestSchema = { oneOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, required: ['taskId', 'state', 'errorCode', 'updatedAt'], properties: { taskId: { type: 'string', format: 'uuid' }, state: { type: 'string' }, errorCode: nullableString, updatedAt: { type: 'string', format: 'date-time' } } }] } as const;
+const summarySchema = { oneOf: [
+  { type: 'object', additionalProperties: false, required: ['status'], properties: { status: { const: 'missing' }, request: summaryRequestSchema } },
+  ...(['current', 'limited', 'outdated'] as const).map(status => ({ type: 'object', additionalProperties: false, required: ['status', 'text', 'contentRevision', 'limitation', 'completedAt'], properties: { status: { const: status }, text: { type: 'string' }, contentRevision: { type: 'integer', minimum: 1 }, limitation: status === 'current' ? { type: 'null' } : status === 'limited' ? { type: 'string' } : nullableString, completedAt: { type: 'string', format: 'date-time' }, model: nullableString, request: summaryRequestSchema } })),
+] } as const;
+/** Saved summary, explicit summary request and the summary prompt setting. */
+export function registerSummaryRoutes(app: FastifyInstance, deps: HttpDependencies) {
+  const summaries = new SummaryStore(deps.db); const summarySettings = new SummarySettings(deps.db);
+  app.get<{ Params: { id: string } }>('/api/v1/articles/:id/summary', { schema: { params: idParams, response: { 200: summarySchema, ...commonResponses } } }, async (request, reply) => (await summaries.getForReader(request.params.id)) ?? reply.code(404).send(notFound(request.id)));
+  // AC8: a summary is generated only on this explicit request, never on import.
+  app.post<{ Params: { id: string }; Body: { confirmRetry?: boolean } }>('/api/v1/articles/:id/summary', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, properties: { confirmRetry: { type: 'boolean' } } }, response: {
+    202: { type: 'object', required: ['kind', 'taskId'], properties: { kind: { enum: ['started', 'already_running'] }, taskId: uuid } },
+    409: { type: 'object', required: ['kind'], properties: { kind: { enum: ['confirmation_required', 'content_missing'] }, taskId: uuid } }, ...commonResponses } } }, async (request, reply) => {
+    if (!deps.summaries) return reply.code(503).send({ error: { code: 'SUMMARY_UNAVAILABLE', message: 'Summary generation unavailable', requestId: request.id } });
+    const result = await deps.summaries.request(request.params.id, { confirmRetry: request.body?.confirmRetry === true });
+    if (result.kind === 'not_found') return reply.code(404).send(notFound(request.id));
+    if (result.kind === 'content_missing') return reply.code(409).send({ kind: 'content_missing' });
+    if (result.kind === 'confirmation_required') return reply.code(409).send({ kind: 'confirmation_required', taskId: result.taskId });
+    return reply.code(202).send(result);
+  });
+  const summarySettingsSchema = { type: 'object', additionalProperties: false, required: ['prompt', 'defaultPrompt'], properties: { prompt: { type: 'string' }, defaultPrompt: { type: 'string' } } } as const;
+  app.get('/api/v1/settings/summary', { schema: { response: { 200: summarySettingsSchema, ...commonResponses } } }, async () => summarySettings.get());
+  app.put<{ Body: { prompt: string } }>('/api/v1/settings/summary', { schema: { body: { type: 'object', additionalProperties: false, required: ['prompt'], properties: { prompt: { type: 'string', minLength: 1, maxLength: MAX_SUMMARY_PROMPT } } }, response: { 200: summarySettingsSchema, ...commonResponses } } }, async (request, reply) => {
+    try { return await summarySettings.set(request.body.prompt); }
+    catch (error) { if (error instanceof RangeError) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid request', requestId: request.id } }); throw error; }
+  });
+}
