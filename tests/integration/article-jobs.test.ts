@@ -342,7 +342,7 @@ it('blocks old category input before AI and captured score publication after adm
   const ai = { classify, generate: vi.fn<AiPort['generate']>(), createRestrictedSession: vi.fn<AiPort['createRestrictedSession']>() };
   expect(await categorize(oldCategory.id, categoryToken, { inputs, catalog: new CatalogStore(database.db), tasks, ai, model: null, signal: new AbortController().signal, now: () => at })).toEqual({ kind: 'ownership_lost' });
   expect(classify).not.toHaveBeenCalled();
-  expect(await new ScoreStore(database.db).publishCandidate({ value: 99, coverage: [] as never, basis: { taskId: oldScore.id, executionToken: scoreToken, scoreId: targets[0]!, articleId: article, contentRevision: 1, assignmentRevision: 0, catalogEpoch: epoch, generation: 1, condensed: false, limited: false } }, at)).toBe(false);
+  expect(await new ScoreStore(database.db).publishCandidate({ value: 99, inputSnapshot: { version: 1, mode: 'classifier', titleIncluded: false, contentIncluded: false }, coverage: [] as never, basis: { taskId: oldScore.id, executionToken: scoreToken, scoreId: targets[0]!, articleId: article, contentRevision: 1, assignmentRevision: 0, catalogEpoch: epoch, generation: 1, condensed: false, limited: false } }, at)).toBe(false);
   expect((await new ScoreStore(database.db).get(article, targets[0]!))?.value).toBe(42);
 });
 

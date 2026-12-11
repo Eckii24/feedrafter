@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { measureRequest, measureVerifiedRequest, validateRequestModel, validateVerifiedModel } from '../../src/server/kernel/ai/request-model.js';
-import { renderFinalEvidenceState, PREFERENCE_SCALE_NOTE, renderScoreRequest, requestPlannerLimits } from '../../src/server/modules/enrichment/application/score-context-request.js';
+import { Check } from 'typebox/value';
+import { maxScoreSnapshotTags, scoreInputSnapshotSchema } from '../../src/shared/score-input-snapshot.js';
+import { renderFinalEvidenceState, PREFERENCE_SCALE_NOTE, renderScoreRequest, requestPlannerLimits, snapshotScoreInputs } from '../../src/server/modules/enrichment/application/score-context-request.js';
 
 describe('score request renderer', () => {
   it('preserves the exact classifier envelope and selected state order', () => {
@@ -32,6 +34,17 @@ describe('score request renderer', () => {
     expect(withSource.questions.score!.instructions).toBe(`Score relevance\n\n${PREFERENCE_SCALE_NOTE}`);
     expect(PREFERENCE_SCALE_NOTE).toMatch(/-1 to \+1/);
     expect(PREFERENCE_SCALE_NOTE).toMatch(/signals/);
+  });
+
+  it('records only bounded selected inputs and distinguishes missing from omitted', () => {
+    const tagWeights = Array.from({ length: maxScoreSnapshotTags + 1 }, () => ({ tag: 'x'.repeat(118) + '😀😀', preference: -0.5, signals: 7 }));
+    const snapshot = snapshotScoreInputs({ title: null, content: 'private text', categoryWeight: null, tagWeights }, 'classifier');
+    expect(Check(scoreInputSnapshotSchema, snapshot)).toBe(true);
+    expect(snapshot).toEqual({ version: 1, mode: 'classifier', titleIncluded: false, contentIncluded: true, categoryWeight: null,
+      tagWeights: { total: tagWeights.length, items: Array.from({ length: maxScoreSnapshotTags }, () => ({ tag: 'x'.repeat(118) + '…', preference: -0.5, signals: 7 })) },
+    });
+    expect(Check(scoreInputSnapshotSchema, { ...snapshot, version: 2 })).toBe(false);
+    expect(Check(scoreInputSnapshotSchema, { ...snapshot, content: 'private text' })).toBe(false);
   });
 
   it('counts the exact ordered request and applies both bounds', () => {

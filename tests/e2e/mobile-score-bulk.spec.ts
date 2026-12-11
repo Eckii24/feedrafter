@@ -24,3 +24,50 @@ for (const width of [320, 390]) test(`list loads scores in one request at ${widt
   expect(individual).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 });
+
+test('article score explanation loads on disclosure and distinguishes historic inputs from legacy results', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  const article = { id: '00000000-0000-4000-8000-000000000001', title: 'Article with history', sourceId: null, importedAt: '2026-01-01T00:00:00Z', publishedAt: null, kind: 'article', isRead: false, scoreValue: null };
+  let details = 0;
+  await page.route('**/api/v1/**', route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === '/api/v1/articles') return route.fulfill({ json: { items: [article], nextCursor: null } });
+    if (pathname === '/api/v1/scores') return route.fulfill({ json: { items: [
+      { id: 'current', name: 'Signal', active: true, deletedAt: null, prompt: 'Current prompt not in explanation' },
+      { id: 'legacy', name: 'Prior', active: true, deletedAt: null },
+    ] } });
+    const results = [{ scoreTargetId: 'current', name: 'Signal', value: 75, stale: true, latestTask: null }, { scoreTargetId: 'legacy', name: 'Prior', value: 25, stale: false, latestTask: null }];
+    if (pathname === '/api/v1/article-scores') return route.fulfill({ json: { items: [{ articleId: article.id, scores: results }] } });
+    if (pathname === `/api/v1/articles/${article.id}/scores`) {
+      details++;
+      return route.fulfill({ json: { items: [
+        { ...results[0], model: 'test/test-model', inputSnapshot: { version: 1, mode: 'generator', titleIncluded: true, contentIncluded: true, category: 'Historische Kategorie', categoryWeight: { preference: 0.5, signals: 2 }, sourceWeight: null, tagWeights: { total: 14, items: [{ tag: 'Historisches Schlagwort', preference: -0.75, signals: 3 }] } } },
+        { ...results[1], model: null, inputSnapshot: null },
+      ] } });
+    }
+    return route.abort();
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Article with history/ }).click();
+  const summary = page.getByText('Bewertungen erklären', { exact: true });
+  await expect(summary).toBeVisible();
+  expect(details).toBe(0);
+  await summary.focus();
+  await page.keyboard.press('Enter');
+  const explanation = page.locator('details').filter({ has: summary });
+  await expect(explanation.getByRole('heading', { name: 'Signal: 75 (veraltet)' })).toBeVisible();
+  await expect(explanation.getByRole('heading', { name: 'Prior: 25' })).toBeVisible();
+  await expect(explanation).toContainText('Bewertung mit dem Langtextmodell');
+  await expect(explanation).toContainText('Kategorie: Historische Kategorie');
+  await expect(explanation).toContainText('Kategorie-Präferenz: +0,5 (2 Signale)');
+  await expect(explanation).toContainText('Historisches Schlagwort: -0,75 (3 Signale)');
+  await expect(explanation).toContainText('Quellen-Präferenz: nicht verfügbar');
+  await expect(explanation).toContainText('1 von 14 angezeigt');
+  await expect(explanation).toContainText('keine Eingaben gespeichert');
+  await expect(explanation).toContainText('keine Rechenformel');
+  await expect(explanation).not.toContainText('Current prompt');
+  expect(details).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.keyboard.press('Enter');
+  await expect(explanation.getByRole('heading', { name: 'Prior: 25' })).not.toBeVisible();
+});

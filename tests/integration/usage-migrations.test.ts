@@ -38,12 +38,16 @@ describe('usage migration', () => {
       const roles = (await database.pool.query('select * from model_roles order by role')).rows;
       const categories = (await database.pool.query('select * from categories order by id')).rows;
       const scores = (await database.pool.query('select * from score_definitions order by id')).rows;
+      const context = (await database.pool.query("insert into import_contexts(instance,account) values ('legacy','test') returning id")).rows[0].id;
+      const article = (await database.pool.query("insert into articles(context_id,freshrss_id,imported_at) values ($1,'legacy',now()) returning id", [context])).rows[0].id;
+      await database.pool.query('insert into article_scores(article_id,score_id,value,calculated_at,content_revision,assignment_revision) values ($1,$2,42,now(),0,0)', [article, scores[0].id]);
       const tasks = (await database.pool.query('select * from processing_tasks order by id')).rows;
       const runs = (await database.pool.query('select * from processing_runs order by id')).rows;
       const counters = (await database.pool.query('select * from request_counters order by day_utc, bucket')).rows;
       const started = new Date();
       await migrateDatabase(database.pool);
       expect(await ready()).toBe(200);
+      expect((await database.pool.query('select value,input_snapshot from article_scores where article_id=$1', [article])).rows).toEqual([{ value: 42, input_snapshot: null }]);
       const after = (await database.pool.query('select * from usage_ledger order by occurred_at')).rows;
       for (let i = 0; i < before.length; i++) {
         const { owner_token, owner_pid, owner_backend_start, settled_at, outcome_code, task_id, turn_id, cost_usd, tokens_source, cost_source, ...oldColumns } = after[i];
@@ -136,10 +140,10 @@ describe('usage migration', () => {
     const other = await createUsageDatabase();
     try {
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(30);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(31);
       expect((await other.pool.query("select column_name from information_schema.columns where table_name='usage_ledger' and column_name='owner_token'")).rowCount).toBe(1);
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(30);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(31);
     } finally { await other.dispose(); }
   }, 30000);
 });

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { articles, sources } from "./import.js";
 import { processingTasks } from "./processing.js";
+import type { ScoreInputSnapshot } from "../../../../shared/score-input-snapshot.js";
 
 const time = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 
@@ -153,6 +154,7 @@ export const articleScores = pgTable("article_scores", {
   model: text(),
   /** True when tags were unavailable and personal weights used only previously stored tags. */
   tagsUnavailable: boolean("tags_unavailable").notNull().default(false),
+  inputSnapshot: jsonb("input_snapshot").$type<ScoreInputSnapshot>(),
 }, (t) => [primaryKey({ columns: [t.articleId, t.scoreId] }), check("score_value_range", sql`${t.value} >= 0 and ${t.value} <= 100`), check("score_basis_revisions", sql`${t.contentRevision} >= 0 and ${t.assignmentRevision} >= 0`), index("article_scores_sort_idx").on(t.scoreId, t.value)]);
 
 export const modelRoles = pgTable("model_roles", {

@@ -1,3 +1,6 @@
+import { useEffect, useState } from 'react';
+import type { ScoreInputSnapshot } from '../../../shared/score-input-snapshot';
+import { request } from '../../lib/api';
 import { formatScore } from './formatScore';
 import type { ScoreThresholds } from '../../../shared/grouping';
 import { stateText } from '../../lib/labels';
@@ -40,4 +43,50 @@ export function ArticleScores({ scores, definitions, thresholds, unavailable, do
     const { badge: tone, text, stale } = describe(definition, scores, thresholds);
     return <span key={definition.id} className={`${badge} ${tone} ${stale ? 'border border-dashed' : ''}`}><span className="truncate">{definition.name}:</span>{' '}<span className="font-semibold tabular-nums">{text}</span></span>;
   })}</span>;
+}
+
+type DetailedScore = ListScoreResult & { name: string; model: string | null; inputSnapshot?: ScoreInputSnapshot | null };
+const preferenceNumber = new Intl.NumberFormat('de-DE', { maximumSignificantDigits: 3, signDisplay: 'exceptZero' });
+function preferenceText(weight: NonNullable<ScoreInputSnapshot['categoryWeight']> | null) {
+  return weight === null ? 'nicht verfügbar' : `${preferenceNumber.format(weight.preference)} (${weight.signals} ${weight.signals === 1 ? 'Signal' : 'Signale'})`;
+}
+
+/** Mounted only when the reader opens the explanation; the list request stays unchanged. */
+export function ArticleScoreExplanations({ articleId, online, token }: { articleId: string; online: boolean; token: number }) {
+  const [scores, setScores] = useState<DetailedScore[] | null>();
+  useEffect(() => {
+    if (!online) return;
+    const controller = new AbortController();
+    request<{ items: DetailedScore[] }>(`/api/v1/articles/${encodeURIComponent(articleId)}/scores`, { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setScores(result.items.filter(score => score.value !== null)); })
+      .catch(() => { if (!controller.signal.aborted) setScores(null); });
+    return () => controller.abort();
+  }, [articleId, online, token]);
+
+  const status = !online ? 'Offline: Bewertungsgrundlagen nicht verfügbar.' : scores === undefined ? 'Bewertungsgrundlagen werden geladen…' : scores === null ? 'Bewertungsgrundlagen nicht verfügbar.' : !scores.length ? 'Noch keine gespeicherten Bewertungen.' : null;
+  if (status) return <p role="status" className="pb-2 pl-6.5 text-sm text-slate-600">{status}</p>;
+  return <div className="space-y-2 pb-2 pl-6.5 text-sm text-slate-700">
+    <p>Das KI-Modell bewertet nach den damaligen Kriterien und den übermittelten Daten. Die Präferenzen sind Hinweise, keine Rechenformel für den Wert.</p>
+    <ul className="space-y-2">{scores?.map(score => <li key={score.scoreTargetId}>
+      <h3 className="font-semibold text-slate-900">{score.name}: {formatScore(score.value!)}{score.stale && ' (veraltet)'}</h3>
+      {score.inputSnapshot ? <ScoreInputDetails input={score.inputSnapshot} model={score.model} /> : <p>Für diese Bewertung wurden keine Eingaben gespeichert.</p>}
+    </li>)}</ul>
+  </div>;
+}
+
+function ScoreInputDetails({ input, model }: { input: ScoreInputSnapshot; model: string | null }) {
+  const metadata = [input.titleIncluded && 'Titel', input.contentIncluded && 'vollständiger vorbereiteter Text'].filter(Boolean).join(', ');
+  const hasPreferences = input.categoryWeight !== undefined || input.sourceWeight !== undefined || input.tagWeights !== undefined;
+  return <>
+    <p className="break-words">{input.mode === 'classifier' ? 'Direkte Bewertung' : 'Bewertung mit dem Langtextmodell'}{model && ` · ${model}`}</p>
+    <p>Titel und Text: {metadata || 'nicht übermittelt'}</p>
+    {input.category !== undefined && <p className="break-words">Kategorie: {input.category ?? 'nicht verfügbar'}</p>}
+    {hasPreferences && <p>Präferenzskala: −1 bis +1, 0 bedeutet durchschnittlich oder keine Signale.</p>}
+    {input.categoryWeight !== undefined && <p>Kategorie-Präferenz: {preferenceText(input.categoryWeight)}</p>}
+    {input.sourceWeight !== undefined && <p>Quellen-Präferenz: {preferenceText(input.sourceWeight)}</p>}
+    {input.tagWeights && <div>
+      <p>Schlagwort-Präferenzen: {input.tagWeights.total === 0 ? 'keine' : input.tagWeights.total > input.tagWeights.items.length ? `${input.tagWeights.items.length} von ${input.tagWeights.total} angezeigt` : input.tagWeights.total}</p>
+      {input.tagWeights.items.length > 0 && <ul className="list-disc pl-5">{input.tagWeights.items.map((tag, index) => <li className="break-words" key={index}>{tag.tag}: {preferenceText(tag)}</li>)}</ul>}
+    </div>}
+  </>;
 }

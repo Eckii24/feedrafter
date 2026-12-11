@@ -303,7 +303,7 @@ it('fences a real worker claim after supersession and blocks old publication', a
   const epoch = (await database.pool.query('select revision from catalog_epoch where id=1')).rows[0].revision;
   const store = new TaskStore(database.db);
   expect(await store.claimTask(old!.id, token, now)).not.toBeNull();
-  const candidate = { value: 99, coverage: [] as never, basis: { taskId: old!.id, executionToken: token, scoreId: targets[0]!, articleId: article, contentRevision: 0, assignmentRevision: 0, catalogEpoch: epoch, generation: old!.generation, condensed: false as const, limited: false as const } };
+  const candidate = { value: 99, inputSnapshot: { version: 1 as const, mode: 'classifier' as const, titleIncluded: false, contentIncluded: false }, coverage: [] as never, basis: { taskId: old!.id, executionToken: token, scoreId: targets[0]!, articleId: article, contentRevision: 0, assignmentRevision: 0, catalogEpoch: epoch, generation: old!.generation, condensed: false as const, limited: false as const } };
   await database.pool.query('insert into article_scores(article_id,score_id,value,calculated_at,content_revision,assignment_revision) values ($1,$2,42,$3,0,0)', [article, targets[0], now]);
   // Simulate a retry delivery while retaining the earlier execution token.
   await database.pool.query("update processing_tasks set state='retry_wait' where id=$1", [old!.id]);
@@ -336,7 +336,7 @@ it.each(['admission', 'publication'] as const)('serializes %s first against scor
   const token = randomUUID();
   await new TaskStore(database.db).claimTask(old!.id, token, now);
   const epoch = (await database.pool.query('select revision from catalog_epoch where id=1')).rows[0].revision;
-  const candidate = { value: 99, coverage: [] as never, basis: { taskId: old!.id, executionToken: token, scoreId: targets[0]!, articleId: article, contentRevision: 0, assignmentRevision: 0, catalogEpoch: epoch, generation: old!.generation, condensed: false as const, limited: false as const } };
+  const candidate = { value: 99, inputSnapshot: { version: 1 as const, mode: 'classifier' as const, titleIncluded: false, contentIncluded: false }, coverage: [] as never, basis: { taskId: old!.id, executionToken: token, scoreId: targets[0]!, articleId: article, contentRevision: 0, assignmentRevision: 0, catalogEpoch: epoch, generation: old!.generation, condensed: false as const, limited: false as const } };
   await database.pool.query('insert into article_scores(article_id,score_id,value,calculated_at,content_revision,assignment_revision) values ($1,$2,42,$3,0,0)', [article, targets[0], now]);
   const blocker = await database.pool.connect();
   let committed = false;

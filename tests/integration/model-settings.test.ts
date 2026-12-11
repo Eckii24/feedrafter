@@ -274,7 +274,7 @@ describe('role changes and in-flight tasks', () => {
     const loaded = await load();
     if (loaded.kind !== 'loaded') throw new Error(`score input: ${loaded.kind}`);
     const { owner } = loaded.input;
-    return { value: 50, basis: { ...owner, articleId: article, scoreId: score, generation: loaded.input.generation, contentRevision: loaded.input.article.contentRevision, condensed: false as const, limited: false as const }, coverage: { selected: false, length: 0, intervals: [], missing: [], complete: true as const } };
+    return { value: 50, inputSnapshot: { version: 1 as const, mode: 'classifier' as const, titleIncluded: true, contentIncluded: true }, basis: { ...owner, articleId: article, scoreId: score, generation: loaded.input.generation, contentRevision: loaded.input.article.contentRevision, condensed: false as const, limited: false as const }, coverage: { selected: false, length: 0, intervals: [], missing: [], complete: true as const } };
   };
 
   it('publishes a prepared score after a repeated save but marks it stale after a real change', async () => {

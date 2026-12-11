@@ -3,11 +3,12 @@ import type { ScoreHandoff } from '../infra/score-handoff.js';
 import type { AiOutcome, AiPort, JsonObject } from '../../../kernel/ai/ai.js';
 import { prepareContext, selectContext, type ContextInput, type ContextPlan } from './prepare-context.js';
 import { copyRequestModel, measureRequest, modelLabel, validateRequestModel, type RequestModel } from '../../../kernel/ai/request-model.js';
-import { renderScoreRequest, requestPlannerLimits } from './score-context-request.js';
+import { renderScoreRequest, requestPlannerLimits, snapshotScoreInputs } from './score-context-request.js';
 export type { VerifiedModel } from '../../../kernel/ai/request-model.js';
 import { UsageAttemptError } from '../../../kernel/ai/usage-service.js';
 import { scoreLongText, type LongTextScoreResult } from './score-long-text.js';
 import type { ScoreLevels } from '../../../../shared/scores.js';
+import type { ScoreInputSnapshot } from '../../../../shared/score-input-snapshot.js';
 
 export type ScoreContextTask = Readonly<{
   owner: Readonly<{ taskId: string; executionToken: string; assignmentRevision: number; catalogEpoch: number; handoff?: ScoreHandoff }>;
@@ -26,6 +27,7 @@ export type ScoreCandidate = Readonly<{
   value: number;
   basis: Readonly<{ taskId: string; executionToken: string; scoreId: string; articleId: string; contentRevision: number; assignmentRevision: number; catalogEpoch: number; generation: number; condensed: boolean; limited: boolean; model?: string; handoff?: ScoreHandoff }>;
   coverage: ContextPlan['coverage'];
+  inputSnapshot: ScoreInputSnapshot;
 }>;
 export type ScoreExecution = AiOutcome<ScoreCandidate> | { kind: 'unsupported_chunks' } | { kind: 'needs_input'; reason: 'missing_selected_content' | 'evidence_missing' | 'incompatible_context_plan' } | LongTextScoreResult;
 
@@ -61,7 +63,8 @@ export async function processContextChunks(inputTask: ScoreContextTask, ai: AiPo
       throw error;
     }
   }
-  const request = requestFor(plan.direct.request.context as JsonObject);
+  const request = requestFor(plan.direct.request.context);
+  const inputSnapshot = snapshotScoreInputs(plan.direct.request.context, 'classifier');
   // Recount the exact immutable request immediately before dispatch.
   const measured = measureRequest(task.classifier, request);
   if (measured.inputTokens !== directSize || measured.inputTokens !== plan.direct.inputTokens || !measured.fits) throw new RangeError(`classifier request exceeds ${'kind' in task.classifier ? 'unverified local' : 'verified'} limits`);
@@ -77,5 +80,5 @@ export async function processContextChunks(inputTask: ScoreContextTask, ai: AiPo
   const answers = outcome.value.answers;
   const answer = answers?.score;
   if (!answers || Object.keys(answers).length !== 1 || !answer || answer.type !== 'score' || !Number.isFinite(answer.score) || answer.score < 0 || answer.score > 4) throw new RangeError('invalid native score index');
-  return { kind: 'completed', value: { value: 100 * answer.score / 4, basis: { taskId: task.owner.taskId, executionToken: task.owner.executionToken, scoreId: task.scoreId, articleId: task.article.id, contentRevision: task.article.contentRevision, assignmentRevision: task.owner.assignmentRevision, catalogEpoch: task.owner.catalogEpoch, generation: task.generation, condensed: false, limited: false, model: modelLabel(task.classifier.model), ...(task.owner.handoff ? { handoff: task.owner.handoff } : {}) }, coverage: plan.coverage } };
+  return { kind: 'completed', value: { value: 100 * answer.score / 4, basis: { taskId: task.owner.taskId, executionToken: task.owner.executionToken, scoreId: task.scoreId, articleId: task.article.id, contentRevision: task.article.contentRevision, assignmentRevision: task.owner.assignmentRevision, catalogEpoch: task.owner.catalogEpoch, generation: task.generation, condensed: false, limited: false, model: modelLabel(task.classifier.model), ...(task.owner.handoff ? { handoff: task.owner.handoff } : {}) }, coverage: plan.coverage, inputSnapshot } };
 }

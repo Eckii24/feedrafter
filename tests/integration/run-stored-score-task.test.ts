@@ -5,6 +5,7 @@ import { linkedScoreFixture } from '../helpers/linked-score-fixture.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ContentStore } from '../../src/server/modules/content/infra/content-store.js';
 import { ScoreStore } from '../../src/server/modules/enrichment/infra/score-store.js';
+import { ScoreReaderStore } from '../../src/server/modules/enrichment/infra/score-reader-store.js';
 import { ScoreTaskInputStore } from '../../src/server/modules/enrichment/infra/score-task-input-store.js';
 import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
 import { runStoredScoreTask } from '../../src/server/modules/enrichment/application/run-stored-score-task.js';
@@ -29,7 +30,7 @@ beforeAll(async () => {
 afterAll(async () => { if (db) await db.dispose(); });
 beforeEach(async () => {
   await db.pool.query("update model_roles set provider='fake', model=case role when 'scores' then 'classifier' else 'generator' end where role in ('scores','context_reduction')");
-  await db.pool.query('update score_definitions set active=true, deleted_at=null, include_title=true, include_content=true, include_category=false, include_tag_weights=false, include_source_weight=false where id=$1', [score]);
+  await db.pool.query('update score_definitions set active=true, deleted_at=null, include_title=true, include_content=true, include_category=false, include_tag_weights=false, include_source_weight=false, include_category_weight=false where id=$1', [score]);
 });
 
 async function fixture() {
@@ -179,6 +180,53 @@ it('claims once, loads persisted context and atomically publishes', async () => 
   expect(f.deps.ai.generate).not.toHaveBeenCalled();
   expect(await runStoredScoreTask(f.task.id, f.deps)).toEqual({ kind: 'not_claimed' });
   expect(f.deps.ai.classify).toHaveBeenCalledOnce();
+});
+
+it.each(['classifier', 'generator'] as const)('preserves %s inputs when live preference evidence changes during inference', async mode => {
+  const f = await fixture();
+  const category = `Historical category ${mode}`;
+  const target = (await db.pool.query('insert into categories(label) values ($1) returning id', [category])).rows[0].id;
+  const source = (await db.pool.query('insert into sources(context_id,external_feed_id) values ($1,$2) returning id', [context, randomUUID()])).rows[0].id;
+  const tagLabel = `Historical tag ${mode}`;
+  const tag = (await db.pool.query("insert into tags(label,key) values ($1,'') returning id", [tagLabel])).rows[0].id;
+  const other = (await db.pool.query('insert into articles(context_id,freshrss_id,source_id,category_id,imported_at) values ($1,$2,$3,$4,now()) returning id', [context, randomUUID(), source, target])).rows[0].id;
+  await db.pool.query('update articles set source_id=$2,category_id=$3 where id=$1', [f.article, source, target]);
+  await db.pool.query('insert into article_tags values ($1,$2),($3,$2)', [f.article, tag, other]);
+  await db.pool.query('update score_definitions set include_category=true,include_category_weight=true,include_tag_weights=true,include_source_weight=true where id=$1', [score]);
+  const result = async () => (await new ScoreReaderStore(db.pool).getForReader(f.article))!.items.find(row => row.scoreTargetId === score)!;
+  expect(await result()).toMatchObject({ value: 25, inputSnapshot: null });
+  const expectedRequest = {
+    title: 'Title', content: 'Body', category,
+    categoryWeight: { preference: 0, signals: 0 }, sourceWeight: { preference: 0, signals: 0 },
+    tagWeights: [{ tag: tagLabel, preference: 0, signals: 0 }],
+  };
+  const vote = () => db.pool.query('insert into article_votes(article_id,value,voted_at) values ($1,1,now())', [other]);
+  f.deps.ai.classify.mockImplementationOnce(async request => {
+    if (mode === 'generator') throw new UsageAttemptError('fixture', 'context_limit');
+    expect(request.state).toEqual(expectedRequest);
+    await vote();
+    return { kind: 'completed', value: { answers: { score: { type: 'score', score: 3, confidence: 1, criteria: [] } }, usage: null } };
+  });
+  f.deps.ai.generate.mockImplementationOnce(async request => {
+    expect(JSON.parse(request.user)).toEqual(expectedRequest);
+    await vote();
+    return { kind: 'completed', value: { text: '{"level":3}', usage: null } };
+  });
+  expect(await runStoredScoreTask(f.task.id, f.deps)).toEqual({ kind: 'published' });
+  expect((await f.record()).task).toMatchObject({ state: 'succeeded' });
+  const snapshot = {
+    version: 1, mode, titleIncluded: true, contentIncluded: true, category,
+    categoryWeight: expectedRequest.categoryWeight, sourceWeight: expectedRequest.sourceWeight,
+    tagWeights: { total: 1, items: expectedRequest.tagWeights },
+  };
+  expect(await result()).toMatchObject({ value: 75, stale: false });
+  expect((await result()).inputSnapshot).toEqual(snapshot);
+  expect(f.deps.ai.generate).toHaveBeenCalledTimes(mode === 'generator' ? 1 : 0);
+  const next = await f.deps.tasks.createTask({ articleId: f.article, action: 'scores', scoreTargetId: score, generation: 2, state: 'running', executionToken: randomUUID(), createdAt: at, updatedAt: at });
+  const live = await f.deps.inputs.load(next.id, next.executionToken!, models, f.deps.signal);
+  expect(live?.article).toMatchObject({ tagWeights: [{ signals: 1 }], categoryWeight: { signals: 1 }, sourceWeight: { signals: 1 } });
+  await db.pool.query('update articles set assignment_revision=assignment_revision+1 where id=$1', [f.article]);
+  expect(await result()).toMatchObject({ value: 75, stale: true, inputSnapshot: snapshot });
 });
 
 it.each(['missing role', 'no capabilities', 'mismatch', 'invalid'])('requires configuration for %s without dispatch', async reason => {

@@ -1,0 +1,1 @@
+ALTER TABLE "article_scores" ADD COLUMN "input_snapshot" jsonb;

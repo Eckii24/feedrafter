@@ -147,7 +147,7 @@ it('captures assignment and epoch fences that reject subsequent changes', async 
   expect(await catalog.setCategory(article, '00000000-0000-4000-8000-000000000003')).toBe('ok');
   const second = (await load())!;
   expect(second.owner.assignmentRevision).toBe(first.owner.assignmentRevision + 1);
-  const candidate = { value: 50, basis: { ...first.owner, articleId: article, scoreId: score, generation: first.generation, contentRevision: 0, condensed: false as const, limited: false as const }, coverage: { selected: false, length: 0, intervals: [], missing: [], complete: true as const } };
+  const candidate = { value: 50, inputSnapshot: { version: 1 as const, mode: 'classifier' as const, titleIncluded: true, contentIncluded: false }, basis: { ...first.owner, articleId: article, scoreId: score, generation: first.generation, contentRevision: 0, condensed: false as const, limited: false as const }, coverage: { selected: false, length: 0, intervals: [], missing: [], complete: true as const } };
   expect(await new ScoreStore(db.db).publishCandidate(candidate, new Date())).toBe(false);
   await catalog.saveModelRole({ role: 'scores', primary: { provider: 'fake', model: 'new' }, fallback: null });
   expect(await load()).toBeNull();

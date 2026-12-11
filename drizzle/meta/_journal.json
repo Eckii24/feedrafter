@@ -211,6 +211,13 @@
       "when": 1796988110357,
       "tag": "0029_manual_reading_list",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796990020620,
+      "tag": "0030_score_input_snapshot",
+      "breakpoints": true
     }
   ]
 }

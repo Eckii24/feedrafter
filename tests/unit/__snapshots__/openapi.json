@@ -6199,6 +6199,138 @@
                           "deleted": {
                             "type": "boolean"
                           },
+                          "inputSnapshot": {
+                            "additionalProperties": false,
+                            "nullable": true,
+                            "properties": {
+                              "category": {
+                                "maxLength": 120,
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "categoryWeight": {
+                                "additionalProperties": false,
+                                "nullable": true,
+                                "properties": {
+                                  "preference": {
+                                    "maximum": 1,
+                                    "minimum": -1,
+                                    "type": "number"
+                                  },
+                                  "signals": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "preference",
+                                  "signals"
+                                ],
+                                "type": "object"
+                              },
+                              "contentIncluded": {
+                                "type": "boolean"
+                              },
+                              "mode": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "classifier"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "enum": [
+                                      "generator"
+                                    ],
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "sourceWeight": {
+                                "additionalProperties": false,
+                                "nullable": true,
+                                "properties": {
+                                  "preference": {
+                                    "maximum": 1,
+                                    "minimum": -1,
+                                    "type": "number"
+                                  },
+                                  "signals": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "preference",
+                                  "signals"
+                                ],
+                                "type": "object"
+                              },
+                              "tagWeights": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "items": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "preference": {
+                                          "maximum": 1,
+                                          "minimum": -1,
+                                          "type": "number"
+                                        },
+                                        "signals": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "tag": {
+                                          "maxLength": 120,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "tag",
+                                        "preference",
+                                        "signals"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 12,
+                                    "type": "array"
+                                  },
+                                  "total": {
+                                    "maximum": 4294967295,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "total",
+                                  "items"
+                                ],
+                                "type": "object"
+                              },
+                              "titleIncluded": {
+                                "type": "boolean"
+                              },
+                              "version": {
+                                "enum": [
+                                  1
+                                ],
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "version",
+                              "mode",
+                              "titleIncluded",
+                              "contentIncluded"
+                            ],
+                            "type": "object"
+                          },
                           "latestTask": {
                             "additionalProperties": false,
                             "nullable": true,

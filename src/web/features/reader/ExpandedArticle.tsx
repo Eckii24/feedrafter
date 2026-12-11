@@ -3,6 +3,7 @@ import { useWide } from './media';
 import { safeLink, type Article } from '../../lib/api';
 import { ArticleContent } from './ArticleContent';
 import { ArticleProcessing } from './ArticleProcessing';
+import { ArticleScoreExplanations } from './ArticleScores';
 import type { Filters, OnFilter } from './filters';
 import { ChevronIcon, ExternalLinkIcon } from '../../lib/icons';
 import { reportOpened } from './signals';
@@ -36,6 +37,7 @@ const linkButton = 'inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 te
 export function ExpandedArticle({ article, online, token, actions, scores, scoreBadges, readingList, filters, sourceIcon, onFilter, onCategoryChanged, onFeedbackChanged }: Props) {
   const summary = useSummary(article.id, online, token, article.hasSummary);
   const [rawOpen, setRawOpen] = useState(false);
+  const [scoresOpen, setScoresOpen] = useState(false);
   const wide = useWide();
   // Bumped when the category or tags were edited, so the chips show the new assignment.
   const [catalogVersion, setCatalogVersion] = useState(0);
@@ -62,6 +64,10 @@ export function ExpandedArticle({ article, online, token, actions, scores, score
         onCategoryChanged={onCategoryChanged} onCatalogChanged={() => setCatalogVersion(n => n + 1)} />
     </div>
     <div className={`${section} space-y-1`}>
+      <details className="group" onToggle={event => setScoresOpen(event.currentTarget.open)}>
+        <summary className={disclosure}><span aria-hidden="true" className="text-slate-500 transition-transform group-open:rotate-90"><ChevronIcon /></span>Bewertungen erklären</summary>
+        {scoresOpen && <ArticleScoreExplanations articleId={article.id} online={online} token={token} />}
+      </details>
       <details onToggle={event => {
         const next = event.currentTarget.open;
         setRawOpen(next);

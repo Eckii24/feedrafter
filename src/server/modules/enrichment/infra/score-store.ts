@@ -1,4 +1,6 @@
 import { eq, and, gt } from "drizzle-orm";
+import { Check } from 'typebox/value';
+import { scoreInputSnapshotSchema } from '../../../../shared/score-input-snapshot.js';
 import { isDeepStrictEqual } from 'node:util';
 import { captureScoreHandoff } from './score-handoff.js';
 import type { ScoreCandidate } from "../application/process-context-chunks.js";
@@ -9,7 +11,7 @@ import { articles } from "../../../kernel/db/schema/import.js";
 import { processingTasks } from "../../../kernel/db/schema/processing.js";
 import type { SummaryRequests } from "../../summaries/index.js";
 
-export type SuccessfulScore = typeof articleScores.$inferInsert;
+export type SuccessfulScore = Omit<typeof articleScores.$inferInsert, 'inputSnapshot'>;
 
 // Call only after a successful provider result. Failed attempts live in task state,
 // never in this table. Stale or missing articles return false without changing a score.
@@ -27,7 +29,7 @@ export class ScoreStore {
       const [article] = await tx.select({ contentRevision: articles.contentRevision, assignmentRevision: articles.assignmentRevision })
         .from(articles).where(eq(articles.id, result.articleId)).for("update");
       if (!article || article.contentRevision !== result.contentRevision || article.assignmentRevision !== result.assignmentRevision) return false;
-      await tx.insert(articleScores).values(result).onConflictDoUpdate({
+      await tx.insert(articleScores).values({ ...result, inputSnapshot: null }).onConflictDoUpdate({
         target: [articleScores.articleId, articleScores.scoreId],
         set: {
           value: result.value,
@@ -36,6 +38,7 @@ export class ScoreStore {
           assignmentRevision: result.assignmentRevision,
           condensed: result.condensed ?? false,
           limited: result.limited ?? false,
+          inputSnapshot: null,
         },
       });
       return true;
@@ -54,6 +57,8 @@ export class ScoreStore {
         typeof basis.condensed !== 'boolean' || typeof basis.limited !== 'boolean' || (basis.condensed && !basis.limited) || typeof candidate.value !== 'number' ||
         !Number.isFinite(candidate.value) || candidate.value < 0 || candidate.value > 100 ||
         !(at instanceof Date) || !Number.isFinite(at.getTime())) return false;
+    // Freeze the captured metadata before lock waits. Never persist an invalid snapshot.
+    const inputSnapshot = Check(scoreInputSnapshotSchema, candidate.inputSnapshot) ? structuredClone(candidate.inputSnapshot) : null;
     const published = await this.db.transaction(async (tx): Promise<{ summaryWanted: boolean } | null> => {
       const [epoch] = await tx.select().from(catalogEpoch).where(eq(catalogEpoch.id, 1)).for('share');
       if (!epoch || epoch.revision !== basis.catalogEpoch) return null;
@@ -76,7 +81,7 @@ export class ScoreStore {
         gt(processingTasks.generation, basis.generation),
       )).limit(1);
       if (newer) return null;
-      const result = { value: candidate.value, calculatedAt: at, contentRevision: basis.contentRevision, assignmentRevision: basis.assignmentRevision, condensed: basis.condensed, limited: basis.limited,
+      const result = { value: candidate.value, inputSnapshot, calculatedAt: at, contentRevision: basis.contentRevision, assignmentRevision: basis.assignmentRevision, condensed: basis.condensed, limited: basis.limited,
         model: typeof basis.model === 'string' && basis.model.length <= 200 ? basis.model : null, tagsUnavailable: handoff.kind === 'linked' && handoff.value.tagsUnavailable === true };
       await tx.insert(articleScores).values({ articleId: article.id, scoreId: definition.id, ...result }).onConflictDoUpdate({
         target: [articleScores.articleId, articleScores.scoreId], set: result,

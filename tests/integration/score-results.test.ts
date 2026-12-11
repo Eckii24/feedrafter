@@ -41,17 +41,23 @@ it('returns saved and historical results and latest task independently in one re
   const response = await get();
   expect(response.statusCode).toBe(200);
   expect(response.json().items.filter((item: { scoreTargetId: string }) => definitions.some(d => d.id === item.scoreTargetId))).toEqual([
-    { scoreTargetId: id('A'), name: 'A', active: true, deleted: false, value: 75, calculatedAt: '2026-01-01T00:00:00.000Z', contentRevision: 2, assignmentRevision: 3, stale: false, condensed: false, limited: false, model: null, tagsUnavailable: false, latestTask: { generation: 2, state: 'failed', errorCode: 'configuration_required' } },
-    { scoreTargetId: id('B'), name: 'B', active: false, deleted: false, value: 23, calculatedAt: '2026-01-01T00:00:00.000Z', contentRevision: 1, assignmentRevision: 3, stale: true, condensed: true, limited: true, model: null, tagsUnavailable: false, latestTask: null },
-    { scoreTargetId: id('C'), name: 'C', active: false, deleted: true, value: 42, calculatedAt: '2026-01-01T00:00:00.000Z', contentRevision: 2, assignmentRevision: 2, stale: true, condensed: false, limited: true, model: null, tagsUnavailable: false, latestTask: null },
-    { scoreTargetId: id('D'), name: 'D', active: true, deleted: false, value: null, calculatedAt: null, contentRevision: null, assignmentRevision: null, stale: null, condensed: null, limited: null, model: null, tagsUnavailable: null, latestTask: null },
+    { scoreTargetId: id('A'), name: 'A', active: true, deleted: false, value: 75, calculatedAt: '2026-01-01T00:00:00.000Z', contentRevision: 2, assignmentRevision: 3, stale: false, condensed: false, limited: false, model: null, tagsUnavailable: false, inputSnapshot: null, latestTask: { generation: 2, state: 'failed', errorCode: 'configuration_required' } },
+    { scoreTargetId: id('B'), name: 'B', active: false, deleted: false, value: 23, calculatedAt: '2026-01-01T00:00:00.000Z', contentRevision: 1, assignmentRevision: 3, stale: true, condensed: true, limited: true, model: null, tagsUnavailable: false, inputSnapshot: null, latestTask: null },
+    { scoreTargetId: id('C'), name: 'C', active: false, deleted: true, value: 42, calculatedAt: '2026-01-01T00:00:00.000Z', contentRevision: 2, assignmentRevision: 2, stale: true, condensed: false, limited: true, model: null, tagsUnavailable: false, inputSnapshot: null, latestTask: null },
+    { scoreTargetId: id('D'), name: 'D', active: true, deleted: false, value: null, calculatedAt: null, contentRevision: null, assignmentRevision: null, stale: null, condensed: null, limited: null, model: null, tagsUnavailable: null, inputSnapshot: null, latestTask: null },
   ]);
   const other = (await db.query("insert into articles(context_id,freshrss_id,imported_at,content_revision,assignment_revision) select context_id,'other',now(),1,1 from articles where id=$1 returning id", [article])).rows[0].id;
   await db.query("insert into article_scores(article_id,score_id,value,calculated_at,content_revision,assignment_revision,condensed,limited) values ($1,$2,12,now(),1,1,false,false)", [other, id('A')]);
   await db.query("insert into processing_tasks(article_id,action,score_target_id,generation,state,error_code,created_at,updated_at) values ($1,'scores',$2,9,'queued',null,now(),now())", [other, id('A')]);
+  const snapshot = { version: 1, mode: 'classifier', titleIncluded: true, contentIncluded: false, category: null,
+    tagWeights: { total: 1, items: [{ tag: 'Historical tag', preference: -0.5, signals: 2 }] }, sourceWeight: { preference: 0, signals: 0 },
+  };
+  await db.query('update article_scores set input_snapshot=$3 where article_id=$1 and score_id=$2', [article, id('A'), snapshot]);
+  const detailed = (await get()).json().items;
+  expect(detailed.find((item: { scoreTargetId: string }) => item.scoreTargetId === id('A')).inputSnapshot).toEqual(snapshot);
   const bulk = await app.inject({ url: `/api/v1/article-scores?ids=${article},${other}`, headers });
   expect(bulk.statusCode).toBe(200);
-  expect(bulk.json().items.find((item: { articleId: string }) => item.articleId === article).scores).toEqual(response.json().items);
+  expect(bulk.json().items.find((item: { articleId: string }) => item.articleId === article).scores).toEqual(detailed.map((item: { inputSnapshot?: unknown }) => { delete item.inputSnapshot; return item; }));
   const otherResult = bulk.json().items.find((item: { articleId: string }) => item.articleId === other).scores.find((item: { scoreTargetId: string }) => item.scoreTargetId === id('A'));
   expect(otherResult.value).toBe(12);
   expect(otherResult.latestTask).toEqual({ generation: 9, state: 'queued', errorCode: null });

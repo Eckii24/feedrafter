@@ -2,7 +2,7 @@ import type { AiOutcome, AiPort, GenerationRequest } from '../../../kernel/ai/ai
 import type { ScoreCandidate, ScoreContextTask } from './process-context-chunks.js';
 import { selectContext } from './prepare-context.js';
 import { measureRequest, modelLabel } from '../../../kernel/ai/request-model.js';
-import { PREFERENCE_SCALE_NOTE } from './score-context-request.js';
+import { PREFERENCE_SCALE_NOTE, snapshotScoreInputs } from './score-context-request.js';
 import { defaultScoreLevels } from '../../../../shared/scores.js';
 import { UsageAttemptError } from '../../../kernel/ai/usage-service.js';
 
@@ -42,6 +42,7 @@ export async function scoreLongText(task: ScoreContextTask, ai: AiPort): Promise
   const length = task.article.content.length;
   return { kind: 'completed', value: {
     value: level * 25,
+    inputSnapshot: snapshotScoreInputs(state, 'generator'),
     basis: { taskId: task.owner.taskId, executionToken: task.owner.executionToken, scoreId: task.scoreId, articleId: task.article.id, contentRevision: task.article.contentRevision, assignmentRevision: task.owner.assignmentRevision, catalogEpoch: task.owner.catalogEpoch, generation: task.generation, condensed: false, limited: false, model: modelLabel(task.generator.model), ...(task.owner.handoff ? { handoff: task.owner.handoff } : {}) },
     coverage: { selected: task.fields.includeContent, length, intervals: length ? [{ start: 0, end: length }] : [], missing: [], complete: true },
   } };
