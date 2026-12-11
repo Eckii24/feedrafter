@@ -4,46 +4,17 @@ import { scoreInputSnapshotSchema } from '../../../../shared/score-input-snapsho
 import { isDeepStrictEqual } from 'node:util';
 import { captureScoreHandoff } from './score-handoff.js';
 import type { ScoreCandidate } from "../application/process-context-chunks.js";
-import { validateScore } from "../../../../shared/scores.js";
 import type { Database } from "../../../kernel/db/client.js";
 import { articleContents, articleScores, catalogEpoch, scoreDefinitions } from "../../../kernel/db/schema/enrichment.js";
 import { articles } from "../../../kernel/db/schema/import.js";
 import { processingTasks } from "../../../kernel/db/schema/processing.js";
 import type { SummaryRequests } from "../../summaries/index.js";
 
-export type SuccessfulScore = Omit<typeof articleScores.$inferInsert, 'inputSnapshot'>;
-
-// Call only after a successful provider result. Failed attempts live in task state,
-// never in this table. Stale or missing articles return false without changing a score.
+// Scores are published only through publishCandidate, after a successful provider result. Failed attempts
+// live in task state, never in this table. Stale or missing articles return false without changing a score.
 export class ScoreStore {
   /** `summaries`: pass only where summaries can run; without it a threshold on a definition is ignored. */
   constructor(private readonly db: Database, private readonly summaries?: Pick<SummaryRequests, 'request'>) {}
-
-  async saveSuccessful(result: SuccessfulScore): Promise<boolean> {
-    validateScore(result.value);
-    if (![result.contentRevision, result.assignmentRevision].every(revision => Number.isInteger(revision) && revision >= 0 && revision <= 2147483647)) {
-      throw new RangeError("invalid score basis revision");
-    }
-    return this.db.transaction(async tx => {
-      // Lock article before score, matching content and assignment writers.
-      const [article] = await tx.select({ contentRevision: articles.contentRevision, assignmentRevision: articles.assignmentRevision })
-        .from(articles).where(eq(articles.id, result.articleId)).for("update");
-      if (!article || article.contentRevision !== result.contentRevision || article.assignmentRevision !== result.assignmentRevision) return false;
-      await tx.insert(articleScores).values({ ...result, inputSnapshot: null }).onConflictDoUpdate({
-        target: [articleScores.articleId, articleScores.scoreId],
-        set: {
-          value: result.value,
-          calculatedAt: result.calculatedAt,
-          contentRevision: result.contentRevision,
-          assignmentRevision: result.assignmentRevision,
-          condensed: result.condensed ?? false,
-          limited: result.limited ?? false,
-          inputSnapshot: null,
-        },
-      });
-      return true;
-    });
-  }
 
   // The caller must capture the epoch and request inputs coherently before dispatch.
   // Epoch -> definition -> article -> task matches merge and assignment lock ordering.

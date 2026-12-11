@@ -16,6 +16,7 @@ import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
 import { prepareArticle } from '../../src/server/modules/content/application/prepare-article.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 import { fallbackCategoryId } from '../../src/shared/taxonomy.js';
+import { seedScore } from '../helpers/scores.js';
 
 const docker = (...args: string[]) => execFileSync('docker', ['--host', 'unix:///var/run/docker.sock', ...args], { encoding: 'utf8' }).trim();
 const model = (name: string) => ({ model: { provider: 'fake', model: name }, limits: { contextTokens: 10000, outputTokens: 100, framingTokens: 1 }, countTokens: () => 1 });
@@ -409,7 +410,7 @@ it.each(scoreHandoffTampering.flatMap(change => (['before load', 'during inferen
   'rejects %s %s through linked score delivery, preserving prior scores', async (change, timing) => {
     const { article, admitted } = await prepared();
     const store = new ScoreStore(database.db);
-    for (const target of targets) expect(await store.saveSuccessful({ articleId: article, scoreId: target, value: 25, calculatedAt: new Date(), contentRevision: 1, assignmentRevision: 0 })).toBe(true);
+    for (const target of targets) await seedScore(database.db, { articleId: article, scoreId: target, value: 25, calculatedAt: new Date(), contentRevision: 1, assignmentRevision: 0 });
     const before = await Promise.all(targets.map(target => store.get(article, target)));
     let entered = false;
     let release!: () => void;
@@ -616,7 +617,7 @@ it.each((['category', 'tags'] as const).flatMap(stage =>
 it.each(['category', 'tags', 'scores'] as const)('obsolete %s owner cannot publish or reclaim on duplicate delivery', async stage => {
   const { article, admitted } = await prepared();
   const store = new ScoreStore(database.db);
-  for (const target of targets) await store.saveSuccessful({ articleId: article, scoreId: target, value: 25, calculatedAt: new Date(), contentRevision: 1, assignmentRevision: 0 });
+  for (const target of targets) await seedScore(database.db, { articleId: article, scoreId: target, value: 25, calculatedAt: new Date(), contentRevision: 1, assignmentRevision: 0 });
   let entered = false;
   let running = '';
   let release!: () => void;
@@ -666,7 +667,7 @@ it('isolates a failing article from a concurrent successful chain and retains pr
   const failed = await prepared();
   const good = await prepared();
   const store = new ScoreStore(database.db);
-  for (const target of targets) await store.saveSuccessful({ articleId: failed.article, scoreId: target, value: 25, calculatedAt: new Date(), contentRevision: 1, assignmentRevision: 0 });
+  for (const target of targets) await seedScore(database.db, { articleId: failed.article, scoreId: target, value: 25, calculatedAt: new Date(), contentRevision: 1, assignmentRevision: 0 });
   const prior = await Promise.all(targets.map(target => store.get(failed.article, target)));
   const ai: AiPort = {
     classify: vi.fn<AiPort['classify']>().mockImplementation(async (request, options) => {
@@ -698,7 +699,7 @@ it('isolates a failing article from a concurrent successful chain and retains pr
 it.each(['failure', 'budget', 'configuration', 'oversize'] as const)('preserves a prior linked score on %s while siblings succeed', async reason => {
   const { article, admitted } = await prepared();
   const store = new ScoreStore(database.db);
-  for (const target of targets) await store.saveSuccessful({ articleId: article, scoreId: target, value: 25, calculatedAt: new Date(), contentRevision: 1, assignmentRevision: 0 });
+  for (const target of targets) await seedScore(database.db, { articleId: article, scoreId: target, value: 25, calculatedAt: new Date(), contentRevision: 1, assignmentRevision: 0 });
   const prior = await store.get(article, targets[0]!);
   const ai: AiPort = {
     classify: vi.fn<AiPort['classify']>().mockImplementation(async (request, options) => {

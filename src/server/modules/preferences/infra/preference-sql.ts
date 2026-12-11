@@ -32,7 +32,7 @@ const decay = (at: string) => `(case when ${at} >= m.as_of then 1::float8
   when extract(epoch from (m.as_of - ${at}))::float8 / 86400 / 1075 >= m.half_life then 0::float8
   else power(2::float8, -extract(epoch from (m.as_of - ${at}))::float8 / 86400 / m.half_life) end)`;
 
-/** Target-independent article state: article vote, strongest positive signal (ties: most recent), skip. */
+/** Target-independent article state: article vote, strongest positive signal (ties: most recent), skip; only articles that can contribute. */
 export const PREFERENCE_ARTICLES = `pref_articles as materialized (
     select a.id, a.is_read, a.read_at, a.opened_at, a.imported_at, av.value as av_value, av.voted_at as av_at, pos.c as pos_c, pos.t as pos_t, pos.signal as pos_signal
     from articles a cross join pref_meta m
@@ -47,6 +47,12 @@ export const PREFERENCE_ARTICLES = `pref_articles as materialized (
         (m.w_mail, a.mail_selected_at, 'mail', 5)
       ) x(c, t, signal, priority) where x.t is not null order by x.c desc, x.t desc, x.priority limit 1
     ) pos on true
+    -- Only articles that can count: read (skip or neutral exposure), or carrying a vote or positive signal.
+    -- An unread article without any lands in no exposure, so the many unread ones are left out early.
+    where a.is_read or av.article_id is not null or pos.signal is not null
+      or exists (select 1 from tag_votes v where v.article_id = a.id)
+      or exists (select 1 from source_votes v where v.article_id = a.id)
+      or exists (select 1 from category_votes v where v.article_id = a.id)
   )`;
 
 const TARGETS = {

@@ -6,6 +6,7 @@ import type { ExplicitEnqueueResult } from '../application/explicit-preparation.
 import { registerArticleContentRoute } from './article-content.js';
 import { notFound, type EventHub } from '../../../kernel/http/plumbing.js';
 import { commonResponses, idParams, nullableString, okResponse, uuid } from '../../../kernel/http/schemas.js';
+import { readProcessingState } from '../infra/article-content-reads.js';
 
 export type ContentRouteDependencies = {
   pool: pg.Pool;
@@ -24,12 +25,10 @@ export function registerContentRoutes(app: FastifyInstance, deps: ContentRouteDe
     retryFailedTaskId: nullableString,
     tasks: { type: 'array', items: { type: 'object', required: ['id', 'action', 'generation', 'state', 'errorCode', 'scoreTargetId', 'createdAt', 'updatedAt', 'endedAt'], properties: { id: uuid, action: { enum: ['prepare', 'category', 'tags', 'scores'] }, generation: { type: 'integer' }, state: { type: 'string' }, errorCode: nullableString, scoreTargetId: nullableString, createdAt: { type: 'string' }, updatedAt: { type: 'string' }, endedAt: nullableString } } },
   } }, ...commonResponses } } }, async (request, reply) => {
-    const result = await deps.pool.query<{ kind: string; url: string | null; content_revision: number; has_content: boolean; has_conflicting_task: boolean; task_id: string | null; action: string; generation: number; state: string; error_code: string | null; score_target_id: string | null; created_at: Date; updated_at: Date; ended_at: Date | null }>(`select a.kind, a.url, a.content_revision, exists(select 1 from article_contents c where c.article_id = a.id) as has_content, exists(select 1 from processing_tasks x where x.article_id = a.id and (x.action in ('category', 'tags', 'scores') or x.state in ('waiting_dependency', 'queued', 'running', 'retry_wait', 'paused_budget', 'paused_auth', 'needs_input'))) as has_conflicting_task, t.id as task_id, t.action, t.generation, t.state, t.error_code, t.score_target_id, t.created_at, t.updated_at, t.ended_at
-      from articles a left join processing_tasks t on t.article_id = a.id and t.action in ('prepare', 'category', 'tags', 'scores')
-      where a.id = $1 order by t.created_at, t.id`, [request.params.id]);
-    const article = result.rows[0];
+    const rows = await readProcessingState(deps.pool, request.params.id);
+    const article = rows[0];
     if (!article) return reply.code(404).send(notFound(request.id));
-    const history = result.rows.filter(row => row.task_id !== null).map(row => ({ id: row.task_id, action: row.action, generation: row.generation, state: row.state, errorCode: row.error_code, scoreTargetId: row.score_target_id, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString(), endedAt: row.ended_at?.toISOString() ?? null }));
+    const history = rows.filter(row => row.task_id !== null).map(row => ({ id: row.task_id, action: row.action, generation: row.generation, state: row.state, errorCode: row.error_code, scoreTargetId: row.score_target_id, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString(), endedAt: row.ended_at?.toISOString() ?? null }));
     const eligibility = !['article', 'video'].includes(article.kind) || !article.url ? 'ineligible' : history.length || article.content_revision !== 0 ? 'already_started' : !deps.processArticles ? 'unavailable' : 'eligible';
     const prepares = history.filter(task => task.action === 'prepare').sort((a, b) => b.generation - a.generation);
     const last = prepares[0];

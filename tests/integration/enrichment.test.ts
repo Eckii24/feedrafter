@@ -16,6 +16,7 @@ import { UsageStore } from "../../src/server/modules/system/infra/usage-store.js
 import { processContextChunks, type ScoreContextTask } from "../../src/server/modules/enrichment/application/process-context-chunks.js";
 import { runDirectScoreTask } from "../../src/server/modules/enrichment/application/run-direct-score-task.js";
 import type { AiPort } from "../../src/server/kernel/ai/ai.js";
+import { seedScore } from '../helpers/scores.js';
 
 const docker = (...args: string[]) => execFileSync("docker", ["--host", "unix:///var/run/docker.sock", ...args], { encoding: "utf8" }).trim();
 let container = "";
@@ -265,9 +266,7 @@ describe("D2 enrichment migration", () => {
     for (const value of [-1, 101, 'NaN', 'Infinity', '-Infinity', null]) await expect(database.pool.query(insert, [articleId, score, value])).rejects.toThrow();
     const store = new ScoreStore(database.db);
     const result = { articleId, scoreId: score, value: 75, calculatedAt: new Date('2026-01-01Z'), contentRevision: 2, assignmentRevision: 1 };
-    expect(await store.saveSuccessful(result)).toBe(true);
-    await expect(store.saveSuccessful({ ...result, value: NaN })).rejects.toThrow();
-    await expect(store.saveSuccessful({ ...result, value: 80, contentRevision: -1 })).rejects.toThrow();
+    await seedScore(database.db, result);
     expect(await store.get(articleId, score)).toMatchObject({ value: 75, contentRevision: 2 });
     await expect(database.pool.query("update article_scores set value='NaN' where article_id=$1", [articleId])).rejects.toThrow();
     expect((await database.pool.query("select value from article_scores where article_id=$1", [articleId])).rows[0].value).toBe(75);
@@ -311,81 +310,10 @@ async function waitForLockWaiters(count: number) {
   throw new Error(`expected ${count} PostgreSQL lock waiters`);
 }
 
-describe('score publication revision fence', () => {
-  it('inserts and replaces only matching bases, preserving the whole previous score on stale results', async () => {
-    const f = await scoreFixture();
-    expect(await f.scores.saveSuccessful({ ...f.result, contentRevision: 0 })).toBe(false);
-    expect(await f.scores.saveSuccessful({ ...f.result, assignmentRevision: 1 })).toBe(false);
-    expect(await f.scores.get(f.id, f.scoreId)).toBeNull();
-    expect(await f.scores.saveSuccessful(f.result)).toBe(true);
-    const replacement = { ...f.result, value: 80, calculatedAt: new Date('2026-02-01Z'), condensed: true, limited: true };
-    expect(await f.scores.saveSuccessful(replacement)).toBe(true);
-    const before = await f.scores.get(f.id, f.scoreId);
-    expect(before).toMatchObject(replacement);
-    expect(await f.edits.content()).toBe(2);
-    expect(await f.scores.saveSuccessful({ ...replacement, value: 90 })).toBe(false);
-    expect(await f.edits.tag()).toBe('ok');
-    expect(await f.scores.saveSuccessful({ ...replacement, value: 91, contentRevision: 2 })).toBe(false);
-    expect(await f.scores.get(f.id, f.scoreId)).toEqual(before);
-    expect(await f.scores.saveSuccessful({ ...replacement, value: 95, contentRevision: 2, assignmentRevision: 1 })).toBe(true);
-    expect(await f.scores.get(f.id, f.scoreId)).toMatchObject({ value: 95, contentRevision: 2, assignmentRevision: 1 });
-    expect(await f.scores.saveSuccessful({ ...f.result, articleId: randomUUID() })).toBe(false);
-    for (const invalid of [-1, 1.5, NaN, Infinity, 2147483648]) {
-      await expect(f.scores.saveSuccessful({ ...f.result, contentRevision: invalid })).rejects.toThrow('invalid score basis revision');
-      await expect(f.scores.saveSuccessful({ ...f.result, assignmentRevision: invalid })).rejects.toThrow('invalid score basis revision');
-    }
-    expect(await f.scores.get(f.id, f.scoreId)).toMatchObject({ value: 95 });
-  });
-
-  it.each(['content', 'category', 'tag'] as const)('serializes %s edits before and after publication without deadlock', async kind => {
-    // Hold the article so the real edit queues before the publisher.
-    const first = await scoreFixture();
-    expect(await first.scores.saveSuccessful(first.result)).toBe(true);
-    const client = await database.pool.connect();
-    try {
-      await client.query('begin');
-      await client.query('select id from articles where id=$1 for update', [first.id]);
-      const edit = first.edits[kind]();
-      await waitForLockWaiters(1);
-      const publication = first.scores.saveSuccessful({ ...first.result, value: 70 });
-      await waitForLockWaiters(2);
-      await client.query('commit');
-      expect(await edit).toBe(kind === 'content' ? 2 : 'ok');
-      expect(await publication).toBe(false);
-      expect(await first.scores.get(first.id, first.scoreId)).toMatchObject({ value: 20 });
-    } finally {
-      await client.query('rollback');
-      client.release();
-    }
-
-    // Block the score upsert after it has locked the article; the real edit must wait.
-    const second = await scoreFixture();
-    expect(await second.scores.saveSuccessful(second.result)).toBe(true);
-    const blocker = await database.pool.connect();
-    try {
-      await blocker.query('begin');
-      await blocker.query('select article_id from article_scores where article_id=$1 and score_id=$2 for update', [second.id, second.scoreId]);
-      const publication = second.scores.saveSuccessful({ ...second.result, value: 70 });
-      await waitForLockWaiters(1);
-      const edit = second.edits[kind]();
-      await waitForLockWaiters(2);
-      await blocker.query('commit');
-      expect(await publication).toBe(true);
-      expect(await edit).toBe(kind === 'content' ? 2 : 'ok');
-      expect(await second.scores.get(second.id, second.scoreId)).toMatchObject({ value: 70, contentRevision: 1, assignmentRevision: 0 });
-      expect(await second.scores.saveSuccessful({ ...second.result, value: 90 })).toBe(false);
-      expect(await second.scores.get(second.id, second.scoreId)).toMatchObject({ value: 70 });
-    } finally {
-      await blocker.query('rollback');
-      blocker.release();
-    }
-  }, 15000);
-});
-
 async function directCandidateFixture(setup?: (scoreId: string) => Promise<void>) {
   const f = await scoreFixture();
   const at = new Date('2026-03-01Z');
-  await f.scores.saveSuccessful(f.result);
+  await seedScore(database.db, f.result);
   await setup?.(f.scoreId);
   const tasks = new TaskStore(database.db);
   const task = await tasks.createTask({ articleId: f.id, action: 'scores', scoreTargetId: f.scoreId, generation: 1, createdAt: at, updatedAt: at });
@@ -1139,7 +1067,7 @@ it('consumer-only real receipt tampering rejects a real kernel candidate and pre
   const target = (await database.pool.query("insert into score_definitions(name,description,prompt) values ($1,'','prompt') returning id", [randomUUID()])).rows[0].id as string;
   await database.pool.query("update model_roles set provider='fake',model=case role when 'scores' then 'classifier' else 'generator' end where role in ('scores','context_reduction')");
   const at = new Date(), f = await linkedScoreFixture(database, context, target, at), scores = new ScoreStore(database.db);
-  expect(await scores.saveSuccessful({ articleId: f.article, scoreId: target, value: 25, calculatedAt: at, contentRevision: 1, assignmentRevision: 0 })).toBe(true);
+  await seedScore(database.db, { articleId: f.article, scoreId: target, value: 25, calculatedAt: at, contentRevision: 1, assignmentRevision: 0 });
   const prior = await scores.get(f.article, target), token = randomUUID(); await f.tasks.claimTask(f.score.id, token, at);
   const classifier = { model: { provider: 'fake', model: 'classifier' }, limits: { contextTokens: 10000, outputTokens: 100, framingTokens: 1 }, countTokens: () => 1 };
   const loaded = await new ScoreTaskInputStore(database.pool).loadResult(f.score.id, token, { classifier, generator: { ...classifier, model: { provider: 'fake', model: 'generator' } } }, new AbortController().signal);

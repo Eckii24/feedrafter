@@ -3,13 +3,13 @@ import { readActivity } from '../infra/activity-store.js';
 import { CatalogStore } from '../../catalog/index.js';
 import { TaskStore } from '../../../kernel/queue/task-store.js';
 import { UsageStore } from '../infra/usage-store.js';
-import { WORKER_NAME } from '../../../kernel/queue/worker-heartbeat.js';
 import type pg from 'pg';
 import type { Database } from '../../../kernel/db/client.js';
 import { registerBudgetRoutes, type BucketCeilings } from './budgets.js';
 import { registerModelRoutes } from './models.js';
 import { notFound, type EventHub } from '../../../kernel/http/plumbing.js';
 import { commonResponses, idParams, nullableString, runDto, runSchema, uuid } from '../../../kernel/http/schemas.js';
+import { databaseReady, workerProcessing } from '../infra/health-store.js';
 
 export type SystemRouteDependencies = {
   db: Database; pool: pg.Pool;
@@ -26,11 +26,11 @@ export function registerSystemRoutes(app: FastifyInstance, deps: SystemRouteDepe
   app.get('/api/v1/openapi.json', async () => app.swagger());
   app.get('/api/v1/health/live', { schema: { response: { 200: { type: 'object', properties: { status: { const: 'ok' } }, required: ['status'] } } } }, async () => ({ status: 'ok' }));
   app.get('/api/v1/health/ready', { schema: { response: { 200: { type: 'object', properties: { status: { const: 'ok' } }, required: ['status'] }, ...commonResponses } } }, async (req, reply) => {
-    try { const result = await deps.pool.query("select to_regclass('public.articles') is not null and to_regclass('public.processing_runs') is not null and to_regclass('public.app_settings') is not null and to_regclass('drizzle.__drizzle_migrations') is not null as ready"); if (!result.rows[0]?.ready) throw new Error(); const version = await deps.pool.query('select max(created_at)::text as version from drizzle.__drizzle_migrations'); if (version.rows[0]?.version !== migrationVersion) throw new Error(); const epoch = await deps.pool.query('select 1 from catalog_epoch where id = 1'); if (!epoch.rowCount) throw new Error(); return { status: 'ok' }; }
-    catch { return reply.code(503).send({ error: { code: 'NOT_READY', message: 'Not ready', requestId: req.id } }); }
+    try { if (await databaseReady(deps.pool, migrationVersion)) return { status: 'ok' }; } catch { /* reported as not ready */ }
+    return reply.code(503).send({ error: { code: 'NOT_READY', message: 'Not ready', requestId: req.id } });
   });
   registerBudgetRoutes(app, { usage: new UsageStore(deps.db), ...(deps.serverCeilings ? { ceilings: deps.serverCeilings } : {}), changed: id => broadcast('settings.changed', id) });
-  registerModelRoutes(app, { catalog, runtime: async () => ({ workerRefused: (await deps.pool.query<{ processing: string }>('select processing from worker_heartbeats where worker=$1', [WORKER_NAME])).rows[0]?.processing === 'refused', summariesMissing: summariesMissing() }), ...(deps.localProcessingEnabled === undefined ? {} : { processingEnabled: deps.localProcessingEnabled }), changed: id => broadcast('settings.changed', id) });
+  registerModelRoutes(app, { catalog, runtime: async () => ({ workerRefused: await workerProcessing(deps.pool) === 'refused', summariesMissing: summariesMissing() }), ...(deps.localProcessingEnabled === undefined ? {} : { processingEnabled: deps.localProcessingEnabled }), changed: id => broadcast('settings.changed', id) });
   // Worker liveness, latest import run, task counts and the active/recently failed task list (max 50).
   const activityItem = { type: 'object', required: ['taskId', 'articleId', 'articleTitle', 'action', 'scoreName', 'state', 'errorCode', 'startedAt', 'updatedAt'], properties: {
     taskId: uuid, articleId: uuid, articleTitle: nullableString, action: { enum: ['prepare', 'category', 'tags', 'scores', 'summary'] }, scoreName: nullableString, state: { type: 'string' }, errorCode: nullableString, startedAt: nullableString, updatedAt: { type: 'string' },

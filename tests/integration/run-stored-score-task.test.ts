@@ -11,6 +11,7 @@ import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
 import { runStoredScoreTask } from '../../src/server/modules/enrichment/application/run-stored-score-task.js';
 import { UsageAttemptError } from '../../src/server/kernel/ai/usage-service.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';
+import { seedScore } from '../helpers/scores.js';
 
 let db: Awaited<ReturnType<typeof createUsageDatabase>>;
 let context: string;
@@ -37,7 +38,7 @@ async function fixture() {
   const article = (await db.pool.query("insert into articles(context_id,freshrss_id,title,imported_at) values ($1,$2,'Title',now()) returning id", [context, randomUUID()])).rows[0].id as string;
   await new ContentStore(db.db).saveSuccessful(article, { text: 'Body', quality: 'usable', capturedAt: at });
   const scores = new ScoreStore(db.db);
-  await scores.saveSuccessful({ articleId: article, scoreId: score, value: 25, calculatedAt: at, contentRevision: 1, assignmentRevision: 0 });
+  await seedScore(db.db, { articleId: article, scoreId: score, value: 25, calculatedAt: at, contentRevision: 1, assignmentRevision: 0 });
   const tasks = new TaskStore(db.db);
   const task = await tasks.createTask({ articleId: article, action: 'scores', scoreTargetId: score, generation: 1, state: 'queued', createdAt: at, updatedAt: at });
   const classify = vi.fn<AiPort['classify']>().mockResolvedValue({ kind: 'completed', value: { answers: { score: { type: 'score', score: 3, confidence: 1, criteria: [] } }, usage: null } });
@@ -75,7 +76,7 @@ const linkedTampering = ['missing score chain', 'null score chain', 'zero score 
 it.each(linkedTampering.flatMap(change => ([['before', change], ['during', change]] as const)))('consumer-only rejects %s inference tampering: %s', async (when, change) => {
   const f = await linkedScoreFixture(db, context, score, at);
   const scores = new ScoreStore(db.db);
-  expect(await scores.saveSuccessful({ articleId: f.article, scoreId: score, value: 25, calculatedAt: at, contentRevision: 1, assignmentRevision: 0 })).toBe(true);
+  await seedScore(db.db, { articleId: f.article, scoreId: score, value: 25, calculatedAt: at, contentRevision: 1, assignmentRevision: 0 });
   const before = await scores.get(f.article, score);
   const tamper = async () => {
     switch (change) {

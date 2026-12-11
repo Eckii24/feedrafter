@@ -17,6 +17,7 @@ import { UsageAttemptError } from '../../src/server/kernel/ai/usage-service.js';
 import type { AiPort } from '../../src/server/kernel/ai/ai.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import { buildApplication } from '../../src/server/serve.js';
+import { seedScore } from '../helpers/scores.js';
 
 const docker = (...args: string[]) => execFileSync('docker', ['--host', 'unix:///var/run/docker.sock', ...args], { encoding: 'utf8' }).trim();
 const score = '10000000-0000-4000-8000-000000000001';
@@ -61,7 +62,7 @@ async function fixture() {
   const article = (await database.pool.query("insert into articles(context_id,freshrss_id,title,imported_at) values ($1,$2,'Title',now()) returning id", [context, randomUUID()])).rows[0].id as string;
   await new ContentStore(database.db).saveSuccessful(article, { text: 'Body', quality: 'usable', capturedAt: new Date() });
   const scores = new ScoreStore(database.db);
-  await scores.saveSuccessful({ articleId: article, scoreId: score, value: 25, calculatedAt: new Date(), contentRevision: 1, assignmentRevision: 0 });
+  await seedScore(database.db, { articleId: article, scoreId: score, value: 25, calculatedAt: new Date(), contentRevision: 1, assignmentRevision: 0 });
   const admit = async () => {
     const result = await new ScoreAdmission(database.db, boss).admit(article);
     if (result.result !== 'ok' || result.tasks.length !== 1) throw new Error('Expected one score task');

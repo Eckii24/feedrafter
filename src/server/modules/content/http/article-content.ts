@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
+import { readPublishedContent } from '../infra/article-content-reads.js';
 
 /** Only published article_contents is readable; transient task results and source URLs are excluded. */
 export function registerArticleContentRoute(app: FastifyInstance, pool: pg.Pool) {
@@ -16,10 +17,7 @@ export function registerArticleContentRoute(app: FastifyInstance, pool: pg.Pool)
     },
   }, async (request, reply) => {
     reply.header('cache-control', 'no-store');
-    const result = await pool.query<{ revision: number | null; article_revision: number; text: string | null; quality: string | null; limitation: string | null; captured_at: Date | null }>(
-      'select a.content_revision as article_revision, c.revision, c.text, c.quality, c.limitation, c.captured_at from articles a left join article_contents c on c.article_id = a.id where a.id = $1', [request.params.id],
-    );
-    const row = result.rows[0];
+    const row = await readPublishedContent(pool, request.params.id);
     if (!row) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found', requestId: request.id } });
     if (row.revision === null) return { status: 'missing' };
     return { status: row.revision === row.article_revision ? 'available' : 'outdated', text: row.text, revision: row.revision, quality: row.quality, limitation: row.limitation, capturedAt: row.captured_at!.toISOString() };
