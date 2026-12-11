@@ -1,6 +1,7 @@
 import { signalCount, signedPreference } from '../../lib/format';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { mutation, request } from '../../lib/api';
+import { useConfirm } from '../../lib/confirm';
 import type { TagPolicy } from '../../../shared/tag-policy';
 import type { SectionProps } from './CatalogSettings';
 import { changedParts, clearParts, parseOffset, type CatalogDraft } from './settings-logic';
@@ -20,6 +21,7 @@ const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlge
  * and its votes; "Bearbeiten" opens a dialog for name, manual offset, archiving and merging into another tag.
  */
 export function TagSettings({ online, revision, openId, onOpen, onShowArticles, policy, onActiveTags }: SectionProps & { revision: number; policy: TagPolicy | null; onActiveTags: (count: number) => void }) {
+  const confirm = useConfirm();
   const [draftQuery, setDraftQuery] = useState('');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('name');
@@ -127,10 +129,10 @@ export function TagSettings({ online, revision, openId, onOpen, onShowArticles, 
     if (!showArchived) onOpen(null);
     return `Schlagwort „${tag.label}“ archiviert.`;
   }, { id: `${tag.id}:actions`, focus: ok => ok && !showArchived ? heading.current : focusName(tag.id)() });
-  const merge = (sourceTags: MergeTag[], target: MergeTag, container: HTMLElement | null, button: HTMLElement | null, noteId?: string) => {
+  const merge = async (sourceTags: MergeTag[], target: MergeTag, container: HTMLElement | null, button: HTMLElement | null, noteId?: string) => {
     const names = sourceTags.map(tag => `„${tag.label}“`).join(', ');
     const deletion = sourceTags.length === 1 ? `${names} wird gelöscht.` : 'Die Quell-Schlagwörter werden gelöscht.';
-    if (locked || !window.confirm(`${names} in „${target.label}“ zusammenführen? ${deletion}`)) return;
+    if (locked || !await confirm({ title: 'Schlagwörter zusammenführen?', message: `${names} in „${target.label}“ zusammenführen? ${deletion}`, confirmLabel: 'Zusammenführen', danger: true })) return;
     void write(async () => {
       await request('/api/v1/tags/merge', mutation('POST', { targetId: target.id, sourceIds: sourceTags.map(tag => tag.id) }));
       onOpen(null); setEditId(null); setDrafts(current => sourceTags.reduce((drafts, tag) => clearParts(drafts, tag.id, ['label', 'offset']), current));
@@ -158,7 +160,7 @@ export function TagSettings({ online, revision, openId, onOpen, onShowArticles, 
         {suggestions?.length ? <ul className="divide-y divide-slate-200">
           {suggestions.map(({ target, sources }) => <li key={target.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <p className="min-w-0 wrap-anywhere"><strong>{target.label}</strong> behalten; {sources.map(tag => `„${tag.label}“`).join(', ')} zusammenführen.</p>
-            <button type="button" className={secondary} disabled={locked} onClick={event => merge(sources, target, event.currentTarget.closest('details'), event.currentTarget)}>
+            <button type="button" className={secondary} disabled={locked} onClick={event => void merge(sources, target, event.currentTarget.closest('details'), event.currentTarget)}>
               In {target.label} zusammenführen
             </button>
           </li>)}
@@ -229,7 +231,7 @@ export function TagSettings({ online, revision, openId, onOpen, onShowArticles, 
                 </form>
                 {notes[`${tag.id}:actions`]?.tone === 'error' && <NoteText note={notes[`${tag.id}:actions`]} />}
                 {!tag.archivedAt && <div className="space-y-4 border-t border-slate-200 pt-4">
-                  <MergeControl key={tag.id} panelId={panelId} tag={tag} targets={targets} disabled={locked} onMerge={(target, container, button) => merge([tag], target, container, button, `${tag.id}:actions`)} />
+                  <MergeControl key={tag.id} panelId={panelId} tag={tag} targets={targets} disabled={locked} onMerge={(target, container, button) => void merge([tag], target, container, button, `${tag.id}:actions`)} />
                   <div className="flex flex-wrap items-center gap-3 text-sm text-slate-700">
                     <button type="button" disabled={locked} onClick={() => void archive(tag)} className={`${secondary} text-red-800`}>Archivieren</button>
                     <span>Archivierte Schlagwörter werden nicht mehr vergeben.</span>

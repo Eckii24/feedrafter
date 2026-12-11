@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mockSettingsApi } from '../helpers/settings-api';
+import { answerConfirm } from '../helpers/confirm';
 
 const id = (kind: number, n: number) => `${kind}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const fallbackId = '00000000-0000-4000-8000-000000000001';
@@ -109,14 +110,13 @@ test('worker proposals are reviewable and only merged after explicit confirmatio
   const confirm = tags.getByRole('button', { name: 'In Coding Agents zusammenführen', exact: true });
   await expect(confirm).toBeEnabled();
   expect(state.writes).toEqual([]);
-  let warning = '';
-  page.once('dialog', async dialog => { warning = dialog.message(); await dialog.dismiss(); });
   await confirm.click();
+  const warning = await answerConfirm(page, null);
   expect(warning).toContain('„Coding-Agenten“, „Coding Agent“');
   expect(warning).toContain('werden gelöscht');
   expect(state.writes).toEqual([]);
-  page.once('dialog', dialog => void dialog.accept());
   await confirm.click();
+  await answerConfirm(page, 'Zusammenführen');
   await expect(tags.getByText('Keine passenden Vorschläge vorhanden.')).toBeVisible();
   expect(state.writes).toEqual([{ method: 'POST', path: '/api/v1/tags/merge', body: { targetId: preferred.id, sourceIds: variants.map(item => item.id) } }]);
 });
@@ -217,17 +217,17 @@ test('merging asks for confirmation, offers only other active tags and removes t
   await expect(target.getByRole('option')).toHaveText(['Ziel-Schlagwort wählen…', 'Beta']);
   await expect(merge).toBeDisabled();
   await target.selectOption({ label: 'Beta' });
-  page.once('dialog', dialog => { expect(dialog.message()).toContain('„Alpha“ in „Beta“ zusammenführen'); void dialog.dismiss(); });
   await merge.click();
+  expect(await answerConfirm(page, null)).toContain('„Alpha“ in „Beta“ zusammenführen');
   expect(state.writes).toEqual([]);
   state.fail.set('POST /api/v1/tags/merge', { status: 409, message: 'Tags cannot be merged' });
-  page.once('dialog', dialog => void dialog.accept());
   await merge.click();
+  await answerConfirm(page, 'Zusammenführen');
   await expect(editor.getByRole('alert')).toContainText('Zusammenführen fehlgeschlagen: Tags cannot be merged');
   await expect(target).toHaveValue(id(4, 2));
   await expect(merge).toBeFocused();
-  page.once('dialog', dialog => void dialog.accept());
   await merge.click();
+  await answerConfirm(page, 'Zusammenführen');
   await expect(tags.getByRole('status').filter({ hasText: 'Schlagwort „Alpha“ in „Beta“ zusammengeführt.' })).toBeVisible();
   expect(state.writes.at(-1)).toEqual({ method: 'POST', path: '/api/v1/tags/merge', body: { targetId: id(4, 2), sourceIds: [id(4, 1)] } });
   await expect(editor).toHaveCount(0);
@@ -247,9 +247,9 @@ test('a failed merge keeps the focus the user moved during the request', async (
   try {
     const editor = await openEditor(page, tags, 'Alpha');
     await editor.getByLabel('Ziel-Schlagwort').selectOption({ label: 'Beta' });
-    page.once('dialog', dialog => void dialog.accept());
     await editor.getByRole('button', { name: 'Zusammenführen', exact: true }).focus();
     await page.keyboard.press('Enter');
+    await answerConfirm(page, 'Zusammenführen');
     await requestStarted;
     await page.keyboard.press('Shift+Tab');
     const movedTo = await page.locator(':focus').elementHandle();
@@ -397,8 +397,8 @@ test('categories: compact list with badges, protected fallback, rename and archi
   await tags.getByRole('button', { name: /^Alpha/ }).click();
   await expect(categories.getByRole('group', { name: 'Technologie', exact: true })).toHaveCount(0);
   const again = await openEditor(page, categories, 'Technologie', 'Kategorie');
-  page.once('dialog', dialog => void dialog.accept());
   await again.getByRole('button', { name: 'Archivieren' }).click();
+  await answerConfirm(page, 'Archivieren');
   await expect(categories.getByRole('status').filter({ hasText: 'Kategorie „Technologie“ archiviert.' })).toBeVisible();
   await expect(categories.getByRole('button', { name: /^Technologie/ })).toContainText('Archiviert');
   expect(state.writes.at(-1)).toEqual({ method: 'PATCH', path: `/api/v1/categories/${id(3, 1)}`, body: { archived: true } });

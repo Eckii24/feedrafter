@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mockSettingsApi } from '../helpers/settings-api';
+import { answerConfirm } from '../helpers/confirm';
 
 const openScores = async (page: Page) => {
   await page.goto('/');
@@ -52,12 +53,16 @@ test('edits context flags and soft-deletes a score definition', async ({ page })
   expect(score).toMatchObject({ includeContent: false, includeTagWeights: true, includeSourceWeight: true, includeCategoryWeight: true });
   const again = await openEditor(page);
   await expect(again.getByRole('checkbox', { name: 'Inhalt einbeziehen', exact: true })).not.toBeChecked();
-  page.on('dialog', dialog => void dialog.accept());
   await again.getByRole('button', { name: 'Bewertung löschen' }).focus();
+  await page.keyboard.press('Enter');
+  // The confirmation starts on "Abbrechen"; Tab reaches the confirming button.
+  await expect(page.getByRole('alertdialog').getByRole('button', { name: 'Abbrechen' })).toBeFocused();
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await expect(again.getByRole('alert')).toHaveText('DELETE failed');
   await expect(again.getByRole('button', { name: 'Bewertung löschen' })).toBeFocused();
   await page.keyboard.press('Enter');
+  await answerConfirm(page, 'Löschen');
   await expect(page.getByText('Signal (gelöscht)')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Bewertung hinzufügen' })).toBeFocused();
   await expect(page.getByRole('group', { name: 'Bewertung: Signal', exact: true })).toHaveCount(0);

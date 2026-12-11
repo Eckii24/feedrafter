@@ -37,6 +37,8 @@ export function SettingsPage({ tab, onTab, online, onBack, onShowArticles, theme
   const heading = useRef<HTMLHeadingElement>(null);
   const buttons = useRef(new Map<SettingsTab, HTMLButtonElement>());
   useEffect(() => { heading.current?.focus(); }, []);
+  // On narrow screens the tab row scrolls sideways; the selected tab stays in view.
+  useEffect(() => { buttons.current.get(tab)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [tab]);
 
   // Arrow keys, Home and End move between tabs (roving tabindex: only the selected tab is in the tab order).
   function onKeyDown(event: KeyboardEvent, index: number) {
@@ -55,11 +57,11 @@ export function SettingsPage({ tab, onTab, online, onBack, onShowArticles, theme
       <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold text-slate-900 focus:outline-none">Einstellungen</h1>
       <button type="button" onClick={onBack} className="min-h-11 rounded-lg border border-slate-300 bg-surface px-4 text-sm font-medium text-slate-800 hover:bg-slate-50">← Zurück zur Liste</button>
     </div>
-    <div role="tablist" aria-label="Einstellungsbereiche" className="mt-4 flex flex-wrap gap-1 border-b border-slate-300">
+    <div role="tablist" aria-label="Einstellungsbereiche" className="-mx-3 mt-4 flex gap-1 overflow-x-auto border-b border-slate-300 px-3 sm:mx-0 sm:px-0">
       {tabs.map((item, index) => <button key={item.id} type="button" role="tab" id={`settings-tab-${item.id}`} aria-selected={tab === item.id} aria-controls={`settings-panel-${item.id}`}
         tabIndex={tab === item.id ? 0 : -1} onClick={() => onTab(item.id)} onKeyDown={event => onKeyDown(event, index)}
         ref={node => { if (node) buttons.current.set(item.id, node); else buttons.current.delete(item.id); }}
-        className={`min-h-11 rounded-t-lg px-3 text-sm font-medium ${tab === item.id ? 'border-b-2 border-brand-700 text-brand-900' : 'text-slate-600 hover:text-slate-900'}`}>{item.label}</button>)}
+        className={`min-h-11 shrink-0 whitespace-nowrap rounded-t-lg px-3 text-sm font-medium ${tab === item.id ? 'border-b-2 border-brand-700 text-brand-900' : 'text-slate-600 hover:text-slate-900'}`}>{item.label}</button>)}
     </div>
     <div id="settings-panel-general" role="tabpanel" aria-labelledby="settings-tab-general" hidden={tab !== 'general'} tabIndex={0} className="pt-6"><div className="space-y-10"><GeneralSettings online={online} theme={theme} onTheme={onTheme} onHalfLifeSaved={() => setHalfLifeRevision(r => r + 1)} /><ReadingListSettings online={online} readingList={readingList} /><ImportSection online={online} /></div></div>
     <div id="settings-panel-sources" role="tabpanel" aria-labelledby="settings-tab-sources" hidden={tab !== 'sources'} tabIndex={0} className="pt-6"><SourceSettings online={online} onShowArticles={onShowArticles} /></div>

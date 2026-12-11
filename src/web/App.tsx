@@ -338,9 +338,18 @@ export default function App() {
   const visibleGroups = (grouped.groups ?? []).filter(group => group.count > 0);
   const allCollapsed = visibleGroups.length > 0 && visibleGroups.every(group => collapsedGroups.collapsed.has(group.key));
   const totalPages = page?.total === undefined ? null : Math.max(1, Math.ceil(page.total / pageSize));
+  const startFilters = views.views[0]?.filters ?? defaultFilters;
+  const emptyAction = 'min-h-11 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50 sm:min-h-9';
+  const retry = <button type="button" disabled={!online} onClick={() => setReload(n => n + 1)} className="font-medium underline underline-offset-2 disabled:opacity-50">Erneut versuchen</button>;
   const emptyList = <div className="mt-3 flex flex-col items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-surface p-6 text-center text-slate-600">
     <Logo className="size-10 opacity-60" />
     <p>{showNative ? (nativeFilters.title ? 'Keine passenden Artikel in der Leseliste.' : 'Noch keine Artikel in der Leseliste.') : 'Keine passenden Artikel. Ändere Suche oder Filter oder importiere neue Artikel.'}</p>
+    {showNative ? nativeFilters.title && <button type="button" onClick={() => { setNativeTitle(''); setPaging(firstPage); setNativeFilters(current => ({ ...current, title: '' })); }} className={emptyAction}>Suche zurücksetzen</button>
+      : <div className="flex flex-wrap justify-center gap-2">
+        {!sameFilters(filters, startFilters) && <button type="button" onClick={() => { setNativeView(false); setFilters(startFilters); setViewId(views.views[0]?.id ?? null); setPaging(firstPage); setNotice(''); }} className={emptyAction}>Zur Startansicht</button>}
+        {filters.read === 'unread' && <button type="button" onClick={() => changeFilters({ read: 'all' })} className={emptyAction}>Auch gelesene zeigen</button>}
+        <button type="button" disabled={!online || importing} onClick={() => void startImport()} className={emptyAction}>Neue Artikel importieren</button>
+      </div>}
   </div>;
   /** One list row; `group` is the group it is shown in (grouped list) or null (one page). */
   function row(item: Article, group: string | null) {
@@ -379,7 +388,10 @@ export default function App() {
     </div>}
     <main className="mx-auto w-full max-w-5xl space-y-3 px-3 py-4 sm:px-6">
       {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Bereits geladene Artikel bleiben sichtbar; Änderungen und Importe sind nicht möglich.</p>}
-      {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}
+      {error && <div role="alert" className="flex items-start gap-2 rounded-lg bg-red-50 py-1 pl-4 pr-1 text-sm text-red-800 ring-1 ring-red-200">
+        <p className="min-w-0 flex-1 py-2">{error}</p>
+        <button type="button" aria-label="Meldung schließen" title="Meldung schließen" onClick={() => setError('')} className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-red-100 sm:size-9"><span aria-hidden="true">×</span></button>
+      </div>}
       {readingList.backend === 'native' && <button type="button" className={`${pager} gap-2`} aria-pressed={showNative} disabled={!online} onClick={toggleNativeView}><BookmarkIcon filled={showNative} />Leseliste</button>}
       <AddReadingListUrl online={online} readingList={readingList} onSaved={refreshList} />
       {showNative ? <form role="search" className="flex gap-2" onSubmit={event => { event.preventDefault(); setPaging(firstPage); setNativeFilters(current => ({ ...current, title: nativeTitle.trim() })); }}>
@@ -401,13 +413,13 @@ export default function App() {
           </div>
         </div>
         {grouping ? <>
-          {grouped.error && <p role="alert" className="mt-2 text-sm text-red-800">{grouped.error}</p>}
+          {grouped.error && <p role="alert" className="mt-2 text-sm text-red-800">{grouped.error} {retry}</p>}
           {grouped.groups && visibleGroups.length === 0 && emptyList}
           {grouped.groups && <GroupedList filters={filters} thresholds={thresholds} invert={!!scoreOptions.active.find(score => score.id === filters.groupScoreId)?.invertColors} groups={grouped.groups} entries={grouped.entries} collapsed={collapsedGroups.collapsed} online={online}
             onToggle={collapsedGroups.toggle} onLoad={grouped.load} renderRow={(item, group) => row(item, group)} />}
           {grouped.truncated && <p className="mt-2 text-sm text-slate-600">Es gibt mehr Gruppen; angezeigt werden die größten. Grenze die Liste mit Filtern weiter ein, um die übrigen zu sehen.</p>}
         </> : <>
-          {list.error && <p role="alert" className="mt-2 text-sm text-red-800">{list.error}</p>}
+          {list.error && <p role="alert" className="mt-2 text-sm text-red-800">{list.error} {retry}</p>}
           {page && page.items.length === 0 && emptyList}
           <ul className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-sm empty:hidden">{page?.items.map(item => row(item, null))}</ul>
           {page && (pageNumber > 1 || page.nextCursor) && <nav aria-label="Seiten" className="mt-3 flex items-center justify-center gap-1.5 text-sm text-slate-700">

@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { article, defaultViews, mockReader, scoreDefinitions, uuid, viewFilters } from '../helpers/reader-mock';
+import { answerConfirm } from '../helpers/confirm';
 
 const row = (page: Page, n: number) => page.locator(`li[data-article-id="${uuid(n)}"]`);
 const rowButton = (page: Page, title: RegExp) => page.getByRole('button', { name: title });
@@ -537,8 +538,8 @@ test.describe('view settings in the filter panel', () => {
     await expect(section(page).getByRole('alert')).toContainText('Nicht gespeichert');
     await expect(viewNames(page)).toHaveText(['Archiv', 'Ungelesen', 'Alle', '★ Favoriten']);
 
-    page.once('dialog', dialog => dialog.accept());
     await section(page).getByRole('button', { name: 'Ansicht löschen' }).click();
+    expect(await answerConfirm(page, 'Löschen')).toContain('Ansicht „Archiv“ löschen?');
     await expect(section(page).getByRole('status')).toHaveText('Ansicht „Archiv“ gelöscht. Die Filter bleiben eingestellt.');
     await expect(viewNames(page)).toHaveText(['Ungelesen', 'Alle', '★ Favoriten']);
     expect(state.views.map(view => view.name)).toEqual(['Ungelesen', 'Alle', '★ Favoriten']);
@@ -938,4 +939,73 @@ test('one button at the start of the filter chips resets every active filter', a
   await expect(reset).toHaveCount(0);
   await expect.poll(() => new URL(page.url()).search).toBe('');
   await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Ungelesen' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test.describe('recovery, empty states and confirmations', () => {
+  test('the error banner can be dismissed', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    await page.route(`**/api/v1/articles/${uuid(1)}`, route => route.request().method() === 'PATCH' ? json(route, { error: { code: 'INTERNAL', message: 'boom', requestId: 'r' } }, 500) : route.fallback());
+    await page.goto('/');
+    await row(page, 1).getByRole('button', { name: 'Favorit', exact: true }).click();
+    const alert = page.getByRole('alert').filter({ hasText: 'Favorit nicht bestätigt' });
+    await expect(alert).toBeVisible();
+    await alert.getByRole('button', { name: 'Meldung schließen' }).click();
+    await expect(alert).toHaveCount(0);
+  });
+
+  test('a failed list request offers a retry', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, articles());
+    await page.route('**/api/v1/articles?**', route => json(route, { error: { code: 'INTERNAL', message: 'boom', requestId: 'r' } }, 500), { times: 1 });
+    await page.goto('/');
+    const alert = page.getByRole('alert');
+    await expect(alert).toBeVisible();
+    await alert.getByRole('button', { name: 'Erneut versuchen' }).click();
+    await expect(page.locator('li[data-article-id]')).toHaveCount(2);
+    await expect(alert).toHaveCount(0);
+  });
+
+  test('an empty list offers ways out: read articles, the start view, an import', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockReader(page, [article(3, { title: 'Dritter Artikel', isRead: true })]);
+    const queries = await recordLists(page);
+    await page.goto('/');
+    const empty = page.getByText('Keine passenden Artikel.').locator('..');
+    await expect(empty.getByRole('button', { name: 'Neue Artikel importieren' })).toBeEnabled();
+    await expect(empty.getByRole('button', { name: 'Zur Startansicht' })).toHaveCount(0);
+    await empty.getByRole('button', { name: 'Auch gelesene zeigen' }).click();
+    await expect(page.locator('li[data-article-id]')).toHaveCount(1);
+    expect(queries.at(-1)!.get('read')).toBe('all');
+    await page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: '★ Favoriten' }).click();
+    await empty.getByRole('button', { name: 'Zur Startansicht' }).click();
+    await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Ungelesen' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('"Fertig" closes the filter panel and returns to the filter button (390px)', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockReader(page, articles());
+    await page.goto('/');
+    const toggle = page.getByRole('button', { name: /^Filter( \d+)?$/ });
+    await toggle.click();
+    await page.locator('#filter-panel').getByRole('button', { name: 'Fertig' }).click();
+    await expect(page.locator('#filter-panel')).toHaveCount(0);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toBeFocused();
+  });
+
+  test('Escape cancels a confirmation: nothing is deleted and the focus returns', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, articles());
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Ansicht bearbeiten' }).click();
+    const remove = page.locator('#filter-panel').getByRole('button', { name: 'Ansicht löschen' });
+    await remove.click();
+    const dialog = page.getByRole('alertdialog', { name: 'Ansicht löschen?' });
+    await expect(dialog.getByRole('button', { name: 'Abbrechen' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(remove).toBeFocused();
+    expect(state.calls.filter(call => call.startsWith('DELETE'))).toEqual([]);
+  });
 });

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { HttpError, mutation, request, safeLink, type Article, type KarakeepState } from '../../lib/api';
+import { useConfirm } from '../../lib/confirm';
 import { BookmarkIcon, ExternalLinkIcon, MailCheckIcon, SendIcon, SparklesIcon, StarIcon, ThumbDownIcon, ThumbUpIcon } from '../../lib/icons';
 import { MenuButton, type MenuEntry } from '../../lib/MenuButton';
 import type { ArticleVote } from '../preferences/VoteChips';
@@ -34,6 +35,7 @@ function rejected(e: unknown, unavailable: string): string {
  * is read when the menu opens.
  */
 export function ArticleMenu({ article, online, busy, withRowActions, onFavorite, onMail, readingList, onNotice, onChanged, className }: Props) {
+  const confirm = useConfirm();
   const [vote, setVote] = useState<ArticleVote | undefined>(undefined);
   const [working, setWorking] = useState(false);
   const pending = useRef(false);
@@ -74,7 +76,7 @@ export function ArticleMenu({ article, online, busy, withRowActions, onFavorite,
     catch (e) {
       const kind = e instanceof HttpError && e.body && typeof e.body === 'object' ? (e.body as { kind?: string }).kind : undefined;
       if (kind !== 'confirmation_required') throw e;
-      if (!window.confirm('Die letzte Anforderung kam eventuell schon beim Anbieter an. Eine Wiederholung sendet den Artikel erneut und kann zusätzliche Kosten verursachen.\n\nTrotzdem erneut anfordern?')) return 'Keine neue Zusammenfassung angefordert.';
+      if (!await confirm({ title: 'Zusammenfassung erneut anfordern?', message: 'Die letzte Anforderung kam eventuell schon beim Anbieter an. Eine Wiederholung sendet den Artikel erneut und kann zusätzliche Kosten verursachen.', confirmLabel: 'Erneut anfordern' })) return 'Keine neue Zusammenfassung angefordert.';
       await send(true);
     }
     onChanged();

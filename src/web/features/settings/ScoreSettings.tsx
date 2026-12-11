@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ScoreDefinitionInput } from '../../../shared/scores';
 import { fallbackCategoryId } from '../../../shared/taxonomy';
 import { mutation, request } from '../../lib/api';
+import { useConfirm } from '../../lib/confirm';
 import { AddButton, archivedBadge, badge, Modal, SectionHeader, SettingHelp } from './settings-ui';
 
 type Score = ScoreDefinitionInput & { id: string; deletedAt: string | null };
@@ -26,6 +27,7 @@ const icon = 'grid size-11 shrink-0 place-items-center rounded-lg border border-
 
 /** Score definitions (create, edit, soft-delete) and per-category prompt overrides. */
 export function ScoreSettings({ online }: { online: boolean }) {
+  const confirm = useConfirm();
   const [items, setItems] = useState<Score[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [error, setError] = useState('');
@@ -139,7 +141,7 @@ export function ScoreSettings({ online }: { online: boolean }) {
             {error && <p role="alert" className="mb-3 text-sm text-red-800">{error}</p>}
             <ScoreForm key={JSON.stringify(item)} initial={item} title={item.name} submitLabel="Bewertung speichern" disabled={!online || busy}
               save={body => save(item.id, body).then(ok => { if (ok) setEditId(null); return ok; })}
-              remove={() => window.confirm(`Bewertung „${item.name}“ löschen? Bisherige Ergebnisse bleiben gespeichert.`) ? save(item.id).then(ok => { if (ok) { setEditId(null); setOpenId(null); } return ok; }) : Promise.resolve(false)}
+              remove={async () => await confirm({ title: 'Bewertung löschen?', message: `Bewertung „${item.name}“ löschen? Bisherige Ergebnisse bleiben gespeichert.`, confirmLabel: 'Löschen', danger: true }) ? save(item.id).then(ok => { if (ok) { setEditId(null); setOpenId(null); } return ok; }) : false}
               onCancel={() => setEditId(null)}
               register={(action, node) => { const key = `${action}:${item.id}`; if (node) controls.current.set(key, node); else controls.current.delete(key); }} />
           </Modal>}

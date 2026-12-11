@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { mutation, request } from '../../lib/api';
+import { useConfirm } from '../../lib/confirm';
 import { describeFilters, sameFilters, type Filters, type ReaderView } from './filters';
 
 const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
@@ -18,6 +19,7 @@ type Props = {
  * (the first view is the start view) or delete it; and save the current filters as a new view.
  */
 export function ViewSettings({ filters, views, current, online, scores, onSaved }: Props) {
+  const confirm = useConfirm();
   const [name, setName] = useState(current?.name ?? '');
   const [newName, setNewName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -56,8 +58,8 @@ export function ViewSettings({ filters, views, current, online, scores, onSaved 
       return to === 0 ? `„${current.name}“ ist jetzt die Startansicht.` : 'Reihenfolge gespeichert.';
     });
   }
-  function remove() {
-    if (!current || !window.confirm(`Ansicht „${current.name}“ löschen?`)) return;
+  async function remove() {
+    if (!current || !await confirm({ title: 'Ansicht löschen?', message: `Ansicht „${current.name}“ löschen? Die Filter bleiben eingestellt.`, confirmLabel: 'Löschen', danger: true })) return;
     void run(async () => {
       await request(`/api/v1/reader-views/${encodeURIComponent(current.id)}`, mutation('DELETE', {}));
       onSaved(null);
@@ -84,7 +86,7 @@ export function ViewSettings({ filters, views, current, online, scores, onSaved 
         <span className="flex items-center gap-1">
           <button type="button" aria-label="In der Leiste nach links" title="Nach links" disabled={locked || index <= 0} onClick={() => move(index - 1)} className={icon}>←</button>
           <button type="button" aria-label="In der Leiste nach rechts" title="Nach rechts" disabled={locked || index < 0 || index >= views.length - 1} onClick={() => move(index + 1)} className={icon}>→</button>
-          <button type="button" aria-label="Ansicht löschen" title="Löschen" disabled={locked} onClick={remove} className={`${icon} text-red-700`}>✕</button>
+          <button type="button" aria-label="Ansicht löschen" title="Löschen" disabled={locked} onClick={() => void remove()} className={`${icon} text-red-700`}>✕</button>
         </span>
       </form>
       <p className="text-xs text-slate-500">

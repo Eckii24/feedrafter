@@ -11,6 +11,8 @@
   --color-brand-900: #12312a;
   /* Cards, rows, fields and panels. Not `white`: `text-white` stays white in both themes. */
   --color-surface: #fff;
+  /* Secondary text: a bit darker than Tailwind's slate-500, so it keeps 4.5:1 on white and on slate-50/100/200. */
+  --color-slate-500: oklch(51% 0.046 257.417);
   /* Solid fills with white text (primary buttons, pressed toggles). Stay dark green in both themes. */
   --color-primary: #1f5a43;
   --color-primary-hover: #173d34;

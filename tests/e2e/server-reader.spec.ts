@@ -7,6 +7,7 @@ import { createDatabase } from '../../src/server/kernel/db/client.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
+import { answerConfirm } from '../helpers/confirm';
 
 const docker = (...args: string[]) => execFileSync('docker', ['--host', 'unix:///var/run/docker.sock', ...args], { encoding: 'utf8' }).trim();
 
@@ -145,8 +146,8 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
       await expect(section.getByRole('button', { name: new RegExp(`^Renamed ${kind}`) })).toBeVisible();
       await renamed.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
       const again = page.getByRole('dialog', { name: `${noun} bearbeiten: Renamed ${kind}` });
-      if (kind === 'category') page.once('dialog', dialog => void dialog.accept());
       await again.getByRole('button', { name: 'Archivieren', exact: true }).click();
+      if (kind === 'category') await answerConfirm(page, 'Archivieren');
       await expect(again).toHaveCount(0);
       if (kind === 'tag') {
         // Archived tags are hidden by default: the row leaves the list and the focus moves to the heading.

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { article, mockReader, uuid, type ReaderMock } from '../helpers/reader-mock';
+import { answerConfirm } from '../helpers/confirm';
 
 const rows = (page: Page) => page.locator('li[data-article-id]');
 const select = async (page: Page, title: string) => rows(page).filter({ hasText: title }).getByRole('checkbox', { name: 'Auswählen' }).check();
@@ -60,8 +61,8 @@ test('bulk summary asks first and skips articles that already have one; bulk Kar
   await startSelecting(page);
   await bar(page).getByRole('button', { name: 'Alle auswählen' }).click();
   const summarize = bar(page).getByRole('button', { name: 'Zusammenfassen (3)' });
-  page.once('dialog', dialog => { expect(dialog.message()).toContain('3 Artikel'); void dialog.accept(); });
   await summarize.click();
+  expect(await answerConfirm(page, 'Anfordern')).toContain('3 Artikel');
   await expect(page.getByRole('status').filter({ hasText: '3 Artikel: Zusammenfassung angefordert.' })).toBeVisible();
   expect(state.calls.filter(call => call.startsWith('POST') && call.endsWith('/summary'))).toHaveLength(3);
 

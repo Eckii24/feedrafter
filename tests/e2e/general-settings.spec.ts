@@ -244,3 +244,15 @@ test('signal strengths: all eight load, a sign error stays local, a save sends t
   expect(patches).toEqual([{ weights: { target: 5, article: 3, summaryOpened: 0, contentOpened: 0.25, favorite: 1, karakeep: 1.5, mail: 1.5, skip: -2 } }]);
   await expect(form.getByRole('spinbutton', { name: 'Gelesen ohne Öffnen' })).toHaveValue('-2');
 });
+
+test('390px: the settings tabs stay on one row that scrolls sideways; the selected tab is in view', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockSettingsApi(page);
+  await page.goto('/#settings/processing');
+  const tabs = page.getByRole('tab');
+  await expect(tabs).toHaveCount(5);
+  const tops = await tabs.evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expect(page.getByRole('tab', { name: 'KI & Limits' })).toBeInViewport({ ratio: 1 });
+});

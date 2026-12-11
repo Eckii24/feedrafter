@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { ActionBar } from '../../lib/ActionBar';
 import { HttpError, mutation, request, type Article } from '../../lib/api';
+import { useConfirm } from '../../lib/confirm';
 import { message } from './data';
 import { BookmarkIcon, MailIcon, MailOpenIcon, SendIcon, SparklesIcon, StarIcon, XIcon } from '../../lib/icons';
 import type { ReadingListApi } from '../reading-list/useReadingList';
@@ -39,6 +40,7 @@ const count = (n: number) => n === 1 ? '1 Artikel' : `${n} Artikel`;
  * Each action skips articles it does not apply to (already sent mail, summary present, no Karakeep URL).
  */
 export function BulkBar({ articles, shown, online, readingList, onSelectAll, onSelectNone, onExit, onPatch, onDone, onError }: Props) {
+  const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const allFavorite = articles.length > 0 && articles.every(item => item.isFavorite);
   const mailable = articles.filter(item => item.mailState !== 'sent');
@@ -87,8 +89,8 @@ export function BulkBar({ articles, shown, online, readingList, onSelectAll, onS
     const done = results.filter(r => r.status === 'fulfilled' && r.value).length;
     return outcome(done, toSave.length - done, readingList.backend === 'native' ? 'in der Leseliste gespeichert' : 'an Karakeep übergeben und als gelesen markiert');
   }, 'Leseliste nicht bestätigt');
-  const summarize = () => {
-    if (!window.confirm(`Für ${count(toSummarize.length)} eine Zusammenfassung anfordern?\n\nDie Texte werden an den konfigurierten KI-Anbieter gesendet; das kann Kosten verursachen.`)) return;
+  const summarize = async () => {
+    if (!await confirm({ title: 'Zusammenfassungen anfordern?', message: `Für ${count(toSummarize.length)} eine Zusammenfassung anfordern?\n\nDie Texte werden an den konfigurierten KI-Anbieter gesendet; das kann Kosten verursachen.`, confirmLabel: 'Anfordern' })) return;
     void run(async () => {
       const results = await each(toSummarize, item => request(`/api/v1/articles/${encodeURIComponent(item.id)}/summary`, mutation('POST', {})));
       const reason = (r: PromiseSettledResult<unknown>) => r.status === 'rejected' && r.reason instanceof HttpError && r.reason.body && typeof r.reason.body === 'object' ? (r.reason.body as { kind?: string }).kind : undefined;
@@ -115,7 +117,7 @@ export function BulkBar({ articles, shown, online, readingList, onSelectAll, onS
     <Action label={allFavorite ? 'Favorit entfernen' : 'Favorit'} icon={<StarIcon filled={allFavorite} />} disabled={disabled} onClick={() => void setFavorite()} />
     <Action label={allMail ? 'Mail entfernen' : 'Für Mail'} icon={<SendIcon />} disabled={disabled || mailable.length === 0} onClick={() => void setMail()} />
     {readingList.available && <Action label={`Zur Leseliste${toSave.length ? ` (${toSave.length})` : ''}`} icon={<BookmarkIcon />} disabled={disabled || toSave.length === 0} onClick={() => void saveToReadingList()} />}
-    <Action label={`Zusammenfassen${toSummarize.length ? ` (${toSummarize.length})` : ''}`} icon={<SparklesIcon />} disabled={disabled || toSummarize.length === 0} onClick={summarize} />
+    <Action label={`Zusammenfassen${toSummarize.length ? ` (${toSummarize.length})` : ''}`} icon={<SparklesIcon />} disabled={disabled || toSummarize.length === 0} onClick={() => void summarize()} />
     <Action label="Auswahl beenden" icon={<XIcon />} disabled={busy} onClick={onExit} />
   </ActionBar>;
 }

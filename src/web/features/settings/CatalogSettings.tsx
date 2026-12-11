@@ -2,6 +2,7 @@ import { signalCount, signedPreference } from '../../lib/format';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { fallbackCategoryId } from '../../../shared/taxonomy';
 import { mutation, request } from '../../lib/api';
+import { useConfirm } from '../../lib/confirm';
 import { loadPreferences, type Preference } from '../preferences/preferences';
 import { changedParts, clearParts, parseOffset, type CatalogDraft } from './settings-logic';
 import { archivedBadge, catalogError, CreateForm, decimal, Fact, field, input, Modal, NoteText, offlineNotice, offsetError, primary, protectedBadge, SectionHeader, secondary, SortSelect, useCatalogWrites, type ShowArticles } from './settings-ui';
@@ -33,6 +34,7 @@ const categorySortText: Record<CategorySort, string> = { name: 'Name', articles:
 const collator = new Intl.Collator('de', { sensitivity: 'base' });
 
 function CategorySection({ online, revision, openId, onOpen, onShowArticles }: SectionProps & { revision: number }) {
+  const confirm = useConfirm();
   const [items, setItems] = useState<Category[]>([]);
   const [prefs, setPrefs] = useState<Record<string, Preference>>({});
   const [loadError, setLoadError] = useState('');
@@ -107,8 +109,8 @@ function CategorySection({ online, revision, openId, onOpen, onShowArticles }: S
       return `Kategorie „${label}“ gespeichert.`;
     }, { id: item.id, focus: ok => document.getElementById(ok ? editButton(item.id) : nameField(item.id)) });
   }
-  const archive = (item: Category) => {
-    if (!window.confirm(`Kategorie „${item.label}“ archivieren? Sie wird dann nicht mehr vergeben; bisherige Zuordnungen bleiben.`)) return;
+  const archive = async (item: Category) => {
+    if (!await confirm({ title: 'Kategorie archivieren?', message: `Kategorie „${item.label}“ archivieren? Sie wird dann nicht mehr vergeben; bisherige Zuordnungen bleiben.`, confirmLabel: 'Archivieren', danger: true })) return;
     void write(async () => { await request(path(item.id), mutation('PATCH', { archived: true })); setEditId(null); return `Kategorie „${item.label}“ archiviert.`; },
       { id: `${item.id}:actions`, focus: () => document.getElementById(editButton(item.id)) });
   };
@@ -168,7 +170,7 @@ function CategorySection({ online, revision, openId, onOpen, onShowArticles }: S
               <div className="flex flex-row-reverse flex-wrap justify-start gap-2">
                 <button type="submit" disabled={locked || !dirty} className={primary}>Speichern</button>
                 <button type="button" onClick={() => close(item.id)} className={secondary}>Abbrechen</button>
-                {!fallback && !item.archivedAt && <button type="button" disabled={locked} onClick={() => archive(item)} className={`${secondary} mr-auto text-red-800`}>Archivieren</button>}
+                {!fallback && !item.archivedAt && <button type="button" disabled={locked} onClick={() => void archive(item)} className={`${secondary} mr-auto text-red-800`}>Archivieren</button>}
               </div>
             </form>
           </Modal>}

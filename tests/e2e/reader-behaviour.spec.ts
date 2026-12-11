@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { article, mockReader, scoreDefinitions, uuid } from '../helpers/reader-mock';
 import { menuAction, menuButton, openHistory, toggleRaw } from '../helpers/reader-ui';
+import { answerConfirm } from '../helpers/confirm';
 
 const first = uuid(1);
 const row = (page: Page, n: number) => page.locator(`li[data-article-id="${uuid(n)}"]`);
@@ -70,12 +71,10 @@ test.describe('reader behaviour', () => {
     });
     await page.goto('/');
     await open(page, /Erster Artikel/);
-    const dialog = page.waitForEvent('dialog');
     await menuAction(page, 'Zusammenfassung neu anfordern');
-    const asked = await dialog;
-    expect(asked.message()).toContain('Wiederholung');
+    await expect(page.getByRole('alertdialog')).toContainText('Wiederholung');
     expect(requests).toEqual([{}]);
-    await asked.accept();
+    await answerConfirm(page, 'Erneut anfordern');
     await expect.poll(() => requests).toEqual([{}, { confirmRetry: true }]);
     await expect(row(page, 1).getByRole('status').filter({ hasText: 'Zusammenfassung angefordert.' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toContainText('Zusammenfassung wird erstellt');

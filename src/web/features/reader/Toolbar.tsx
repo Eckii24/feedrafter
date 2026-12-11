@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { sameFilters, type Filters, type ReaderView, type ScoreOption, type Source } from './data';
 import { PencilIcon, SlidersIcon } from '../../lib/icons';
 import { MultiSelect } from './MultiSelect';
@@ -26,6 +26,7 @@ const choices = (items: TagRef[], selected: string[]) => items.filter(item => !i
 export function Toolbar({ filters, views, viewId, online, sources, tags, categories, scores, status, onChange, onSelectView, onViewsChanged }: Props) {
   const [titleDraft, setTitleDraft] = useState(filters.title);
   const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   // A view or a reset can change the title from outside; the field follows.
   useEffect(() => { setTitleDraft(draft => draft.trim() === filters.title ? draft : filters.title); }, [filters.title]);
   // Search applies after a short pause; typing never triggers a request per keystroke.
@@ -68,7 +69,7 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
     <div className="flex items-center gap-2">
       <input type="search" aria-label="Titel suchen" maxLength={200} value={titleDraft} onChange={event => setTitleDraft(event.target.value)} placeholder="Titel suchen…"
         className={`${field} flex-1`} />
-      <button type="button" aria-expanded={open} aria-controls="filter-panel" onClick={() => setOpen(value => !value)}
+      <button ref={toggle} type="button" aria-expanded={open} aria-controls="filter-panel" onClick={() => setOpen(value => !value)}
         className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 sm:min-h-9">
         <SlidersIcon />Filter{activeCount > 0 && <span className="rounded-full bg-primary px-1.5 text-xs text-white">{activeCount}</span>}
       </button>
@@ -123,7 +124,11 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
           <option value="">Alle</option><option value="with">Mit Feedback</option><option value="without">Ohne Feedback</option>
         </select>
       </label>
-      <p className="col-span-2 text-xs text-slate-500 sm:col-span-4">Mehrere Quellen, Schlagwörter oder Kategorien sind Alternativen (oder). Verschiedene Filter schränken gemeinsam ein (und).</p>
+      <p className="col-span-2 text-xs text-slate-600 sm:col-span-4">Mehrere Quellen, Schlagwörter oder Kategorien sind Alternativen (oder). Verschiedene Filter schränken gemeinsam ein (und).</p>
+      <div className="col-span-2 flex justify-end sm:col-span-4">
+        <button type="button" aria-controls="filter-panel" onClick={() => { setOpen(false); toggle.current?.focus(); }}
+          className="min-h-11 rounded-lg bg-primary px-4 text-sm font-medium text-white hover:bg-primary-hover sm:min-h-9">Fertig</button>
+      </div>
     </div>}
     {chips.length > 0 && <div className="flex items-start gap-2">
       <button type="button" onClick={() => onChange(resetAll)} aria-label="Alle Filter zurücksetzen"
