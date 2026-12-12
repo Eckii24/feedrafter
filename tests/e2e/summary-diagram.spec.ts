@@ -41,6 +41,11 @@ test('sequence diagrams with longer labels render in the dark theme too', async 
   await summary.screenshot({ path: 'test-results/summary-diagram-dark.png' });
 });
 
+test('several diagrams in one summary each render', async ({ page }) => {
+  const { summary } = await openSummary(page, '**Architektur**\n\n```mermaid\nflowchart LR\n  A["Client"] --> B["Server"]\n```\n\n**Ablauf**\n\n```mermaid\nsequenceDiagram\n  Client->>Server: Anfrage\n  Server-->>Client: Antwort\n```');
+  await expect(summary.getByRole('img', { name: 'Diagramm zur Zusammenfassung' })).toHaveCount(2, { timeout: 15000 });
+});
+
 test('an invalid mermaid block falls back to its source', async ({ page }) => {
   const { summary } = await openSummary(page, '```mermaid\nflowchart LR\n  A -->\n```');
   await expect(summary.getByText('Das Diagramm konnte nicht dargestellt werden')).toBeVisible({ timeout: 15000 });
