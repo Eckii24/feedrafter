@@ -28,6 +28,8 @@ describe('HTTP security and contracts', () => {
       expect(shell.headers['content-security-policy']).toContain("script-src 'self'");
       expect(shell.headers['content-security-policy']).toContain('frame-src https://www.youtube-nocookie.com;');
       expect(shell.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+      // Summary diagrams are shown as blob: images; nothing else may load from blob: or data:.
+      expect(shell.headers['content-security-policy']).toContain("img-src 'self' blob:;");
       expect((await app.inject({ url: '/api/v1/not-a-route', headers: { host: 'localhost:3000' } })).statusCode).toBe(404);
       const health = await app.inject({ url: '/api/v1/health/live', headers: { host: 'localhost:3000' } });
       expect(health.statusCode).toBe(200);

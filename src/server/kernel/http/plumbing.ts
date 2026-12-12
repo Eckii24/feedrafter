@@ -64,7 +64,7 @@ export type EventHub = ReturnType<typeof createEventHub>;
 export function registerSecurityHooks(app: FastifyInstance, deps: { origin: string; extraOrigins?: string[] }) {
   const allowedOrigins = [deps.origin, ...(deps.extraOrigins ?? [])].map(item => { const url = new URL(item); return { origin: url.origin, host: url.host.toLowerCase() }; });
   app.addHook('onRequest', async (request, reply) => {
-    reply.header('content-security-policy', "default-src 'self'; script-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'").header('referrer-policy', 'no-referrer').header('x-content-type-options', 'nosniff');
+    reply.header('content-security-policy', "default-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' blob:; frame-src https://www.youtube-nocookie.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'").header('referrer-policy', 'no-referrer').header('x-content-type-options', 'nosniff');
     // The Host header picks one of the allowed origins; an Origin header must then be exactly that one.
     const host = request.headers.host?.toLowerCase();
     const expected = allowedOrigins.find(item => item.host === host);

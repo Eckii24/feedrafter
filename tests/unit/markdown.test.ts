@@ -110,3 +110,27 @@ describe('parseMarkdown inline', () => {
     expect(inline('\\*kein Stern\\*')).toEqual([{ type: 'text', text: '*kein Stern*' }]);
   });
 });
+
+describe('parseMarkdown fenced code blocks', () => {
+  it('reads a mermaid block between other blocks, keeping its lines and indentation verbatim', () => {
+    const blocks = parse('**TL;DR:** Kurz.\n\n```mermaid\nflowchart LR\n  A["**nicht fett**"] --> B\n\n  B --> C\n```\n- Punkt');
+    expect(blocks.map(block => block.type)).toEqual(['paragraph', 'code', 'list']);
+    expect(blocks[1]).toEqual({ type: 'code', lang: 'mermaid', text: 'flowchart LR\n  A["**nicht fett**"] --> B\n\n  B --> C' });
+  });
+
+  it('accepts tildes, longer fences, an unnamed language and upper case; a shorter or other fence does not close', () => {
+    expect(parse('~~~~ Mermaid\na\n~~~\n```\nb\n~~~~')).toEqual([{ type: 'code', lang: 'mermaid', text: 'a\n~~~\n```\nb' }]);
+    expect(parse('```\nx\n```')).toEqual([{ type: 'code', lang: '', text: 'x' }]);
+  });
+
+  it('ends a list at a fence inside an item and removes the fence indentation from the block', () => {
+    const blocks = parse('- Ablauf:\n  ```mermaid\n  flowchart TD\n    A --> B\n  ```\n- weiter');
+    expect(blocks.map(block => block.type)).toEqual(['list', 'code', 'list']);
+    expect(blocks[1]).toEqual({ type: 'code', lang: 'mermaid', text: 'flowchart TD\n  A --> B' });
+  });
+
+  it('runs an unclosed fence to the end and leaves inline backtick runs alone', () => {
+    expect(parse('Text\n```mermaid\nflowchart LR')).toEqual([{ type: 'paragraph', content: [{ type: 'text', text: 'Text' }] }, { type: 'code', lang: 'mermaid', text: 'flowchart LR' }]);
+    expect(parse('Ein ```inline``` Stück')[0]?.type).toBe('paragraph');
+  });
+});

@@ -1,7 +1,8 @@
 /**
  * Small, forgiving Markdown parser for summaries. Pure: text in, a typed tree out, so React renders elements
  * and no HTML string is ever built. Supported: paragraphs, headings (#–###), nested ordered and unordered lists
- * (by indentation), **bold**, *italic* / _italic_, `code` and [text](url). Everything else stays plain text,
+ * (by indentation), fenced code blocks (``` or ~~~, with an optional language such as `mermaid`), **bold**,
+ * *italic* / _italic_, `code` and [text](url). Everything else stays plain text,
  * so legacy plain-text summaries read as before (line breaks are kept).
  */
 export type Inline =
@@ -15,18 +16,28 @@ export type List = { ordered: boolean; items: ListItem[] };
 export type Block =
   | { type: 'paragraph'; content: Inline[] }
   | { type: 'heading'; level: 1 | 2 | 3; content: Inline[] }
-  | { type: 'list'; list: List };
+  | { type: 'list'; list: List }
+  | { type: 'code'; lang: string; text: string };
 
 /** Maps a link target to a safe href, or null when it must not become a link (e.g. `javascript:`). */
 export type LinkPolicy = (url: string) => string | null;
 
 type DraftList = { ordered: boolean; items: { text: string; children: DraftList | null }[] };
-type Draft = { type: 'paragraph' | 'heading'; level: 1 | 2 | 3; text: string } | { type: 'list'; list: DraftList };
+type Draft = { type: 'paragraph' | 'heading'; level: 1 | 2 | 3; text: string } | { type: 'list'; list: DraftList } | { type: 'code'; lang: string; text: string };
 
 const itemPattern = /^([ \t]*)([-*+]|\d+\.)[ \t]+(\S.*)$/;
 const headingPattern = /^ {0,3}(#{1,6})[ \t]+(\S.*)$/;
+/** Opening fence: 3+ backticks or tildes, then an optional language word; the info string of a backtick fence has no backtick. */
+const fencePattern = /^([ \t]*)(`{3,}|~{3,})[ \t]*([\w+-]*)[^`]*$/;
 /** Columns of leading whitespace; a tab counts as one 4-space level. */
 const indentOf = (line: string) => [...(/^[ \t]*/.exec(line)?.[0] ?? '')].reduce((sum, char) => sum + (char === '\t' ? 4 : 1), 0);
+
+/** Removes up to `columns` of leading whitespace (the fence's own indentation) from a line inside the block. */
+function dedent(line: string, columns: number): string {
+  let at = 0;
+  for (let used = 0; at < line.length && used < columns && (line[at] === ' ' || line[at] === '\t'); at += 1) used += line[at] === '\t' ? 4 : 1;
+  return line.slice(at);
+}
 
 export function parseMarkdown(source: string, link: LinkPolicy): Block[] {
   const drafts: Draft[] = [];
@@ -35,12 +46,29 @@ export function parseMarkdown(source: string, link: LinkPolicy): Block[] {
   let stack: { indent: number; list: DraftList }[] = [];
   let last: DraftList['items'][number] | null = null;
   let afterBlank = false;
+  // An open fenced block: its fence, the indentation removed from its lines, and the lines so far.
+  let fence: { marker: string; indent: number; lang: string; lines: string[] } | null = null;
   const flush = () => {
     if (paragraph.length) drafts.push({ type: 'paragraph', level: 1, text: paragraph.join('\n') });
     paragraph = [];
   };
   for (const raw of source.replace(/\r\n?/g, '\n').split('\n')) {
     const line = raw.trimEnd();
+    if (fence) {
+      const close = line.trim();
+      if (close.length >= fence.marker.length && close === close[0]!.repeat(close.length) && close[0] === fence.marker[0]) {
+        drafts.push({ type: 'code', lang: fence.lang, text: fence.lines.join('\n') });
+        fence = null;
+      } else fence.lines.push(dedent(line, fence.indent));
+      continue;
+    }
+    const opening = fencePattern.exec(line);
+    if (opening) {
+      // A fence may sit inside a list item; it ends the list either way, since the block renders on its own.
+      flush(); stack = []; last = null; afterBlank = false;
+      fence = { marker: opening[2]!, indent: indentOf(line), lang: opening[3]!.toLowerCase(), lines: [] };
+      continue;
+    }
     if (!line.trim()) { flush(); afterBlank = true; continue; }
     const wasBlank = afterBlank;
     afterBlank = false;
@@ -86,8 +114,11 @@ export function parseMarkdown(source: string, link: LinkPolicy): Block[] {
     paragraph.push(line.trim());
   }
   flush();
+  // An unclosed fence runs to the end, as in CommonMark.
+  if (fence) drafts.push({ type: 'code', lang: fence.lang, text: fence.lines.join('\n') });
   const convert = (list: DraftList): List => ({ ordered: list.ordered, items: list.items.map(entry => ({ content: parseInline(entry.text, link), children: entry.children && convert(entry.children) })) });
-  return drafts.map((draft): Block => draft.type === 'list' ? { type: 'list', list: convert(draft.list) }
+  return drafts.map((draft): Block => draft.type === 'code' ? draft
+    : draft.type === 'list' ? { type: 'list', list: convert(draft.list) }
     : draft.type === 'heading' ? { type: 'heading', level: draft.level, content: parseInline(draft.text, link) }
     : { type: 'paragraph', content: parseInline(draft.text, link) });
 }

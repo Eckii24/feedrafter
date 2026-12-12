@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { safeLink } from '../../lib/api';
 import { parseMarkdown, type Inline, type List } from './markdown-parser';
+import { CodeBlock, MermaidDiagram } from './MermaidDiagram';
 
 // Tailwind ships no typography plugin and its reset removes bullets and indent, so the prose is styled here.
 const bullets = ['list-disc', 'list-[circle]', 'list-[square]'];
@@ -34,13 +35,17 @@ function ListView({ list, depth }: { list: List; depth: number }) {
   </Tag>;
 }
 
-/** Summary text as React elements (no HTML string, no `dangerouslySetInnerHTML`); links only via `safeLink`. */
+/**
+ * Summary text as React elements (no HTML string, no `dangerouslySetInnerHTML`); links only via `safeLink`.
+ * Mermaid blocks become diagrams shown as images (see `MermaidDiagram`).
+ */
 export function Markdown({ text }: { text: string }) {
   const blocks = useMemo(() => parseMarkdown(text, safeLink), [text]);
   return <div className="space-y-2 break-words text-[0.95rem] leading-relaxed text-slate-900">
     {blocks.map((block, index) => {
       if (block.type === 'list') return <ListView key={index} list={block.list} depth={0} />;
       if (block.type === 'paragraph') return <p key={index}>{inline(block.content)}</p>;
+      if (block.type === 'code') return block.lang === 'mermaid' ? <MermaidDiagram key={index} source={block.text} /> : <CodeBlock key={index} text={block.text} />;
       const [Tag, style] = headings[block.level];
       return <Tag key={index} className={style}>{inline(block.content)}</Tag>;
     })}
