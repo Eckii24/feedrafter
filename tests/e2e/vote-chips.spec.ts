@@ -198,10 +198,10 @@ test('an outside click closes the panel and still reaches a control that moves u
   await chip(page, 'Kategorie', 'Technik').click();
   await expect(panel(page, 'Kategorie', 'Technik')).toBeVisible();
   // The control sits below the panel: one click must both close the panel and press it.
-  const raw = page.locator('summary', { hasText: /^Rohtext$/ });
+  const raw = page.locator('summary', { hasText: /^Text$/ });
   await raw.click();
   await expect(panel(page, 'Kategorie', 'Technik')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Rohtext' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Text', exact: true })).toBeVisible();
 });
 
 test('"Liste nach … filtern" applies and removes the source, category and tag filter through the list callback', async ({ page }) => {

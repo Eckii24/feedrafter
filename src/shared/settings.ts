@@ -1,4 +1,4 @@
-export const modelRoleNames = ["quality", "category", "tags", "scores", "extraction_agent", "context_reduction", "summary", "chat", "transcription"] as const;
+export const modelRoleNames = ["quality", "category", "tags", "scores", "extraction_agent", "context_reduction", "summary", "formatting", "chat", "transcription"] as const;
 export const usageBuckets = ["automatic", "interactive", "classifier", "transcription"] as const;
 export type UsageBucket = typeof usageBuckets[number];
 export type BudgetSettings = { bucket: UsageBucket; dailyRequests: number | null; concurrency: number | null; dailyAudioSeconds: number | null };

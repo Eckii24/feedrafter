@@ -9,7 +9,7 @@ import { buildHttpApp, type HttpDependencies } from './http/app.js';
 import { ceilingsByBucket, type ServeConfig } from './kernel/config/config.js';
 
 const RETRY_MS = 3000;
-type QueueDependencies = Pick<HttpDependencies, 'imports' | 'karakeep' | 'scoreAdmission' | 'retryScore' | 'retryPipeline' | 'reclassify' | 'processArticles' | 'retryPreparation' | 'summaries'>;
+type QueueDependencies = Pick<HttpDependencies, 'imports' | 'karakeep' | 'scoreAdmission' | 'retryScore' | 'retryPipeline' | 'reclassify' | 'processArticles' | 'retryPreparation' | 'summaries' | 'prepareBookmark'>;
 
 /** One attach attempt: starts the queue and builds its handlers, or stops whatever it started. */
 async function attachQueue(config: ServeConfig, database: ReturnType<typeof createDatabase>): Promise<{ boss: PgBoss; dependencies: QueueDependencies }> {

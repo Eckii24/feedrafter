@@ -74,7 +74,7 @@ export function registerModelRoutes(app: FastifyInstance, deps: ModelRouteDepend
     if (!deps.runtime || !processingEnabled()) return result;
     const state = await deps.runtime();
     const served = (role: ModelRole) => isServedValue(role, primaryOf(rows.get(role)));
-    const processing = modelRoleNames.filter(role => role !== 'summary' && modelRolePolicies[role].kind !== null);
+    const processing = modelRoleNames.filter(role => !modelRolePolicies[role].nullable && modelRolePolicies[role].kind !== null);
     // The worker refuses to start unless all five hold the pins; restarting helps once every one does.
     if (state.workerRefused && processing.every(served)) for (const role of processing) result.add(role);
     if (state.summariesMissing && served('summary')) result.add('summary');

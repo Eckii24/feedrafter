@@ -60,7 +60,9 @@ describe('usage migration', () => {
       }
       // Only the seeded JEV daily cap (2000) is cleared by 0012; every other budget is preserved.
       expect((await database.pool.query('select * from budget_settings order by bucket')).rows).toEqual(budgets.map(row => row.bucket === 'classifier' && row.daily_requests === 2000 ? { ...row, daily_requests: null } : row));
-      expect((await database.pool.query('select * from model_roles order by role')).rows).toEqual(roles);
+      // 0036 only adds the unset formatting role; every existing role is preserved.
+      const formattingRole = { role: 'formatting', provider: null, model: null, fallback_provider: null, fallback_model: null };
+      expect((await database.pool.query('select * from model_roles order by role')).rows).toEqual([...roles, formattingRole].sort((a, b) => a.role < b.role ? -1 : 1));
       // 0019 adds a neutral category offset; the rest of every category row is untouched.
       const migratedCategories = (await database.pool.query('select * from categories order by id')).rows;
       expect(migratedCategories.every(row => row.manual_offset === 0)).toBe(true);
@@ -140,10 +142,10 @@ describe('usage migration', () => {
     const other = await createUsageDatabase();
     try {
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(33);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(37);
       expect((await other.pool.query("select column_name from information_schema.columns where table_name='usage_ledger' and column_name='owner_token'")).rowCount).toBe(1);
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(33);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(37);
     } finally { await other.dispose(); }
   }, 30000);
 });

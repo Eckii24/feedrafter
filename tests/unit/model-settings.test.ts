@@ -32,7 +32,7 @@ describe('modelOptions and editability', () => {
   });
 
   it('is editable only where there is more than one acceptable value', () => {
-    expect(modelRoleNames.filter(isRoleEditable)).toEqual(['summary']);
+    expect(modelRoleNames.filter(isRoleEditable)).toEqual(['summary', 'formatting']);
   });
 
   it('labels every option in German with the model name', () => {

@@ -3,7 +3,7 @@ import type pg from 'pg';
 import { servedModels } from '../../../../shared/model-settings.js';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Database } from '../../../kernel/db/client.js';
-import { appSettings, articleContents, articles, articleSummaries, importContexts, processingTasks } from '../../../kernel/db/schema/index.js';
+import { appSettings, articleContents, articleFormattedContents, articles, articleSummaries, importContexts, processingTasks } from '../../../kernel/db/schema/index.js';
 import { SummaryStore } from './summary-store.js';
 import { summarizeArticle } from '../application/summarize-article.js';
 import { UsageAbortError, UsageAttemptError } from '../../../kernel/ai/usage-service.js';
@@ -118,10 +118,13 @@ export class SummaryJobs {
     const [content] = await this.db.select().from(articleContents).where(eq(articleContents.articleId, claimed.articleId));
     if (!article || !content || content.revision !== article.revision || !isSummarizableContentQuality(content.quality)) return settle('needs_input', 'content_missing');
     const { prompt } = await new SummarySettings(this.db).get();
+    // The formatted text of the same revision is the better input; the raw text otherwise.
+    const [formatted] = await this.db.select({ text: articleFormattedContents.text }).from(articleFormattedContents)
+      .where(and(eq(articleFormattedContents.articleId, claimed.articleId), eq(articleFormattedContents.contentRevision, content.revision)));
     let outcome: Awaited<ReturnType<typeof summarizeArticle>>;
     try {
       outcome = await summarizeArticle({ articleId: claimed.articleId, taskId, executionToken: token, generation: claimed.generation, contentRevision: content.revision,
-        title: article.title, content: content.text, quality: content.quality, limitation: content.limitation, prompt, bucket: summaryBucket(claimed.result), generator: this.generator(), signal: this.controller.signal }, this.ai);
+        title: article.title, content: formatted?.text ?? content.text, quality: content.quality, limitation: content.limitation, prompt, bucket: summaryBucket(claimed.result), generator: this.generator(), signal: this.controller.signal }, this.ai);
     } catch (error) {
       if (error instanceof UsageAbortError) return settle('failed', 'cancelled_before_dispatch');
       if (error instanceof UsageAttemptError) {
@@ -162,7 +165,12 @@ export async function requestNextManualSummary(db: Database): Promise<void> {
     .where(and(eq(importContexts.kind, 'manual'), inArray(articleContents.quality, summarizableContentQualities),
       sql`exists (select 1 from ${processingTasks} where article_id = ${articles.id} and action = 'category')`,
       sql`not exists (select 1 from ${processingTasks} where article_id = ${articles.id} and action = 'summary')`,
-      sql`not exists (select 1 from ${articleSummaries} where article_id = ${articles.id})`))
+      sql`not exists (select 1 from ${articleSummaries} where article_id = ${articles.id})`,
+      // A bookmarked article waits for its formatting (the formatting worker asks afterwards); a failed one uses the raw text.
+      sql`(not exists (select 1 from reading_list_items r where r.article_id = ${articles.id} and r.archived_at is null)
+        or exists (select 1 from ${articleFormattedContents} f where f.article_id = ${articles.id} and f.content_revision = ${articles.contentRevision})
+        or exists (select 1 from ${processingTasks} t where t.article_id = ${articles.id} and t.action = 'format' and t.state in ('failed', 'needs_input', 'superseded')
+          and (t.result->>'contentRevision')::int = ${articles.contentRevision}))`))
     .orderBy(articles.importedAt, articles.id).limit(1);
   if (next) await new SummaryRequests(db).request(next.id, { automatic: true, onlyIfNoSummary: true });
 }

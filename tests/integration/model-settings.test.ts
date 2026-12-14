@@ -64,7 +64,7 @@ describe('GET /api/v1/settings/models', () => {
       for (const role of ['extraction_agent', 'chat', 'transcription']) {
         expect(list.find(entry => entry.role === role)).toEqual({ ...base, role, kind: null, provider: null, model: null, used: false, editable: false, nullable: true, supported: true, defaultValue: null, options: [] });
       }
-      expect(list.filter(entry => entry.used).map(entry => entry.role)).toEqual(['quality', 'category', 'tags', 'scores', 'context_reduction', 'summary']);
+      expect(list.filter(entry => entry.used).map(entry => entry.role)).toEqual(['quality', 'category', 'tags', 'scores', 'context_reduction', 'summary', 'formatting']);
     } finally { await app.close(); }
   });
 

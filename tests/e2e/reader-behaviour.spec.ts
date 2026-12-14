@@ -208,15 +208,15 @@ test.describe('reader behaviour', () => {
       current = content;
       await page.evaluate(id => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), first);
       await toggleRaw(page);
-      await expect(page.getByRole('region', { name: 'Rohtext' })).toContainText(expectation);
+      await expect(page.getByRole('region', { name: 'Text', exact: true })).toContainText(expectation);
       await toggleRaw(page);
     }
-    await expect(page.getByRole('region', { name: 'Rohtext' })).toBeHidden();
+    await expect(page.getByRole('region', { name: 'Text', exact: true })).toBeHidden();
     current = { status: 'available', text: 'Absatz 120', revision: 0, quality: 'uncertain', limitation: null, capturedAt: '2026-12-05T10:00:00Z' };
     await page.evaluate(id => window.__feed.emit({ type: 'activity.changed', articleIds: [id] }), first);
     await toggleRaw(page);
-    await expect(page.getByRole('region', { name: 'Rohtext' })).toContainText('Absatz 120');
-    await expect(page.getByRole('region', { name: 'Rohtext' })).toContainText('Qualität unsicher');
+    await expect(page.getByRole('region', { name: 'Text', exact: true })).toContainText('Absatz 120');
+    await expect(page.getByRole('region', { name: 'Text', exact: true })).toContainText('Qualität unsicher');
   });
 
   test('explicit processing reports admission, and an unconfirmed request is not shown as success', async ({ page }) => {

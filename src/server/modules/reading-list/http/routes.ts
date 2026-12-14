@@ -9,7 +9,11 @@ import { maxManualUrlLength } from '../application/manual-url.js';
 import { saveManualUrl } from '../infra/manual-reading-list.js';
 import { getKarakeepMirror, NativeReadingList, setKarakeepMirror } from '../infra/native-reading-list.js';
 
-export type ReadingListRouteDependencies = { db: Database; karakeep?: KarakeepJobs };
+export type ReadingListRouteDependencies = {
+  db: Database; karakeep?: KarakeepJobs;
+  /** Present with local processing: a new bookmark asks for the article's text right away (best effort). */
+  prepareBookmark?: (articleId: string) => Promise<void>;
+};
 
 const configSchema = { type: 'object', required: ['karakeepMirror', 'karakeepAvailable'], properties: {
   karakeepMirror: { type: 'boolean', description: 'New bookmarks are also saved in Karakeep (create only)' },
@@ -25,6 +29,9 @@ export function registerReadingListRoutes(app: FastifyInstance, deps: ReadingLis
   const { broadcast } = events;
   // Per request: the Karakeep queue is attached once the database is migrated.
   const bookmarks = () => new NativeReadingList(deps.db, deps.karakeep);
+  const prepare = async (articleId: string) => {
+    try { await deps.prepareBookmark?.(articleId); } catch { app.log.warn('Preparation for a new bookmark could not be queued'); }
+  };
   const config = (karakeepMirror: boolean) => ({ karakeepMirror, karakeepAvailable: Boolean(deps.karakeep) });
   app.get('/api/v1/reading-list', { schema: { response: { 200: configSchema, ...commonResponses } } }, async () => config(await getKarakeepMirror(deps.db)));
   app.put<{ Body: { karakeepMirror: boolean } }>('/api/v1/reading-list', { schema: {
@@ -37,7 +44,7 @@ export function registerReadingListRoutes(app: FastifyInstance, deps: ReadingLis
   app.post<{ Params: { id: string } }>('/api/v1/articles/:id/reading-list', { schema: { params: idParams, body: emptyBody, response: { 200: saved, ...commonResponses } } }, async (request, reply) => {
     const result = await bookmarks().saveArticle(request.params.id);
     if (result.kind === 'not_found') return reply.code(404).send(notFound(request.id));
-    if (!result.reused) broadcast('article.changed', request.params.id);
+    if (!result.reused) { broadcast('article.changed', request.params.id); await prepare(request.params.id); }
     return { reused: result.reused, karakeepTaskId: result.karakeepTaskId };
   });
   app.post<{ Body: { url: string } }>('/api/v1/reading-list/urls', {
@@ -49,7 +56,7 @@ export function registerReadingListRoutes(app: FastifyInstance, deps: ReadingLis
   }, async request => {
     const result = await saveManualUrl(deps.db, request.body.url, deps.karakeep);
     if (result.kind === 'invalid_url') throw new InvalidRequest('Expected a public HTTP(S) URL');
-    if (!result.reused) broadcast('article.changed', result.articleId);
+    if (!result.reused) { broadcast('article.changed', result.articleId); await prepare(result.articleId); }
     return { articleId: result.articleId, reused: result.reused, karakeepTaskId: result.karakeepTaskId };
   });
   app.delete<{ Params: { id: string } }>('/api/v1/articles/:id/reading-list', { schema: { params: idParams, body: emptyBody, response: { 200: okResponse, ...commonResponses } } }, async request => {

@@ -253,6 +253,13 @@
       "when": 1797279205304,
       "tag": "0035_karakeep_imports",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797279467013,
+      "tag": "0036_formatted_contents",
+      "breakpoints": true
     }
   ]
 }

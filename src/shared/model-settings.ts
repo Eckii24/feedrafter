@@ -38,6 +38,8 @@ export const modelRolePolicies: Record<ModelRole, ModelRolePolicy> = {
   tags: generatorRole,
   context_reduction: generatorRole,
   summary: { kind: 'generator', nullable: true, default: null },
+  /** Formats the text of bookmarked articles; unset follows the summary role (both run on the generator). */
+  formatting: { kind: 'generator', nullable: true, default: null },
   extraction_agent: unusedRole,
   chat: unusedRole,
   transcription: unusedRole,

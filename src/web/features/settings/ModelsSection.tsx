@@ -128,8 +128,8 @@ function RoleCard({ item, draft, note, locked, pending, cardRef, onDraft, onAsk,
     </div>
     {item.editable ? <div className={field}>
       <SettingHelp topic={`Modell ${texts.name}`} beside={<label htmlFor={`${id}-model`}>Modell</label>}>
-        Nur Modelle, die der Server für diese Aufgabe ausführen kann. {item.role === 'summary'
-          ? 'Zusammenfassungen laufen mit dem Textmodell. „Nicht festgelegt“ und das Textmodell bewirken dasselbe; ein anderes Modell würde Zusammenfassungen abschalten und wird deshalb nicht angeboten.'
+        Nur Modelle, die der Server für diese Aufgabe ausführen kann. {item.role === 'summary' || item.role === 'formatting'
+          ? 'Zusammenfassungen und Aufbereitung laufen mit dem Textmodell. „Nicht festgelegt“ und das Textmodell bewirken dasselbe; ein anderes Modell würde Zusammenfassungen abschalten und wird deshalb nicht angeboten.'
           : 'Die Auswahl wird beim Speichern geprüft.'}
       </SettingHelp>
       <select id={`${id}-model`} value={choice} disabled={locked || !!pending} onChange={event => onDraft(event.target.value)} className={input}>

@@ -3,7 +3,7 @@ import type { Database } from '../../../kernel/db/client.js';
 import { processingRuns, workerHeartbeats } from '../../../kernel/db/schema/index.js';
 import { WORKER_NAME } from '../../../kernel/queue/worker-heartbeat.js';
 
-const actions = ['prepare', 'category', 'tags', 'scores', 'summary'];
+const actions = ['prepare', 'category', 'tags', 'scores', 'summary', 'format'];
 const actionList = sql.raw(actions.map(action => `'${action}'`).join(', '));
 const active = ['running', 'queued', 'retry_wait', 'waiting_dependency', 'paused_budget', 'paused_auth', 'needs_input'];
 const activeList = sql.raw(active.map(state => `'${state}'`).join(', '));

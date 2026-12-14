@@ -33,7 +33,7 @@ export function registerSystemRoutes(app: FastifyInstance, deps: SystemRouteDepe
   registerModelRoutes(app, { catalog, runtime: async () => ({ workerRefused: await workerProcessing(deps.pool) === 'refused', summariesMissing: summariesMissing() }), ...(deps.localProcessingEnabled === undefined ? {} : { processingEnabled: deps.localProcessingEnabled }), changed: id => broadcast('settings.changed', id) });
   // Worker liveness, latest import run, task counts and the active/recently failed task list (max 50).
   const activityItem = { type: 'object', required: ['taskId', 'articleId', 'articleTitle', 'action', 'scoreName', 'state', 'errorCode', 'startedAt', 'updatedAt'], properties: {
-    taskId: uuid, articleId: uuid, articleTitle: nullableString, action: { enum: ['prepare', 'category', 'tags', 'scores', 'summary'] }, scoreName: nullableString, state: { type: 'string' }, errorCode: nullableString, startedAt: nullableString, updatedAt: { type: 'string' },
+    taskId: uuid, articleId: uuid, articleTitle: nullableString, action: { enum: ['prepare', 'category', 'tags', 'scores', 'summary', 'format'] }, scoreName: nullableString, state: { type: 'string' }, errorCode: nullableString, startedAt: nullableString, updatedAt: { type: 'string' },
   } } as const;
   const activitySchema = { type: 'object', required: ['worker', 'import', 'counts', 'items'], properties: {
     worker: { type: 'object', required: ['state', 'lastSeenAt', 'processing'], properties: { state: { enum: ['online', 'offline', 'unknown'] }, lastSeenAt: nullableString, processing: { type: ['string', 'null'], enum: ['enabled', 'disabled', 'refused', null] } } },

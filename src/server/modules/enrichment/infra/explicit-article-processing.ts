@@ -29,6 +29,22 @@ export async function enqueueExplicitArticles(deps: { db: Database }, articleIds
   return enqueuePreparations(deps.db, ids);
 }
 
+/**
+ * A new bookmark asks for the article's text first: an article without any preparation gets an explicit one; a waiting
+ * automatic preparation (queued or paused by the automatic budget) is taken over as explicit, so it runs now.
+ * Anything already running, done or failed stays as it is.
+ */
+export async function prepareBookmarkedArticle(deps: { db: Database }, articleId: string): Promise<void> {
+  if (!uuid.test(articleId)) return;
+  const [result] = await enqueuePreparations(deps.db, [articleId.toLowerCase()]);
+  if (result?.kind !== 'already_started') return;
+  const at = new Date();
+  await deps.db.execute(sql`update processing_tasks t set result = ${JSON.stringify({ explicitPreparation: { version: 1 } })}::jsonb, state = 'queued', error_code = null, job_id = null, updated_at = ${at}
+    where t.article_id = ${articleId} and t.action = 'prepare' and t.state in ('queued', 'paused_budget') and t.result ? 'automaticImport'
+      and not exists (select 1 from article_contents c where c.article_id = t.article_id)
+      and not exists (select 1 from processing_tasks x where x.article_id = t.article_id and x.id <> t.id)`);
+}
+
 /** User-authorized retry only. The worker starts a new provider call through normal usage admission. */
 export async function enqueueFailedPreparationRetry(deps: { db: Database }, attempts: readonly { articleId: string; failedTaskId: string }[]): Promise<ExplicitEnqueueResult[]> {
   if (!Array.isArray(attempts) || attempts.length < 1 || attempts.length > MAX_ARTICLES ||

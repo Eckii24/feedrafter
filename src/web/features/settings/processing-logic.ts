@@ -193,6 +193,7 @@ export const modelTexts: Record<ModelRole, { name: string; runs: string }> = {
   scores: { name: 'Bewertungen', runs: 'Bewertet Artikel nach deinen Bewertungskriterien.' },
   context_reduction: { name: 'Textverdichtung', runs: 'Verdichtet lange Artikeltexte, bevor sie bewertet werden.' },
   summary: { name: 'Zusammenfassung', runs: 'Fasst einen Artikel zusammen, wenn du es anforderst.' },
+  formatting: { name: 'Aufbereitung', runs: 'Formatiert den Text von Artikeln mit Lesezeichen als gut lesbares Markdown. Nicht festgelegt: wie die Zusammenfassung.' },
   extraction_agent: { name: 'Inhaltsextraktion', runs: 'Ist vorgesehen, wird aber noch nicht ausgeführt.' },
   chat: { name: 'Chat', runs: 'Ist vorgesehen, wird aber noch nicht ausgeführt.' },
   transcription: { name: 'Transkription', runs: 'Ist vorgesehen, wird aber noch nicht ausgeführt.' },

@@ -33,6 +33,6 @@ test('a YouTube video plays inside the expanded article only', async ({ page }) 
 
 test('articles get no player', async ({ page }) => {
   await open(page, { ...base, title: 'Ein Artikel', kind: 'article', url: 'https://example.com/a' });
-  await expect(page.locator('summary', { hasText: /^Rohtext$/ })).toBeVisible();
+  await expect(page.locator('summary', { hasText: /^Text$/ })).toBeVisible();
   await expect(page.locator('iframe')).toHaveCount(0);
 });

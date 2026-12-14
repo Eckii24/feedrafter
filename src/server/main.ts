@@ -6,6 +6,7 @@ import { migrateDatabase } from './kernel/db/migrate.js';
 import { provisionQueues } from './queues.js';
 import { startWorker } from './worker.js';
 import { importActiveKarakeepBookmarks, KarakeepClient } from './modules/reading-list/index.js';
+import { prepareBookmarkedArticle } from './modules/enrichment/index.js';
 
 const commands = ['serve', 'worker', 'migrate', 'import-karakeep'] as const;
 
@@ -49,6 +50,8 @@ async function main() {
     const database = createDatabase(config.databaseUrl);
     try {
       const report = await importActiveKarakeepBookmarks(database.db, new KarakeepClient(config.karakeep));
+      // Like any new bookmark: ask for the text now; formatting and the summary follow in the worker.
+      for (const articleId of report.articleIds) await prepareBookmarkedArticle({ db: database.db }, articleId);
       console.log(`Karakeep takeover: ${report.created} created, ${report.linked} linked to existing articles, ${report.alreadyImported} already taken over, ${report.skipped} skipped`);
     } catch (error) {
       // Own messages only (no response bodies or secrets); anything else stays generic.

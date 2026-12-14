@@ -73,7 +73,7 @@ export function ExpandedArticle({ article, online, token, actions, scores, score
         setRawOpen(next);
         if (next) reportOpened(article.id, 'content-opened', online);
       }} className="group">
-        <summary className={disclosure}><span aria-hidden="true" className="text-slate-500 transition-transform group-open:rotate-90"><ChevronIcon /></span>Rohtext</summary>
+        <summary className={disclosure}><span aria-hidden="true" className="text-slate-500 transition-transform group-open:rotate-90"><ChevronIcon /></span>Text</summary>
         {rawOpen && <div id={`raw-${article.id}`} className="pt-1 pl-6.5"><ArticleContent articleId={article.id} online={online} token={token} /></div>}
       </details>
       <ArticleProcessing articleId={article.id} online={online} token={token} scores={scores} />

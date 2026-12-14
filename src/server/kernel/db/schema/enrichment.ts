@@ -163,7 +163,7 @@ export const modelRoles = pgTable("model_roles", {
   model: text(),
   fallbackProvider: text("fallback_provider"),
   fallbackModel: text("fallback_model"),
-}, (t) => [check("model_role_name", sql`${t.role} in ('quality', 'category', 'tags', 'scores', 'extraction_agent', 'context_reduction', 'summary', 'chat', 'transcription')`), check("model_role_pair", sql`(${t.provider} is null and ${t.model} is null or ${t.provider} is not null and ${t.model} is not null and length(${t.provider}) > 0 and length(${t.model}) > 0) and (${t.fallbackProvider} is null and ${t.fallbackModel} is null or ${t.fallbackProvider} is not null and ${t.fallbackModel} is not null and length(${t.fallbackProvider}) > 0 and length(${t.fallbackModel}) > 0) and (${t.fallbackProvider} is null or ${t.provider} is not null)`)]);
+}, (t) => [check("model_role_name", sql`${t.role} in ('quality', 'category', 'tags', 'scores', 'extraction_agent', 'context_reduction', 'summary', 'formatting', 'chat', 'transcription')`), check("model_role_pair", sql`(${t.provider} is null and ${t.model} is null or ${t.provider} is not null and ${t.model} is not null and length(${t.provider}) > 0 and length(${t.model}) > 0) and (${t.fallbackProvider} is null and ${t.fallbackModel} is null or ${t.fallbackProvider} is not null and ${t.fallbackModel} is not null and length(${t.fallbackProvider}) > 0 and length(${t.fallbackModel}) > 0) and (${t.fallbackProvider} is null or ${t.provider} is not null)`)]);
 
 export const usageLedger = pgTable("usage_ledger", {
   id: uuid().defaultRandom().primaryKey(),

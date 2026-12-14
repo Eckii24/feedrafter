@@ -8,7 +8,7 @@ import { provisionArticleQueues, startArticleWorkers } from './infra/article-wor
 import { provisionScoreQueue } from './infra/score-admission.js';
 import type { Database } from '../../kernel/db/client.js';
 import { startExplicitPreparationWorker } from './infra/explicit-article-processing.js';
-import { recoverInterruptedSummaries, startSummaryWorker, summaryModelEnabled, SummaryRequests } from '../summaries/index.js';
+import { formattingModelEnabled, recoverInterruptedFormatting, recoverInterruptedSummaries, startFormattingWorker, startSummaryWorker, summaryModelEnabled, SummaryRequests } from '../summaries/index.js';
 import { assertInferenceQueuesProvisioned, recoverInterruptedInference, startInferenceSweeper } from './infra/inference-recovery.js';
 import { startAutomaticImportProcessing } from './infra/automatic-import-processing.js';
 import { startScoreWorker } from './infra/score-worker.js';
@@ -44,6 +44,8 @@ const scorePolicy = sized(classifier, 90_000, 2048);
 const tagPolicy = sized(generator, 20_000, 4096);
 /** Summaries: complete stored text; output is bounded when stored, not by the provider. */
 const summaryPolicy = sized(generator, 600_000, 12_288);
+/** Formatting: one part of at most ~24k characters per call; the answer is about as long. */
+const formattingPolicy = sized(generator, 120_000, 16_384);
 /** Long-text score fallback: complete text, never truncated. */
 const longTextPolicy = sized(generator, 600_000, 12_288);
 
@@ -79,7 +81,9 @@ export async function startLocalProcessing(deps: { db: Database; pool: pg.Pool; 
   const usage = new UsageService(new PostgresUsageAdmissionStore(pool, systemClock, pool, ceilingsByBucket(config)));
   let ai: AiPort;
   const summaryEnabled = await summaryModelEnabled(pool);
-  const runtimeRoles: ModelRoleSettings[] = summaryEnabled ? [...roles, { role: 'summary', primary: generator, fallback: null }] : roles;
+  const formattingEnabled = await formattingModelEnabled(pool);
+  const runtimeRoles: ModelRoleSettings[] = [...roles, ...(summaryEnabled ? [{ role: 'summary' as const, primary: generator, fallback: null }] : []),
+    ...(formattingEnabled ? [{ role: 'formatting' as const, primary: generator, fallback: null }] : [])];
   if (overrides) ai = await overrides.createAi(usage, runtimeRoles);
   else {
     try { assertPrivateAuth(); }
@@ -101,12 +105,15 @@ export async function startLocalProcessing(deps: { db: Database; pool: pg.Pool; 
       const sweeper = startInferenceSweeper(db, boss);
       const interruptedSummaries = await recoverInterruptedSummaries(db);
       if (interruptedSummaries) console.error(`Local processing: ${interruptedSummaries} interrupted summary request(s) need an explicit new request`);
+      const interruptedFormatting = await recoverInterruptedFormatting(db);
+      if (interruptedFormatting) console.error(`Local processing: ${interruptedFormatting} interrupted formatting request(s) are not repeated`);
       // Recovery above runs before any loop claims work; queued explicit requests are kept.
       const explicit = startExplicitPreparationWorker({ db, boss, web, classifier: quality });
       const summaries = summaryEnabled ? startSummaryWorker(db, ai, () => summaryPolicy) : undefined;
+      const formatting = formattingEnabled ? startFormattingWorker(db, ai, () => formattingPolicy, summaryEnabled ? new SummaryRequests(db) : undefined) : undefined;
       return {
         async close() {
-          try { await summaries?.close(); await explicit.close(); await sweeper.close(); await automatic.close(); }
+          try { await formatting?.close(); await summaries?.close(); await explicit.close(); await sweeper.close(); await automatic.close(); }
           finally { try { await articles.close(); } finally { await scores.close(); } }
         },
       };

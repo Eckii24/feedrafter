@@ -23,7 +23,7 @@ it('takes over active Karakeep bookmarks once: existing articles are bookmarked,
       ] },
     };
     const client = { calls: [] as (string | null)[], async listActive(cursor: string | null) { this.calls.push(cursor); return pages[cursor ?? 'first']!; } };
-    expect(await importActiveKarakeepBookmarks(db, client)).toEqual({ created: 2, linked: 1, alreadyImported: 0, skipped: 2 });
+    expect(await importActiveKarakeepBookmarks(db, client)).toMatchObject({ created: 2, linked: 1, alreadyImported: 0, skipped: 2, articleIds: [existing.id, expect.any(String), expect.any(String)] });
     expect(client.calls).toEqual([null, 'second']);
     const bookmarks = (await pool.query(`select a.title, a.url, a.kind, a.is_read, r.added_at, r.added_via, r.archived_at, f.text as feed_text, c.kind as origin
       from reading_list_items r join articles a on a.id = r.article_id join import_contexts c on c.id = a.context_id
@@ -37,7 +37,7 @@ it('takes over active Karakeep bookmarks once: existing articles are bookmarked,
     expect((await pool.query('select count(*)::int n from karakeep_imports')).rows[0].n).toBe(3);
     // A removed bookmark stays removed on a rerun: the takeover is done once per Karakeep bookmark.
     await pool.query('update reading_list_items set archived_at = now() where article_id = $1', [existing.id]);
-    expect(await importActiveKarakeepBookmarks(db, client)).toEqual({ created: 0, linked: 0, alreadyImported: 3, skipped: 2 });
+    expect(await importActiveKarakeepBookmarks(db, client)).toEqual({ created: 0, linked: 0, alreadyImported: 3, skipped: 2, articleIds: [] });
     expect((await pool.query('select archived_at from reading_list_items where article_id = $1', [existing.id])).rows[0].archived_at).toBeInstanceOf(Date);
   } finally { await database.dispose(); }
 }, 60000);

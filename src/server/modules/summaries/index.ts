@@ -2,3 +2,4 @@
 export { registerSummaryRoutes } from './http/routes.js';
 export type { SummaryRouteDependencies } from './http/routes.js';
 export { SummaryRequests, recoverInterruptedSummaries, startSummaryWorker, summaryModelEnabled } from './infra/summary-jobs.js';
+export { formattingModelEnabled, recoverInterruptedFormatting, startFormattingWorker } from './infra/formatting-jobs.js';

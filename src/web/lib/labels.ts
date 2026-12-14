@@ -50,7 +50,7 @@ const states: Record<string, string> = {
   succeeded: 'erledigt', superseded: 'überholt',
 };
 export function stateText(state: string | null | undefined): string { return state ? states[state] ?? state : ''; }
-export const actionText: Record<string, string> = { prepare: 'Inhalt', category: 'Kategorie', tags: 'Schlagwörter', scores: 'Bewertung', summary: 'Zusammenfassung', karakeep: 'Karakeep' };
+export const actionText: Record<string, string> = { prepare: 'Inhalt', category: 'Kategorie', tags: 'Schlagwörter', scores: 'Bewertung', summary: 'Zusammenfassung', format: 'Aufbereitung', karakeep: 'Karakeep' };
 export const kindText = (kind: string) => kind === 'video' ? 'Video' : 'Artikel';
 /** Activity step, e.g. "Bewertung: Relevanz". */
 export function stepText(action: string, scoreName: string | null): string {

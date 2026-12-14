@@ -165,7 +165,8 @@ it('uses the offline worker and real usage admission for preparation, category, 
           async generate(request, scope) {
             return service.executeAttempt({ ...request.model, role: request.role, bucket: scope.bucket, taskId: scope.taskId! }, scope, async (_signal, permit) => {
               permit.consume();
-              const text = request.role === 'summary' ? 'Summary of the offline report.' : '{"tags":["synthetic topic"]}';
+              // Formatting keeps the text (a manual URL is a bookmark); the summary then reads it.
+              const text = request.role === 'summary' ? 'Summary of the offline report.' : request.role === 'formatting' ? (JSON.parse(request.user) as { text: string }).text : '{"tags":["synthetic topic"]}';
               return { kind: 'success', value: { text, usage: null }, terminal };
             });
           },
@@ -205,11 +206,11 @@ it('uses the offline worker and real usage admission for preparation, category, 
     expect((await save('https://example.org/offline#duplicate')).json()).toMatchObject({ articleId: id, reused: true });
     for (const article of [id, recoveredId]) {
       expect((await pool.query('select action, state from processing_tasks where article_id=$1 order by action', [article])).rows).toEqual(
-        ['category', 'prepare', 'scores', 'summary', 'tags'].map(action => ({ action, state: 'succeeded' })));
+        ['category', 'format', 'prepare', 'scores', 'summary', 'tags'].map(action => ({ action, state: 'succeeded' })));
       expect((await web.app.inject({ url: `/api/v1/articles/${article}/summary`, headers })).json()).toMatchObject({ status: article === id ? 'limited' : 'current', text: 'Summary of the offline report.' });
     }
     expect((await pool.query("select role, bucket from usage_ledger where task_id in (select id::text from processing_tasks where article_id=$1) order by role", [id])).rows).toEqual([
-      { role: 'category', bucket: 'classifier' }, { role: 'quality', bucket: 'classifier' }, { role: 'scores', bucket: 'classifier' },
+      { role: 'category', bucket: 'classifier' }, { role: 'formatting', bucket: 'interactive' }, { role: 'quality', bucket: 'classifier' }, { role: 'scores', bucket: 'classifier' },
       { role: 'summary', bucket: 'automatic' }, { role: 'tags', bucket: 'automatic' },
     ]);
     // Neither resaving nor the summary reconciler retries a possibly dispatched summary.

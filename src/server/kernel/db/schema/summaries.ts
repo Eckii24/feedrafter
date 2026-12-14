@@ -16,3 +16,19 @@ export const articleSummaries = pgTable('article_summaries', {
   check('summary_text_valid', sql`length(trim(${t.text})) > 0 and octet_length(${t.text}) <= 16384`),
   check('summary_revision_positive', sql`${t.contentRevision} > 0`),
 ]);
+
+/**
+ * Markdown formatting of an article's stored text (bookmarked articles only): the same content, structured for
+ * reading. One row per article, for the content revision it was made from; the raw text stays the evidence.
+ */
+export const articleFormattedContents = pgTable('article_formatted_contents', {
+  articleId: uuid('article_id').primaryKey().references(() => articles.id, { onDelete: 'cascade' }),
+  text: text().notNull(),
+  contentRevision: integer('content_revision').notNull(),
+  completedAt: timestamp('completed_at', { withTimezone: true, mode: 'date' }).notNull(),
+  model: text(),
+}, t => [
+  check('formatted_text_valid', sql`length(trim(${t.text})) > 0 and length(${t.text}) <= 1200000`),
+  check('formatted_revision_positive', sql`${t.contentRevision} > 0`),
+  check('formatted_model_size', sql`${t.model} is null or length(${t.model}) <= 200`),
+]);

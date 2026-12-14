@@ -19,4 +19,4 @@ export async function openHistory(page: Page) {
   return history;
 }
 /** Toggles the "Rohtext" disclosure of the expanded article. */
-export const toggleRaw = (page: Page) => page.locator('details', { has: page.locator('summary', { hasText: /^Rohtext$/ }) }).locator('summary').click();
+export const toggleRaw = (page: Page) => page.locator('details', { has: page.locator('summary', { hasText: /^Text$/ }) }).locator('summary').click();

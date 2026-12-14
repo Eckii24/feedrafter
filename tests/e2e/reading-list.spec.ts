@@ -43,3 +43,34 @@ test('bulk saves include URL-less articles and leave both read and favourite unc
   expect([...state.nativeReadingList].sort()).toEqual(items.map(item => item.id));
   expect(items.map(({ isRead, isFavorite }) => ({ isRead, isFavorite }))).toEqual([{ isRead: false, isFavorite: true }, { isRead: false, isFavorite: false }]);
 });
+
+test('a bookmarked article shows the formatted text first and the raw text on request', async ({ page }) => {
+  const item = article(1, { title: 'Aufbereiteter Artikel' });
+  const state = await mockReader(page, [item]);
+  state.nativeReadingList.add(item.id);
+  state.content = { status: 'available', text: 'roher text ohne struktur', revision: 1, quality: 'usable', limitation: null, capturedAt: '2026-12-01T10:00:00Z',
+    formatted: { text: '## Überschrift\n\nRoher Text mit **Struktur**.', current: true, completedAt: '2026-12-01T11:00:00Z', model: 'fixture' }, formatting: { state: 'succeeded', errorCode: null } } as never;
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Aufbereiteter Artikel' }).click();
+  await page.locator('summary', { hasText: /^Text$/ }).click();
+  const text = page.getByRole('region', { name: 'Text', exact: true });
+  await expect(text.getByRole('tab', { name: 'Aufbereitet' })).toHaveAttribute('aria-selected', 'true');
+  await expect(text.getByRole('heading', { name: 'Überschrift' })).toBeVisible();
+  await expect(text.locator('strong', { hasText: 'Struktur' })).toBeVisible();
+  await text.getByRole('tab', { name: 'Rohtext' }).click();
+  await expect(text.getByText('roher text ohne struktur')).toBeVisible();
+  await expect(text.getByRole('heading', { name: 'Überschrift' })).toHaveCount(0);
+});
+
+test('without formatted text the raw text shows with the formatting state', async ({ page }) => {
+  const item = article(1, { title: 'Noch roh' });
+  const state = await mockReader(page, [item]);
+  state.content = { status: 'available', text: 'nur roh', revision: 1, quality: 'usable', limitation: null, capturedAt: '2026-12-01T10:00:00Z', formatted: null, formatting: { state: 'running', errorCode: null } } as never;
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Noch roh' }).click();
+  await page.locator('summary', { hasText: /^Text$/ }).click();
+  const text = page.getByRole('region', { name: 'Text', exact: true });
+  await expect(text.getByText('Der Text wird gerade aufbereitet.')).toBeVisible();
+  await expect(text.getByText('nur roh')).toBeVisible();
+  await expect(text.getByRole('tab')).toHaveCount(0);
+});

@@ -2671,6 +2671,54 @@
                           "format": "date-time",
                           "type": "string"
                         },
+                        "formatted": {
+                          "additionalProperties": false,
+                          "description": "Markdown formatting of the text (bookmarked articles)",
+                          "nullable": true,
+                          "properties": {
+                            "completedAt": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "current": {
+                              "description": "Made from the current content revision",
+                              "type": "boolean"
+                            },
+                            "model": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "text",
+                            "current",
+                            "completedAt",
+                            "model"
+                          ],
+                          "type": "object"
+                        },
+                        "formatting": {
+                          "additionalProperties": false,
+                          "description": "Latest formatting request",
+                          "nullable": true,
+                          "properties": {
+                            "errorCode": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "state": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "errorCode"
+                          ],
+                          "type": "object"
+                        },
                         "limitation": {
                           "nullable": true,
                           "type": "string"
@@ -18722,6 +18770,7 @@
                               "extraction_agent",
                               "context_reduction",
                               "summary",
+                              "formatting",
                               "chat",
                               "transcription"
                             ],
@@ -18920,6 +18969,7 @@
                 "extraction_agent",
                 "context_reduction",
                 "summary",
+                "formatting",
                 "chat",
                 "transcription"
               ],
@@ -19058,6 +19108,7 @@
                         "extraction_agent",
                         "context_reduction",
                         "summary",
+                        "formatting",
                         "chat",
                         "transcription"
                       ],

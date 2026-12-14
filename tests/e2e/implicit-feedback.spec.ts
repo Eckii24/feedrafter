@@ -65,12 +65,12 @@ test('expanding the raw text reports its own signal once', async ({ page }) => {
   const state = await start(page);
   await page.getByRole('button', { name: /Erster Artikel/ }).click();
   await expect.poll(() => signals(state.calls)).toEqual([`POST /api/v1/articles/${uuid(1)}/opened`]);
-  const raw = page.locator('summary', { hasText: 'Rohtext' });
+  const raw = page.locator('summary', { hasText: /^Text$/ });
   await raw.click();
   await expect.poll(() => signals(state.calls)).toEqual([`POST /api/v1/articles/${uuid(1)}/opened`, `POST /api/v1/articles/${uuid(1)}/content-opened`]);
   await raw.click();
   await raw.click();
-  await expect(page.getByRole('region', { name: 'Rohtext' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Text', exact: true })).toBeVisible();
   expect(signals(state.calls)).toEqual([`POST /api/v1/articles/${uuid(1)}/opened`, `POST /api/v1/articles/${uuid(1)}/content-opened`]);
 });
 
