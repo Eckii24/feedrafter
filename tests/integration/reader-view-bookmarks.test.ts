@@ -35,6 +35,12 @@ it('splits the seeded unread view into "without bookmark" and a new "Später" vi
     const app = await buildHttpApp({ db, pool, origin: 'http://localhost:3000', trustedProxies: [] });
     try {
       const headers = { host: 'localhost:3000' };
+      const { rows: [context] } = await pool.query("insert into import_contexts(instance, account) values ('test', 'account') returning id");
+      const { rows: articles } = await pool.query("insert into articles(context_id, freshrss_id, imported_at, is_read) values ($1,'u1',now(),false),($1,'u2',now(),false),($1,'r1',now(),true) returning id", [context.id]);
+      await pool.query("insert into reading_list_items(article_id, added_via) values ($1, 'article')", [articles[1].id]);
+      const counts = (await app.inject({ url: '/api/v1/reader-views/counts', headers })).json().items as { id: string; count: number | null }[];
+      const byName = Object.fromEntries(views.map((view, index) => [view.name, counts[index]?.count]));
+      expect(byName).toEqual({ Ungelesen: 1, Später: 1, Alle: 3, Gelesen: 1, '★ Favoriten': 0 });
       const base = { ...views[1].filters, read: 'all', bookmark: 'with' };
       const { rows: [score] } = await pool.query("insert into score_definitions(name, description, prompt) values ('Relevanz', 'd', 'p') returning id");
       const created = await app.inject({ method: 'POST', url: '/api/v1/reader-views', headers, payload: { name: 'Lange Reads', filters: { ...base, minScoreId: score.id, minScore: 70, since: '30' } } });

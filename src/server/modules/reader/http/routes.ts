@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
-import { listReaderGroups, InvalidCursor, MAX_READER_GROUPS, type ReaderQuery } from '../infra/reader-query.js';
+import { countReaderArticles, listReaderGroups, InvalidCursor, MAX_READER_GROUPS, type ReaderQuery } from '../infra/reader-query.js';
 import { ReaderSettingsStore, readScoreColors, writeScoreColors, type ReaderSettings } from '../infra/reader-settings-store.js';
 import { ReaderStore } from '../infra/reader-store.js';
-import { ReaderViewStore, MAX_READER_VIEWS, type ReaderViewFilters } from '../infra/reader-view-store.js';
+import { ReaderViewStore, MAX_READER_VIEWS, viewFilterQuery, type ReaderViewFilters } from '../infra/reader-view-store.js';
 import { groupByValues, scoreColorPattern, validColors, validThresholds, type GroupBy, type ScoreThresholds } from '../../../../shared/grouping.js';
 import type pg from 'pg';
 import type { Database } from '../../../kernel/db/client.js';
@@ -78,6 +78,17 @@ export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database;
     input: noInput, output: Type.Unsafe<{ items: Awaited<ReturnType<ReaderViewStore['list']>> }>(readerViewList),
   }, async () => ({ items: await readerViews.list() }));
   bindReadOperation(app, '/api/v1/reader-views', 'none', listViews);
+  // How many articles each saved view lists right now (for the sidebar); null when a view's filter cannot be counted.
+  app.get('/api/v1/reader-views/counts', { schema: { response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: {
+    type: 'object', required: ['id', 'count'], properties: { id: uuid, count: { type: ['integer', 'null'] } } } } } }, ...commonResponses } } }, async () => {
+    const items = [];
+    for (const view of await readerViews.list()) {
+      let count: number | null = null;
+      try { count = await countReaderArticles(deps.db, viewFilterQuery(view.filters)); } catch { /* an invalid stored filter counts as unknown */ }
+      items.push({ id: view.id, count });
+    }
+    return { items };
+  });
   app.post<{ Body: { name: string; filters: ReaderViewFilters } }>('/api/v1/reader-views', { schema: { body: { type: 'object', additionalProperties: false, required: ['name', 'filters'], properties: { name: viewName, filters: readerViewFiltersSchema } }, response: { 201: readerViewSchema, 409: errorSchema, ...commonResponses } } }, async (request, reply) => {
     if (!scoreFilterValid(request.body.filters)) return reply.code(400).send(invalidView(request.id));
     const created = await readerViews.create(request.body.name, request.body.filters);

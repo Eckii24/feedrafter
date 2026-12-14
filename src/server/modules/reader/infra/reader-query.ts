@@ -60,6 +60,13 @@ function decode(value: string, query: ReaderQuery): Cursor {
 function titleHash(title: string | null): string | null {
   return title === null ? null : createHash('sha256').update(title).digest('hex');
 }
+/** Articles matching a filter (no sort, cursor or grouping). */
+export async function countReaderArticles(db: Pick<Database, 'execute'>, query: Omit<FilterQuery, 'group'>): Promise<number> {
+  const predicates = filterPredicates(query, defaultScoreThresholds);
+  const counted = await db.execute(sql`select count(*)::int as total from ${articles} ${predicates.length ? sql`where ${sql.join(predicates, sql` and `)}` : sql``}`);
+  return Number(counted.rows[0]?.total ?? 0);
+}
+
 export async function listReaderArticles(db: Database, query: ReaderQuery) {
   if (query.sort === 'score') return db.transaction(tx => listReaderArticlesInTransaction(tx, query));
   return listReaderArticlesInTransaction(db, query);

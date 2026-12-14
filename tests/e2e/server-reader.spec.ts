@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test, expect } from '@playwright/test';
+import { chooseView } from '../helpers/reader-ui';
 import { createDatabase } from '../../src/server/kernel/db/client.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { ImportStore } from '../../src/server/modules/feeds/infra/import-store.js';
@@ -295,13 +296,15 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     const read = realRow.getByRole('button', { name: 'Als gelesen markieren', exact: true }).first();
     await read.click();
     await expect(read).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Gelesen', exact: true }).click();
+    await chooseView(page, 'Gelesen');
     await expect(page.getByRole('button', { name: /Real server article/ })).toBeVisible();
 
     // Real same-origin URL intake, no processing worker or network fixture.
     await page.setViewportSize({ width: 390, height: 850 });
     await page.reload();
-    await page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Ungelesen', exact: true }).click();
+    await chooseView(page, 'Ungelesen');
+    // On a phone, adding a link sits at the top of the lists drawer.
+    await page.getByRole('button', { name: 'Listen', exact: true }).click();
     await page.getByRole('button', { name: 'Link zur Leseliste hinzufügen', exact: true }).click();
     const addressField = page.getByLabel('Webadresse (URL)');
     await addressField.fill('http://127.0.0.1/');
@@ -317,7 +320,7 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     // Manual links are bookmarked: "Ungelesen" leaves them out, "Später" lists them.
     await page.reload();
     await expect(manualRow).toHaveCount(0);
-    await page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Später', exact: true }).click();
+    await chooseView(page, 'Später');
     await expect(manualRow).toHaveCount(1);
     await expect(manualRow).toContainText('Manuell hinzugefügt');
     await expect(manualRow).toHaveCount(1);

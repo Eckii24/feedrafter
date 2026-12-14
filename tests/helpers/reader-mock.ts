@@ -48,6 +48,8 @@ function createState(articles: MockArticle[]) {
     sources: [{ id: uuid(401), title: 'Quelle Eins', iconUrl: `/api/v1/sources/${uuid(401)}/icon` as string | null }],
     /** Saved reader views (GET/POST/PATCH/DELETE /api/v1/reader-views); the first is the start view. Seeded like migration 0022. */
     views: defaultViews(),
+    /** Answer of GET /api/v1/reader-views/counts by view ID; views without an entry have no count. */
+    viewCounts: {} as Record<string, number>,
     /** Lower bounds of the score colour levels (GET/PUT /api/v1/settings/score-colors). */
     scoreThresholds: [20, 40, 60, 80] as number[],
     /** One #rrggbb colour per level 0–4 (same endpoint). */
@@ -285,6 +287,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
     if (method === 'GET' && path === '/api/v1/settings/sources') return json({ items: state.sources.map(source => ({ id: source.id, title: source.title, articleCount: state.articles.filter(item => item.sourceId === source.id).length, unreadCount: 0, defaultCategory: null, defaultTags: [], manualOffset: state.offsets[source.id] ?? 0 })) });
     if (method === 'GET' && path === '/api/v1/settings/source-permissions') return json({ sources: state.sources.map(source => ({ id: source.id, contextId: 'c', externalFeedId: source.id, title: source.title, override: null })), hostRules: [] });
     if (path === '/api/v1/reader-views' && method === 'GET') return json({ items: state.views });
+    if (path === '/api/v1/reader-views/counts' && method === 'GET') return json({ items: state.views.map(view => ({ id: view.id, count: state.viewCounts[view.id] ?? null })) });
     if (path === '/api/v1/reader-views' && method === 'POST') {
       const view = { id: uuid(600 + state.views.length), name: String(body.name).trim(), filters: body.filters as MockViewFilters };
       state.views.push(view);

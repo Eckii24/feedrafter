@@ -68,3 +68,18 @@ export class ReaderViewStore {
     return this.list();
   }
 }
+
+/** The list filter of a view as the article list takes it (what the reader sends for that view). */
+export function viewFilterQuery(filters: ReaderViewFilters) {
+  const withState = (value: 'with' | 'without') => value === 'with';
+  return {
+    read: filters.read === 'favorites' ? 'all' as const : filters.read, ...(filters.read === 'favorites' ? { favorite: true } : {}),
+    ...(filters.kind ? { kind: filters.kind } : {}),
+    ...(filters.sources.length ? { source: filters.sources.join(',') } : {}), ...(filters.tags.length ? { tag: filters.tags.join(',') } : {}),
+    ...(filters.categories.length ? { category: filters.categories.join(',') } : {}),
+    ...(filters.summary ? { summary: withState(filters.summary) } : {}), ...(filters.feedback ? { feedback: withState(filters.feedback) } : {}),
+    ...(filters.title ? { title: filters.title } : {}), ...(filters.bookmark ? { readingList: withState(filters.bookmark) } : {}),
+    ...(filters.minScoreId && filters.minScore !== null && filters.minScore !== undefined ? { minScoreId: filters.minScoreId, minScore: filters.minScore } : {}),
+    ...(filters.since ? { since: Number(filters.since) } : {}),
+  };
+}

@@ -31,6 +31,20 @@ export function useReaderViews(online: boolean) {
   return { ...state, reload: () => setVersion(n => n + 1) };
 }
 
+/** Article count of each saved view, read again whenever `version` changes; a failed read keeps the last counts. */
+export function useViewCounts(online: boolean, version: string): Record<string, number | null> {
+  const [counts, setCounts] = useState<Record<string, number | null>>({});
+  useEffect(() => {
+    if (!online) return;
+    const controller = new AbortController();
+    request<{ items: { id: string; count: number | null }[] }>('/api/v1/reader-views/counts', { signal: controller.signal })
+      .then(result => setCounts(Object.fromEntries(result.items.map(item => [item.id, item.count]))))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [online, version]);
+  return counts;
+}
+
 export function message(error: unknown): string { return error instanceof Error ? error.message : 'Anfrage fehlgeschlagen'; }
 
 /**

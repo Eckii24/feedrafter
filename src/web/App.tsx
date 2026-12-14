@@ -19,9 +19,10 @@ import { SettingsPage, settingsTabFromHash, type SettingsTab } from './features/
 import { filtersFromSearch, filtersToSearch } from './features/reader/filters';
 import { useTheme } from './lib/theme';
 import { Toolbar } from './features/reader/Toolbar';
-import { defaultFilters, message, pageSize, sameFilters, toggleFilters, useArticleList, useCatalogOptions, useListScores, useReaderViews, useScoreOptions, useScoreThresholds, useSources, type Filters, type OnFilter, type PagePosition, type ReaderView } from './features/reader/data';
+import { defaultFilters, message, pageSize, sameFilters, toggleFilters, useArticleList, useCatalogOptions, useListScores, useReaderViews, useViewCounts, useScoreOptions, useScoreThresholds, useSources, type Filters, type OnFilter, type PagePosition, type ReaderView } from './features/reader/data';
 import { useLiveUpdates, useOnline, type Changes } from './lib/live';
 import { AddReadingListUrl } from './features/reading-list/AddReadingListUrl';
+import { Sidebar, SidebarDrawer } from './features/reader/Sidebar';
 import { useReadingList } from './features/reading-list/useReadingList';
 
 const settingsEntry = 'feedrafterSettingsEntry';
@@ -91,6 +92,8 @@ export default function App() {
     if (search !== window.location.search.replace(/^\?/, '')) window.history.replaceState(window.history.state, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`);
   }, [filters, defaultsApplied, views.views, reader]);
   const [paging, setPaging] = useState<Paging>(firstPage);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editRequest, setEditRequest] = useState<{ n: number; focus: 'view-name' | 'new-view-name' }>({ n: 0, focus: 'view-name' });
   const position: PagePosition = paging.cursors.length ? { cursor: paging.cursors.at(-1)! } : { offset: paging.offset };
   const pageNumber = paging.page + paging.cursors.length;
   // In-place reloads: bump these instead of clearing state, so page and scroll stay put.
@@ -127,6 +130,8 @@ export default function App() {
   const shown = useMemo(() => grouping ? grouped.items : page?.items ?? [], [grouping, grouped.items, page]);
   const listLoading = grouping ? grouped.loading : list.loading;
   const ids = useMemo(() => page?.items.map(item => item.id) ?? [], [page]);
+  // Counts follow every list load and change of the views.
+  const viewCounts = useViewCounts(online && reader, `${list.version}:${grouped.items.length}:${views.views.map(view => view.id).join(',')}:${listStale}`);
   const listScores = useListScores(ids, online && reader, list.version);
   // Reader-only data: settings pages make no reader requests (as before).
   const { activity, failed: activityFailed } = useActivity(online && reader, pulse);
@@ -393,23 +398,33 @@ export default function App() {
     </ArticleRow>;
   }
 
+  const activeView = views.views.find(view => sameFilters(view.filters, filters)) ?? null;
+  const sidebarProps = {
+    views: views.views, activeId: activeView?.id ?? null, counts: viewCounts, online,
+    add: <AddReadingListUrl online={online} readingList={readingList} onSaved={refreshList} />,
+    onSelect: selectView,
+    onEdit: () => setEditRequest(current => ({ n: current.n + 1, focus: 'view-name' })),
+    onNew: () => setEditRequest(current => ({ n: current.n + 1, focus: 'new-view-name' })),
+  };
   const pager = 'inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 bg-surface px-3 font-medium disabled:opacity-50';
   return <div className="min-h-screen bg-slate-100 text-slate-900">
     <ReaderHeader summary={summary} activity={activity} activityFailed={activityFailed} online={online} importing={importing}
       listStale={listStale} refreshing={listLoading || !defaultsApplied} onRefresh={refreshList}
-      onImport={() => void startImport()} onSettings={openSettings} />
+      onImport={() => void startImport()} onSettings={openSettings} onLists={() => setDrawerOpen(true)} />
+    <SidebarDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} {...sidebarProps} />
     {pull > 0 && <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 z-20 flex justify-center" style={{ top: `${3.5 + pull / 16}rem` }}>
       <span className={`grid size-10 place-items-center rounded-full bg-surface shadow-md ring-1 ring-slate-200 ${pull >= pullThreshold ? 'text-brand-700' : 'text-slate-400'}`}
         style={{ transform: `rotate(${pull * 3}deg)` }}><RefreshIcon /></span>
     </div>}
-    <main className="mx-auto w-full max-w-5xl space-y-3 px-3 py-4 sm:px-6">
+    <div className="mx-auto flex w-full max-w-7xl gap-6 px-3 sm:px-6">
+    <Sidebar {...sidebarProps} />
+    <main className="w-full min-w-0 max-w-5xl flex-1 space-y-3 py-4">
       {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Bereits geladene Artikel bleiben sichtbar; Änderungen und Importe sind nicht möglich.</p>}
       {error && <div role="alert" className="flex items-start gap-2 rounded-lg bg-red-50 py-1 pl-4 pr-1 text-sm text-red-800 ring-1 ring-red-200">
         <p className="min-w-0 flex-1 py-2">{error}</p>
         <button type="button" aria-label="Meldung schließen" title="Meldung schließen" onClick={() => setError('')} className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-red-100 sm:size-9"><span aria-hidden="true">×</span></button>
       </div>}
-      <AddReadingListUrl online={online} readingList={readingList} onSaved={refreshList} />
-      {<Toolbar filters={filters} views={views.views} viewId={viewId} online={online} onSelectView={selectView} onViewsChanged={id => { views.reload(); setViewId(id); }} sources={sources} tags={catalog.tags} categories={catalog.categories} scores={scoreOptions.active} status={notice} onChange={changeFilters} />}
+      {<Toolbar filters={filters} views={views.views} viewId={viewId} online={online} editRequest={editRequest} onLists={() => setDrawerOpen(true)} onViewsChanged={id => { views.reload(); setViewId(id); }} sources={sources} tags={catalog.tags} categories={catalog.categories} scores={scoreOptions.active} status={notice} onChange={changeFilters} />}
       <section aria-labelledby="list-heading" aria-busy={listLoading}>
         <div className="flex min-h-11 items-center justify-between gap-3">
           <h2 id="list-heading" className="scroll-mt-20 text-base font-semibold">Artikel{selecting && <span className="ml-2 text-sm font-normal text-slate-600">{selected.size} ausgewählt</span>}</h2>
@@ -447,6 +462,7 @@ export default function App() {
         </>}
       </section>
     </main>
+    </div>
     {selecting && <BulkBar articles={shown.filter(item => selected.has(item.id))} shown={shown.length} online={online} readingList={readingList}
       onSelectAll={() => setSelected(new Set(shown.map(item => item.id)))} onSelectNone={() => setSelected(new Set())} onExit={stopSelecting}
       onPatch={patchArticle} onDone={text => { setNotice(text); setSelected(new Set()); }} onError={text => { setError(text); setReload(n => n + 1); }} />}

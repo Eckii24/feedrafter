@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { article, defaultViews, mockReader, scoreDefinitions, uuid, viewFilters } from '../helpers/reader-mock';
 import { answerConfirm } from '../helpers/confirm';
-import { showCondition } from '../helpers/reader-ui';
+import { chooseView, showCondition } from '../helpers/reader-ui';
 
 const row = (page: Page, n: number) => page.locator(`li[data-article-id="${uuid(n)}"]`);
 const rowButton = (page: Page, title: RegExp) => page.getByRole('button', { name: title });
@@ -511,8 +511,8 @@ test.describe('view settings in the filter panel', () => {
     await expect(name).toBeFocused();
     await expect(name).toHaveValue('Ungelesen');
     await expect(section(page)).toContainText('Startansicht · Ungelesen · Datum absteigend');
-    await expect(section(page).getByRole('button', { name: 'In der Leiste nach links' })).toBeDisabled();
-    await viewNames(page).nth(1).click();
+    await expect(section(page).getByRole('button', { name: 'In der Liste nach oben' })).toBeDisabled();
+    await chooseView(page, 'Alle');
     await expect(name).toHaveValue('Alle');
     await expect(section(page)).toContainText('Alle · 2 Schlagwörter · Bewertung Signal aufsteigend');
     for (const button of await section(page).getByRole('button').all()) if (await button.isVisible() && await button.textContent() !== 'Als Startansicht') expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -531,7 +531,7 @@ test.describe('view settings in the filter panel', () => {
     await expect(section(page).getByRole('status')).toHaveText('Ansicht „Archiv“ gespeichert.');
     await expect(viewNames(page)).toHaveText(['Ungelesen', 'Alle', 'Archiv', '★ Favoriten']);
 
-    await section(page).getByRole('button', { name: 'In der Leiste nach rechts' }).click();
+    await section(page).getByRole('button', { name: 'In der Liste nach unten' }).click();
     await expect(section(page).getByRole('status')).toHaveText('Reihenfolge gespeichert.');
     await expect(viewNames(page)).toHaveText(['Ungelesen', 'Alle', '★ Favoriten', 'Archiv']);
     await section(page).getByRole('button', { name: 'Als Startansicht' }).click();
@@ -541,7 +541,7 @@ test.describe('view settings in the filter panel', () => {
 
     // A failed write is reported and the stored order stays.
     await page.route('**/api/v1/reader-views/order', route => json(route, { error: { code: 'INTERNAL', message: 'boom', requestId: 'r' } }, 500), { times: 1 });
-    await section(page).getByRole('button', { name: 'In der Leiste nach rechts' }).click();
+    await section(page).getByRole('button', { name: 'In der Liste nach unten' }).click();
     await expect(section(page).getByRole('alert')).toContainText('Nicht gespeichert');
     await expect(viewNames(page)).toHaveText(['Archiv', 'Ungelesen', 'Alle', '★ Favoriten']);
 

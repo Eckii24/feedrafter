@@ -10,20 +10,34 @@ type Props = {
   filters: Filters; views: ReaderView[]; viewId: string | null; online: boolean;
   sources: Source[]; tags: TagRef[]; categories: TagRef[]; scores: ScoreOption[]; status: string;
   onChange(next: Partial<Filters>): void;
-  onSelectView(view: ReaderView): void;
   /** A view was created or overwritten; `id` is the view now in use. */
   onViewsChanged(id: string | null): void;
+  /** Bumped from outside (the sidebar) to open the panel and focus a field: the view name or the new view's name. */
+  editRequest: { n: number; focus: 'view-name' | 'new-view-name' };
+  /** Opens the lists drawer (small screens). */
+  onLists?(): void;
 };
 
 const field = 'min-h-11 sm:min-h-9 w-full min-w-0 rounded-lg border border-slate-300 bg-surface px-2.5 text-sm text-slate-900';
-const segment = (active: boolean) => `min-h-11 sm:min-h-8 shrink-0 whitespace-nowrap rounded-md px-2 sm:px-3 text-sm font-medium ${active ? 'bg-primary text-white shadow-sm' : 'text-slate-700 hover:bg-surface'}`;
 const label = 'flex min-w-0 flex-col gap-1 text-xs font-medium text-slate-600';
 
-/** Saved views as one row, then search and a disclosure with sorting, grouping, every filter and the save-as-view form. */
-export function Toolbar({ filters, views, viewId, online, sources, tags, categories, scores, status, onChange, onSelectView, onViewsChanged }: Props) {
+/** Search and a disclosure with the view settings, sorting, grouping and the conditions; active filters as chips. Saved views live in the sidebar. */
+export function Toolbar({ filters, views, viewId, online, sources, tags, categories, scores, status, onChange, onViewsChanged, editRequest, onLists }: Props) {
   const [titleDraft, setTitleDraft] = useState(filters.title);
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
+  // Focused after the panel has rendered, also when it was closed before the request.
+  const [focusTarget, setFocusTarget] = useState<string | null>(null);
+  useEffect(() => {
+    if (!editRequest.n) return;
+    setOpen(true);
+    setFocusTarget(editRequest.focus);
+  }, [editRequest]);
+  useEffect(() => {
+    if (!focusTarget || !open) return;
+    document.getElementById(focusTarget)?.focus();
+    setFocusTarget(null);
+  }, [focusTarget, open]);
   // A view or a reset can change the title from outside; the field follows.
   useEffect(() => { setTitleDraft(draft => draft.trim() === filters.title ? draft : filters.title); }, [filters.title]);
   // Search applies after a short pause; typing never triggers a request per keystroke.
@@ -57,15 +71,14 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
   // Every chip at once; the list filters are emptied instead of merging the per-ID clears.
   const resetAll: Partial<Filters> = Object.assign({}, ...chips.map(chip => chip.clear), { sources: [], tags: [], categories: [] });
   return <section aria-label="Filter und Sortierung" className="space-y-2">
-    {views.length > 0 && <div className="flex items-center gap-1">
-      <div role="group" aria-label="Ansichten" className="flex min-w-0 max-w-full gap-0.5 overflow-x-auto rounded-lg bg-slate-200/70 p-1">
-        {views.map(view => <button key={view.id} type="button" aria-pressed={view === activeView} className={segment(view === activeView)} onClick={() => onSelectView(view)}>{view.name}</button>)}
-      </div>
-      <button type="button" aria-label="Ansicht bearbeiten" title="Ansicht bearbeiten" aria-controls="filter-panel"
-        onClick={() => { setOpen(true); requestAnimationFrame(() => document.getElementById('view-name')?.focus()); }}
-        className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-200 sm:size-9"><PencilIcon /></button>
-    </div>}
     <div className="flex items-center gap-2">
+      {/* Below lg the sidebar is a drawer: the toolbar names the view in use and opens it for editing. */}
+      {onLists && <button type="button" onClick={onLists} aria-label={`Listen – ${activeView?.name ?? 'eigene Filter'}`}
+        className="inline-flex min-h-11 max-w-[40%] shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-surface px-2.5 text-sm font-medium text-slate-800 lg:hidden">
+        <span className="truncate">{activeView?.name ?? 'Eigene Filter'}</span><span aria-hidden="true">▾</span></button>}
+      {activeView && <button type="button" aria-label="Ansicht bearbeiten" title="Ansicht bearbeiten" aria-controls="filter-panel"
+        onClick={() => { setOpen(true); requestAnimationFrame(() => document.getElementById('view-name')?.focus()); }}
+        className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-200 lg:hidden"><PencilIcon /></button>}
       <input type="search" aria-label="Titel suchen" maxLength={200} value={titleDraft} onChange={event => setTitleDraft(event.target.value)} placeholder="Titel suchen…"
         className={`${field} flex-1`} />
       <button ref={toggle} type="button" aria-expanded={open} aria-controls="filter-panel" onClick={() => setOpen(value => !value)}

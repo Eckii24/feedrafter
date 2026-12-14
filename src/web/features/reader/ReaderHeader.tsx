@@ -3,12 +3,14 @@ import { Logo } from '../../lib/Logo';
 import { ActivityButton, ActivityPanel } from '../activity/ActivityControl';
 import type { Tone } from '../activity/activity';
 import type { Activity } from '../../lib/api';
-import { DownloadIcon, MenuIcon, RefreshIcon, SettingsIcon } from '../../lib/icons';
+import { DownloadIcon, ListsIcon, MenuIcon, RefreshIcon, SettingsIcon } from '../../lib/icons';
 
 type Props = {
   summary: { tone: Tone; label: string }; activity: Activity | null; activityFailed: boolean;
   online: boolean; importing: boolean; listStale: boolean; refreshing: boolean;
   onImport(): void; onSettings(): void; onRefresh(): void;
+  /** Opens the lists drawer (below `lg`, where the sidebar is hidden). */
+  onLists(): void;
 };
 
 const iconButton = 'relative grid size-11 shrink-0 place-items-center rounded-lg text-white hover:bg-white/10 focus-visible:outline-2 disabled:opacity-50';
@@ -18,7 +20,7 @@ const desktopHidden = 'sm:sr-only';
 /** Amber dot: the list changed since it was loaded. */
 const StaleDot = () => <span aria-hidden="true" className="absolute top-2 right-2 size-2.5 rounded-full bg-amber-300 ring-2 ring-header" />;
 
-export function ReaderHeader({ summary, activity, activityFailed, online, importing, listStale, refreshing, onImport, onSettings, onRefresh }: Props) {
+export function ReaderHeader({ summary, activity, activityFailed, online, importing, listStale, refreshing, onImport, onSettings, onRefresh, onLists }: Props) {
   const [panel, setPanel] = useState<'menu' | 'activity' | null>(null);
   const header = useRef<HTMLElement>(null);
   const menu = useRef<HTMLButtonElement>(null);
@@ -44,7 +46,8 @@ export function ReaderHeader({ summary, activity, activityFailed, online, import
   const refreshLabel = listStale ? 'Liste aktualisieren – Änderungen verfügbar' : 'Liste aktualisieren';
 
   return <header ref={header} data-no-pull="" className="sticky top-0 z-30 bg-header text-white shadow-md">
-    <div className="relative mx-auto flex max-w-5xl items-center gap-1 px-3 py-2 sm:gap-2 sm:px-6">
+    <div className="relative mx-auto flex max-w-7xl items-center gap-1 px-3 py-2 sm:gap-2 sm:px-6">
+      <button type="button" id="nav-lists" aria-label="Listen" aria-haspopup="dialog" title="Listen" onClick={onLists} className={`${iconButton} lg:hidden`}><ListsIcon /></button>
       <div className="mr-auto flex min-w-0 items-center gap-2.5">
         <Logo tone="header" className="size-8 shrink-0" />
         <h1 className="truncate text-base font-semibold leading-tight">Feedrafter</h1>

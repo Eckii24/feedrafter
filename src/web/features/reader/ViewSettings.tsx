@@ -84,8 +84,8 @@ export function ViewSettings({ filters, views, current, online, scores, onSaved 
         <input id="view-name" aria-label="Name der Ansicht" value={name} maxLength={60} disabled={locked} onChange={event => setName(event.target.value)} className={`${field} max-w-xs flex-1 font-medium`} />
         <button type="submit" disabled={locked || (!filtersChanged && !nameChanged)} className="min-h-11 shrink-0 rounded-lg bg-primary px-3 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-50 sm:min-h-9">Ansicht speichern</button>
         <span className="flex items-center gap-1">
-          <button type="button" aria-label="In der Leiste nach links" title="Nach links" disabled={locked || index <= 0} onClick={() => move(index - 1)} className={icon}>←</button>
-          <button type="button" aria-label="In der Leiste nach rechts" title="Nach rechts" disabled={locked || index < 0 || index >= views.length - 1} onClick={() => move(index + 1)} className={icon}>→</button>
+          <button type="button" aria-label="In der Liste nach oben" title="Nach oben" disabled={locked || index <= 0} onClick={() => move(index - 1)} className={icon}>↑</button>
+          <button type="button" aria-label="In der Liste nach unten" title="Nach unten" disabled={locked || index < 0 || index >= views.length - 1} onClick={() => move(index + 1)} className={icon}>↓</button>
           <button type="button" aria-label="Ansicht löschen" title="Löschen" disabled={locked} onClick={() => void remove()} className={`${icon} text-red-700`}>✕</button>
         </span>
       </form>
@@ -96,7 +96,7 @@ export function ViewSettings({ filters, views, current, online, scores, onSaved 
       </p>
     </> : <p className="text-sm text-slate-600">Keine gespeicherte Ansicht gewählt.</p>}
     <form onSubmit={create} className="flex flex-wrap items-center gap-2">
-      <input aria-label="Name der neuen Ansicht" value={newName} maxLength={60} disabled={locked} onChange={event => setNewName(event.target.value)} placeholder="Name der neuen Ansicht" className={`${field} max-w-xs flex-1`} />
+      <input id="new-view-name" aria-label="Name der neuen Ansicht" value={newName} maxLength={60} disabled={locked} onChange={event => setNewName(event.target.value)} placeholder="Name der neuen Ansicht" className={`${field} max-w-xs flex-1`} />
       <button type="submit" disabled={locked || !newName.trim()} className={button}>Als neue Ansicht speichern</button>
     </form>
     {note && <p role={note.tone === 'error' ? 'alert' : 'status'} className={`text-sm ${note.tone === 'error' ? 'text-red-800' : 'text-emerald-800'}`}>{note.text}</p>}

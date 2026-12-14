@@ -26,3 +26,9 @@ export async function showCondition(page: Page, name: string) {
   if (await panel.getByRole('button', { name: `Bedingung entfernen: ${name}`, exact: true }).count()) return;
   await panel.getByLabel('Bedingung hinzufügen').selectOption({ label: name });
 }
+/** Chooses a saved view: in the sidebar, or below `lg` through the lists drawer. */
+export async function chooseView(page: Page, name: string) {
+  const group = page.getByRole('group', { name: 'Ansichten' });
+  if (!await group.isVisible()) await page.getByRole('button', { name: 'Listen', exact: true }).click();
+  await page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name, exact: true }).click();
+}
