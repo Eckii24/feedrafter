@@ -26,6 +26,7 @@ export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database;
     readingList: { type: 'boolean', description: 'true: only bookmarked articles; false: only articles without a bookmark' },
   minScoreId: { ...uuid, description: 'Score of the minScore filter (together with minScore)' }, minScore: { type: 'number', minimum: 0, maximum: 100, description: 'Only articles whose minScoreId value is at least this' },
   since: { type: 'integer', minimum: 1, maximum: 3650, description: 'Only articles published (or imported) within the last this many days' },
+  q: { type: 'string', minLength: 1, maxLength: 200, description: 'Full-text search over title, summary and text; every word as a prefix, -word excludes' },
   } }, response: { 200: { type: 'object', required: ['items', 'truncated'], properties: { items: { type: 'array', maxItems: MAX_READER_GROUPS + 4, items: { type: 'object', required: ['key', 'id', 'label', 'count'], properties: { key: { type: 'string' }, id: nullableString, label: nullableString, count: { type: 'integer' } } } }, truncated: { type: 'boolean', description: 'More groups exist than listed; the smallest are left out' } } }, ...commonResponses } } }, async request => {
     const { by, scoreId, ...filters } = request.query;
     if ((by === 'score') !== (scoreId !== undefined)) throw new InvalidCursor('scoreId is required for by=score and only allowed there');
@@ -65,6 +66,7 @@ export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database;
     minScoreId: { type: 'string', pattern: `^(${uuidPattern})?$`, description: 'Score of the minimum-score condition; empty for none' },
     minScore: { anyOf: [{ type: 'null' }, { type: 'number', minimum: 0, maximum: 100 }], description: 'Minimum value of minScoreId; null for none' },
     since: { enum: ['', '1', '7', '30', '365'], description: 'Published within the last this many days; empty for any time' },
+    q: { type: 'string', maxLength: 200, description: 'Full-text search; empty for none' },
   } } as const;
   const viewName = { type: 'string', minLength: 1, maxLength: 60, pattern: '\\S' } as const;
   const readerViewSchema = { type: 'object', required: ['id', 'name', 'filters'], properties: { id: uuid, name: { type: 'string' }, filters: readerViewFiltersSchema } } as const;

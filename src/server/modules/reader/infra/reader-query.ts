@@ -5,7 +5,7 @@ import { InvalidRequest } from '../../../kernel/http/errors.js';
 import { articleHasFeedback, articleInNativeReadingList, articleKarakeepState, articleReadingListState } from './reader-store.js';
 import { fallbackCategoryId } from '../../../../shared/taxonomy.js';
 import { bandRange, defaultScoreThresholds, parseGroupKey, scoreBands, validThresholds, type GroupBy, type ScoreBand, type ScoreThresholds } from '../../../../shared/grouping.js';
-import { appSettings, articles, articleScores, articleSummaries, articleTags, categories, importContexts, scoreDefinitions, sources as sourceTable, tags as tagTable } from '../../../kernel/db/schema/index.js';
+import { appSettings, articles, articleScores, articleSearch, articleSummaries, articleTags, categories, importContexts, scoreDefinitions, sources as sourceTable, tags as tagTable } from '../../../kernel/db/schema/index.js';
 
 export interface ReaderQuery {
   read: 'unread' | 'read' | 'all'; sort: 'date' | 'title' | 'score'; direction: 'asc' | 'desc'; limit: number;
@@ -17,6 +17,8 @@ export interface ReaderQuery {
   minScoreId?: string; minScore?: number;
   /** Only articles published (or imported) within the last this many days. */
   since?: number;
+  /** Full-text search over title, summary and text: every word must occur (as a word prefix); `-word` excludes. */
+  q?: string;
   /** Skips this many matching articles; an alternative to `cursor` for jumping to a page (e.g. the last one). */
   offset?: number;
   /** Restricts the list to one group of a grouped reader; see `groupKeyPattern`. */
@@ -36,7 +38,7 @@ function idList(value: string | undefined): string[] {
 const uuids = (ids: string[]) => sql`(${sql.join(ids.map(id => sql`${id}::uuid`), sql`, `)})`;
 const articleHasSummary = sql<boolean>`exists (select 1 from ${articleSummaries} where ${articleSummaries.articleId} = ${articles.id})`;
 function fingerprint(query: ReaderQuery): string {
-  return createHash('sha256').update(JSON.stringify([query.read, query.sort, query.direction, idList(query.source).join(',') || null, query.kind ?? null, query.title ?? null, ...(query.sort === 'score' || query.scoreId ? [query.scoreId ?? null] : []), ...(query.favorite ? ['favorite'] : []), ...(query.feedback === undefined ? [] : ['feedback', query.feedback]), ...(query.tag ? ['tag', idList(query.tag).join(',')] : []), ...(query.category ? ['category', idList(query.category).join(',')] : []), ...(query.summary === undefined ? [] : ['summary', query.summary]), ...(query.group ? ['group', query.group.toLowerCase()] : []), ...(query.readingList === undefined ? [] : ['readingList', query.readingList]), ...(query.minScoreId ? ['minScore', query.minScoreId.toLowerCase(), query.minScore ?? null] : []), ...(query.since ? ['since', query.since] : [])])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([query.read, query.sort, query.direction, idList(query.source).join(',') || null, query.kind ?? null, query.title ?? null, ...(query.sort === 'score' || query.scoreId ? [query.scoreId ?? null] : []), ...(query.favorite ? ['favorite'] : []), ...(query.feedback === undefined ? [] : ['feedback', query.feedback]), ...(query.tag ? ['tag', idList(query.tag).join(',')] : []), ...(query.category ? ['category', idList(query.category).join(',')] : []), ...(query.summary === undefined ? [] : ['summary', query.summary]), ...(query.group ? ['group', query.group.toLowerCase()] : []), ...(query.readingList === undefined ? [] : ['readingList', query.readingList]), ...(query.minScoreId ? ['minScore', query.minScoreId.toLowerCase(), query.minScore ?? null] : []), ...(query.since ? ['since', query.since] : []), ...(query.q ? ['q', searchQuery(query.q)] : [])])).digest('hex');
 }
 function decode(value: string, query: ReaderQuery): Cursor {
   try {
@@ -132,8 +134,19 @@ async function listReaderArticlesInTransaction(db: Pick<Database, 'execute'>, qu
   return { items, nextCursor, total };
 }
 
+/**
+ * The tsquery of a search text: words (letters and digits) as prefixes, all required; a leading `-` excludes a word.
+ * Only word characters reach the query, so no input can change its syntax. Null when no required word is left.
+ */
+export function searchQuery(text: string): string | null {
+  const terms = text.normalize('NFKC').toLowerCase().match(/-?[\p{L}\p{N}]+/gu)?.slice(0, 20) ?? [];
+  const required = terms.filter(term => !term.startsWith('-')).map(term => `${term}:*`);
+  const excluded = terms.filter(term => term.startsWith('-') && term.length > 1).map(term => `!${term.slice(1)}`);
+  return required.length ? [...required, ...excluded].join(' & ') : null;
+}
+
 /** Filter conditions shared by the list and the group counts (everything except sort, cursor and limit). */
-type FilterQuery = Pick<ReaderQuery, 'read' | 'favorite' | 'feedback' | 'summary' | 'tag' | 'category' | 'source' | 'kind' | 'title' | 'group' | 'readingList' | 'minScoreId' | 'minScore' | 'since'>;
+type FilterQuery = Pick<ReaderQuery, 'read' | 'favorite' | 'feedback' | 'summary' | 'tag' | 'category' | 'source' | 'kind' | 'title' | 'group' | 'readingList' | 'minScoreId' | 'minScore' | 'since' | 'q'>;
 function filterPredicates(query: FilterQuery, thresholds: ScoreThresholds): SQL[] {
   const predicates: SQL[] = [];
   if (query.read !== 'all') predicates.push(sql`${articles.isRead} = ${query.read === 'read'}`);
@@ -142,6 +155,8 @@ function filterPredicates(query: FilterQuery, thresholds: ScoreThresholds): SQL[
   if (Boolean(query.minScoreId) !== (query.minScore !== undefined)) throw new InvalidCursor('minScore and minScoreId go together');
   if (query.minScoreId && query.minScore !== undefined) predicates.push(sql`${scoreOf(query.minScoreId)} >= ${query.minScore}`);
   if (query.since) predicates.push(sql`${dateKey} >= now() - make_interval(days => ${query.since})`);
+  const search = query.q ? searchQuery(query.q) : null;
+  if (search) predicates.push(sql`exists (select 1 from ${articleSearch} where ${articleSearch.articleId} = ${articles.id} and ${articleSearch.document} @@ to_tsquery('simple', ${search}))`);
   if (query.feedback !== undefined) predicates.push(sql`${articleHasFeedback} = ${query.feedback}`);
   if (query.summary !== undefined) predicates.push(sql`${articleHasSummary} = ${query.summary}`);
   // Within one filter the IDs are alternatives (OR); different filters narrow each other (AND).

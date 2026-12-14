@@ -23,7 +23,7 @@ const label = 'flex min-w-0 flex-col gap-1 text-xs font-medium text-slate-600';
 
 /** Search and a disclosure with the view settings, sorting, grouping and the conditions; active filters as chips. Saved views live in the sidebar. */
 export function Toolbar({ filters, views, viewId, online, sources, tags, categories, scores, status, onChange, onViewsChanged, editRequest, onLists }: Props) {
-  const [titleDraft, setTitleDraft] = useState(filters.title);
+  const [titleDraft, setTitleDraft] = useState(filters.q);
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   // Focused after the panel has rendered, also when it was closed before the request.
@@ -38,13 +38,13 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
     document.getElementById(focusTarget)?.focus();
     setFocusTarget(null);
   }, [focusTarget, open]);
-  // A view or a reset can change the title from outside; the field follows.
-  useEffect(() => { setTitleDraft(draft => draft.trim() === filters.title ? draft : filters.title); }, [filters.title]);
+  // A view or a reset can change the search from outside; the field follows.
+  useEffect(() => { setTitleDraft(draft => draft.trim() === filters.q ? draft : filters.q); }, [filters.q]);
   // Search applies after a short pause; typing never triggers a request per keystroke.
   useEffect(() => {
     const next = titleDraft.trim();
-    if (next === filters.title) return;
-    const timer = window.setTimeout(() => onChange({ title: next }), 400);
+    if (next === filters.q) return;
+    const timer = window.setTimeout(() => onChange({ q: next }), 400);
     return () => window.clearTimeout(timer);
   }, [titleDraft]);
   const sortValue = filters.sort === 'score' ? `score:${filters.scoreId}` : filters.sort;
@@ -65,6 +65,7 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
     ...(filters.summary ? [{ key: 'summary', name: 'Zusammenfassung', value: withState[filters.summary], clear: { summary: '' as const } }] : []),
     ...(filters.feedback ? [{ key: 'feedback', name: 'Feedback', value: withState[filters.feedback], clear: { feedback: '' as const } }] : []),
     ...(filters.minScoreId && filters.minScore !== null ? [{ key: 'minScore', name: scores.find(score => score.id === filters.minScoreId)?.name ?? 'Bewertung', value: `≥ ${filters.minScore}`, clear: { minScoreId: '', minScore: null } }] : []),
+    ...(filters.title ? [{ key: 'title', name: 'Titel', value: filters.title, clear: { title: '' } }] : []),
     ...(filters.since ? [{ key: 'since', name: 'Zeitraum', value: sinceText[filters.since], clear: { since: '' as const } }] : []),
   ];
   const activeCount = chips.length;
@@ -79,7 +80,7 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
       {activeView && <button type="button" aria-label="Ansicht bearbeiten" title="Ansicht bearbeiten" aria-controls="filter-panel"
         onClick={() => { setOpen(true); requestAnimationFrame(() => document.getElementById('view-name')?.focus()); }}
         className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-200 lg:hidden"><PencilIcon /></button>}
-      <input type="search" aria-label="Titel suchen" maxLength={200} value={titleDraft} onChange={event => setTitleDraft(event.target.value)} placeholder="Titel suchen…"
+      <input type="search" aria-label="Suchen" title="Sucht in Titel, Zusammenfassung und Text; -wort schließt aus" maxLength={200} value={titleDraft} onChange={event => setTitleDraft(event.target.value)} placeholder="Suchen…"
         className={`${field} flex-1`} />
       <button ref={toggle} type="button" aria-expanded={open} aria-controls="filter-panel" onClick={() => setOpen(value => !value)}
         className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 sm:min-h-9">

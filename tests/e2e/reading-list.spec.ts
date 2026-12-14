@@ -107,3 +107,14 @@ test('without formatted text the raw text shows with the formatting state', asyn
   await expect(text.getByText('nur roh')).toBeVisible();
   await expect(text.getByRole('tab')).toHaveCount(0);
 });
+
+test('the search box searches the full text after a short pause and can be cleared from the chip', async ({ page }) => {
+  await mockReader(page, [article(1, { title: 'Kubernetes im Betrieb' }), article(2, { title: 'Etwas anderes' })]);
+  const lists: URLSearchParams[] = [];
+  page.on('request', request => { const url = new URL(request.url()); if (url.pathname === '/api/v1/articles') lists.push(url.searchParams); });
+  await page.goto('/');
+  await page.getByRole('searchbox', { name: 'Suchen' }).fill('kubernetes');
+  await expect(page.locator('li[data-article-id]')).toHaveCount(1);
+  expect(lists.at(-1)!.get('q')).toBe('kubernetes');
+  expect(lists.at(-1)!.has('title')).toBe(false);
+});

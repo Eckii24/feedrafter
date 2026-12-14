@@ -155,7 +155,8 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       const categories = list('category');
       const summary = url.searchParams.get('summary');
       const bookmarked = url.searchParams.get('readingList');
-      const title = url.searchParams.get('title')?.toLowerCase();
+      // The mock searches titles only, for both the old title filter and the full-text `q`.
+      const title = (url.searchParams.get('title') ?? url.searchParams.get('q'))?.toLowerCase();
       return state.articles.filter(item => (read === 'all' || (read === 'read') === item.isRead) && (!favorite || item.isFavorite)
         && (!sources || sources.includes(item.sourceId ?? '')) && (feedback === null || item.hasFeedback === (feedback === 'true')) && (!kind || item.kind === kind)
         && (!tags || (state.attached[item.id] ?? []).some(id => tags.includes(id))) && (!categories || categories.includes(item.category?.id ?? ''))

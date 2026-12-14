@@ -495,6 +495,17 @@
               "minimum": 1,
               "type": "integer"
             }
+          },
+          {
+            "description": "Full-text search over title, summary and text; every word as a prefix, -word excludes",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1168,6 +1179,17 @@
               "maximum": 3650,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Full-text search over title, summary and text; every word as a prefix, -word excludes",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
             }
           },
           {
@@ -13568,6 +13590,11 @@
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
                                 "type": "string"
                               },
+                              "q": {
+                                "description": "Full-text search; empty for none",
+                                "maxLength": 200,
+                                "type": "string"
+                              },
                               "read": {
                                 "enum": [
                                   "unread",
@@ -13883,6 +13910,11 @@
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
                         "type": "string"
                       },
+                      "q": {
+                        "description": "Full-text search; empty for none",
+                        "maxLength": 200,
+                        "type": "string"
+                      },
                       "read": {
                         "enum": [
                           "unread",
@@ -14046,6 +14078,11 @@
                         "minScoreId": {
                           "description": "Score of the minimum-score condition; empty for none",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
+                          "type": "string"
+                        },
+                        "q": {
+                          "description": "Full-text search; empty for none",
+                          "maxLength": 200,
                           "type": "string"
                         },
                         "read": {
@@ -14594,6 +14631,11 @@
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
                                 "type": "string"
                               },
+                              "q": {
+                                "description": "Full-text search; empty for none",
+                                "maxLength": 200,
+                                "type": "string"
+                              },
                               "read": {
                                 "enum": [
                                   "unread",
@@ -15105,6 +15147,11 @@
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
                         "type": "string"
                       },
+                      "q": {
+                        "description": "Full-text search; empty for none",
+                        "maxLength": 200,
+                        "type": "string"
+                      },
                       "read": {
                         "enum": [
                           "unread",
@@ -15264,6 +15311,11 @@
                         "minScoreId": {
                           "description": "Score of the minimum-score condition; empty for none",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
+                          "type": "string"
+                        },
+                        "q": {
+                          "description": "Full-text search; empty for none",
+                          "maxLength": 200,
                           "type": "string"
                         },
                         "read": {

@@ -17,6 +17,7 @@ const searchInput = Type.Unsafe<Partial<ReaderQuery>>({ type: 'object', addition
   readingList: { type: 'boolean', description: 'true: only bookmarked articles; false: only articles without a bookmark' },
   minScoreId: { ...uuid, description: 'Score of the minScore filter (together with minScore)' }, minScore: { type: 'number', minimum: 0, maximum: 100, description: 'Only articles whose minScoreId value is at least this' },
   since: { type: 'integer', minimum: 1, maximum: 3650, description: 'Only articles published (or imported) within the last this many days' },
+  q: { type: 'string', minLength: 1, maxLength: 200, description: 'Full-text search over title, summary and text; every word as a prefix, -word excludes' },
   group: { type: 'string', pattern: groupKeyPattern, description: 'Only the articles of one group from /api/v1/article-groups (its key)' },
 } });
 

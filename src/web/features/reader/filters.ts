@@ -15,8 +15,10 @@ export type Filters = {
   minScoreId: string; minScore: number | null;
   /** Published within the last this many days. */
   since: '' | '1' | '7' | '30' | '365';
+  /** Full-text search (title, summary, text); `title` is the older title-only search, kept for saved views. */
+  q: string;
 };
-export const defaultFilters: Filters = { read: 'unread', kind: '', sources: [], tags: [], categories: [], summary: '', feedback: '', title: '', sort: 'date', scoreId: '', direction: 'desc', group: '', groupScoreId: '', bookmark: '', minScoreId: '', minScore: null, since: '' };
+export const defaultFilters: Filters = { read: 'unread', kind: '', sources: [], tags: [], categories: [], summary: '', feedback: '', title: '', sort: 'date', scoreId: '', direction: 'desc', group: '', groupScoreId: '', bookmark: '', minScoreId: '', minScore: null, since: '', q: '' };
 
 type ListKey = 'sources' | 'tags' | 'categories';
 const listKeys: readonly ListKey[] = ['sources', 'tags', 'categories'];
@@ -69,6 +71,7 @@ export function filterQuery(filters: Filters): URLSearchParams {
   if (filters.bookmark) query.set('readingList', String(filters.bookmark === 'with'));
   if (filters.minScoreId && filters.minScore !== null) { query.set('minScoreId', filters.minScoreId); query.set('minScore', String(filters.minScore)); }
   if (filters.since) query.set('since', filters.since);
+  if (filters.q) query.set('q', filters.q);
   return query;
 }
 
@@ -110,6 +113,7 @@ export function normalizeFilters(value: unknown): Filters {
     bookmark: oneOf(raw.bookmark, ['', 'with', 'without'] as const, ''),
     ...minimumScore(raw.minScoreId, raw.minScore),
     since: oneOf(raw.since, ['', '1', '7', '30', '365'] as const, ''),
+    q: typeof raw.q === 'string' ? raw.q.slice(0, 200) : '',
   };
 }
 
@@ -132,6 +136,7 @@ export function describeFilters(filters: Filters, scoreName: (id: string) => str
   if (filters.summary) parts.push(filters.summary === 'with' ? 'mit Zusammenfassung' : 'ohne Zusammenfassung');
   if (filters.feedback) parts.push(filters.feedback === 'with' ? 'mit Feedback' : 'ohne Feedback');
   if (filters.title) parts.push(`Titel enthält „${filters.title}“`);
+  if (filters.q) parts.push(`Suche „${filters.q}“`);
   if (filters.bookmark) parts.push(filters.bookmark === 'with' ? 'mit Lesezeichen' : 'ohne Lesezeichen');
   if (filters.minScoreId && filters.minScore !== null) parts.push(`${scoreName(filters.minScoreId) ?? 'Bewertung (inaktiv)'} ≥ ${filters.minScore}`);
   if (filters.since) parts.push(sinceText[filters.since]);
@@ -142,7 +147,7 @@ export function describeFilters(filters: Filters, scoreName: (id: string) => str
 }
 
 // Filters in the page URL, so a list can be bookmarked, reloaded or opened from the settings ("Artikel anzeigen").
-const urlKeys = ['read', 'kind', 'source', 'tag', 'category', 'summary', 'feedback', 'title', 'sort', 'scoreId', 'direction', 'group', 'groupScoreId', 'bookmark', 'minScoreId', 'minScore', 'since'] as const;
+const urlKeys = ['read', 'kind', 'source', 'tag', 'category', 'summary', 'feedback', 'title', 'sort', 'scoreId', 'direction', 'group', 'groupScoreId', 'bookmark', 'minScoreId', 'minScore', 'since', 'q'] as const;
 const listParam = { source: 'sources', tag: 'tags', category: 'categories' } as const;
 
 /** The non-default filter fields as URL parameters; ID lists comma-separated. Empty for the default filters. */

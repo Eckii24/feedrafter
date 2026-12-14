@@ -29,8 +29,7 @@ it('splits the seeded unread view into "without bookmark" and a new "Später" vi
     expect(views[1].filters).toMatchObject({ read: 'unread', bookmark: 'with', sort: 'date', direction: 'desc' });
     expect(views[2].filters).not.toHaveProperty('bookmark');
     // Running again changes nothing.
-    await pool.query("delete from drizzle.__drizzle_migrations where id = (select max(id) from drizzle.__drizzle_migrations)");
-    await migrateDatabase(pool);
+    for (const statement of (await readFile('drizzle/0037_reader_view_bookmarks.sql', 'utf8')).split('--> statement-breakpoint')) await pool.query(statement);
     expect((await pool.query('select count(*)::int n from reader_views')).rows[0].n).toBe(5);
     const app = await buildHttpApp({ db, pool, origin: 'http://localhost:3000', trustedProxies: [] });
     try {

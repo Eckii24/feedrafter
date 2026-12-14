@@ -6,3 +6,4 @@ export * from "./summaries.js";
 export * from "./source-permission.js";
 export * from "./reader.js";
 export * from "./reading-list.js";
+export * from "./search.js";
