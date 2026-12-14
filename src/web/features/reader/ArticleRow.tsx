@@ -3,8 +3,9 @@ import type { Article } from '../../lib/api';
 import { ArticleScores, type ListScoreResult } from './ArticleScores';
 import { dateText } from '../../lib/format';
 import type { Filters, OnFilter, ScoreOption } from './data';
-import { BookmarkIcon, ChevronIcon, MailCheckIcon, MailIcon, MailOpenIcon, SendIcon, SparklesIcon, StarIcon } from '../../lib/icons';
-import { ArticleMenu, readingListTitle, removeReadingListTitle, type ReadingListAction } from './ArticleMenu';
+import { BookmarkIcon, ChevronIcon, MailCheckIcon, SendIcon, SparklesIcon, StarIcon } from '../../lib/icons';
+import { ArticleMenu, readingListTitle, useArticleActions, type ReadingListAction } from './ArticleMenu';
+import type { DeviceLayout, LayoutAction, LayoutInfo } from '../../../shared/list-layout';
 import { SourceIcon } from './SourceIcon';
 import type { ScoreThresholds } from '../../../shared/grouping';
 import { useWide } from './media';
@@ -20,13 +21,19 @@ type Props = {
   /** The article's vote or a summary request (from the action menu) changed what its detail shows. */
   onChanged(article: Article): void;
   readingList?: ReadingListAction;
-  /** The detail, rendered while expanded. Narrow screens hand it the row actions (favourite, mail, reading list) to show at its top. */
+  /** Row layout of this device (src/shared/list-layout.ts). */
+  layout: DeviceLayout;
+  /** Forces the wide or narrow rendering (the layout preview); by default the screen width decides. */
+  wide?: boolean;
+  /** The detail, rendered while expanded. It gets favourite, mail and bookmark buttons to show at its top when the row has none of them. */
   children?: (actions: ReactNode) => ReactNode;
 };
 
-// 44 px touch targets, 36 px with a pointer; focus uses the global :focus-visible outline.
-const action = 'inline-flex size-11 shrink-0 items-center justify-center rounded-lg disabled:cursor-not-allowed disabled:opacity-50 sm:size-9';
-const quiet = `${action} hover:bg-slate-100 disabled:hover:bg-transparent`;
+const quiet = 'inline-flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-slate-100 sm:size-9';
+/** Actions the expanded detail repeats at its top when the row does not show them. */
+const detailActions: LayoutAction[] = ['favorite', 'mail', 'bookmark'];
+/** Plain text items that get a "·" between them. */
+const textInfos: LayoutInfo[] = ['source', 'date', 'category'];
 
 /** Filter chip: a separate button next to the title (never inside the expand button) that toggles one list filter. */
 function FilterChip({ label, aria, pressed, disabled, tone, ring, onClick }: { label: string; aria: string; pressed: boolean; disabled: boolean; tone: string; ring: string; onClick(): void }) {
@@ -63,22 +70,21 @@ function Status({ label, tone, children }: { label: string; tone: string; childr
 }
 
 /**
- * One list row: the read toggle (a selection box in selection mode), the clickable title area (aria-expanded) and the
- * actions: favourite, mail and the reading list on wide screens, always the "Weitere Aktionen" menu. When expanded, the detail
- * follows below a divider; the accent stripe spans title and detail.
- * Narrow screens get a compact row: one plain meta line with state icons and scores as dots behind the title; favourite,
- * mail and the reading list sit in the menu and at the top of the detail, the filters live there and in the filter panel.
- * While an expanded article is scrolled past its header, its actions float at the bottom edge of the screen.
+ * One list row, built from the device's layout: actions left of the information lines (the read toggle by default; a
+ * selection box in selection mode), up to three lines of information with the title (the expand button) in one of them,
+ * actions right of them and the "Weitere Aktionen" menu. Wide screens show filter chips and score badges; narrow ones a
+ * compact plain meta line and score dots. When expanded, the detail follows below a divider; while it is scrolled past
+ * its header, the row's actions float at the bottom edge of the screen.
  */
-export function ArticleRow({ article, domId = article.id, expanded, online, busy, sourceName, sourceIcon, filters, onFilter, scores, scoresFailed, definitions, thresholds, onToggle, onRead, onFavorite, onMail, selecting, selected, onSelect, onChanged, readingList, children }: Props) {
+export function ArticleRow({ article, domId = article.id, expanded, online, busy, sourceName, sourceIcon, filters, onFilter, scores, scoresFailed, definitions, thresholds, onToggle, onRead, onFavorite, onMail, selecting, selected, onSelect, onChanged, readingList, layout, wide: forcedWide, children }: Props) {
   const panelId = `article-panel-${domId}`;
   const titleId = `article-title-${domId}`;
   const title = article.title || 'Ohne Titel';
-  const disabled = !online || busy;
   const sourceSelected = !!article.sourceId && filters.sources.includes(article.sourceId);
   const date = dateText(article.publishedAt || article.importedAt);
   const scoresUnavailable = !scores && (!online || scoresFailed);
-  const wide = useWide();
+  const screenWide = useWide();
+  const wide = forcedWide ?? screenWide;
   const header = useRef<HTMLDivElement>(null);
   const item = useRef<HTMLLIElement>(null);
   const floating = useScrolledPast(expanded, header, item);
@@ -89,34 +95,72 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
     const timer = window.setTimeout(() => setNotice(''), 10000);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  const menu = (className = '') => <ArticleMenu article={article} online={online} busy={busy} withRowActions={!wide} onFavorite={onFavorite} onMail={onMail} readingList={readingList}
-    onNotice={setNotice} onChanged={() => onChanged(article)} className={className} />;
-  const readButton = <button type="button" aria-label="Als gelesen markieren" aria-describedby={titleId} aria-pressed={article.isRead} disabled={disabled} onClick={() => onRead(article)}
-    title={article.isRead ? 'Gelesen – als ungelesen markieren' : 'Ungelesen – als gelesen markieren'}
-    className={`${quiet} ${article.isRead ? 'text-slate-500' : 'text-orange-600'}`}>
-    {article.isRead ? <MailOpenIcon /> : <MailIcon />}
-  </button>;
-  const actions = <>
-    <button type="button" aria-label="Favorit" aria-describedby={titleId} aria-pressed={article.isFavorite} disabled={disabled} onClick={() => onFavorite(article)}
-      title={article.isFavorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}
-      className={`${quiet} ${article.isFavorite ? 'text-amber-600' : 'text-slate-500'}`}>
-      <StarIcon filled={article.isFavorite} />
-    </button>
-    {article.mailState === 'sent'
-      ? <span title="Versendet" className={`${action} text-slate-500`}><MailCheckIcon /><span className="sr-only">Versendet</span></span>
-      : <button type="button" aria-label="Für Mail" aria-describedby={titleId} aria-pressed={article.mailState === 'selected'} disabled={disabled} onClick={() => onMail(article)}
-          title={article.mailState === 'selected' ? 'Für Mail vorgemerkt – Auswahl aufheben' : 'Für Mail vormerken'}
-          className={article.mailState === 'selected' ? `${action} bg-primary text-white hover:bg-primary-hover` : `${quiet} text-slate-500`}>
-          <SendIcon />
-        </button>}
-    {readingList && (readingList.state === 'none'
-      ? <button type="button" aria-label={readingListTitle.none} aria-describedby={titleId} disabled={disabled || readingList.busy} onClick={() => readingList.onSave(article)}
-          title={readingListTitle.none} className={`${quiet} text-slate-500`}>
-          <BookmarkIcon />
-        </button>
-      : <button type="button" aria-label={removeReadingListTitle} title={removeReadingListTitle} aria-describedby={titleId} disabled={disabled || readingList.busy}
-          onClick={() => readingList.onRemove(article)} className={`${quiet} text-brand-700`}><BookmarkIcon filled /></button>)}
-  </>;
+  const actions = useArticleActions({ article, online, busy, onRead, onFavorite, onMail, readingList, onNotice: setNotice, onChanged: () => onChanged(article) }, titleId);
+  const inRow = [...layout.left, ...layout.right];
+  // Thumbs in the row show the stored vote right away; in the menu it is read when the menu opens.
+  useEffect(() => { if (inRow.includes('vote')) actions.loadVote(); }, [inRow.includes('vote'), article.id, online]);
+  const menu = (className = '') => <ArticleMenu actions={actions} items={layout.menu} className={className} />;
+  const buttons = (ids: LayoutAction[]) => ids.map(id => actions.button(id));
+
+  function info(id: LayoutInfo, line: LayoutInfo[]): ReactNode {
+    switch (id) {
+      case 'title': {
+        // Scores in the title's line belong to the expand button: badges below the title (wide) or dots behind it.
+        const withScores = line.includes('scores');
+        return <button key="title" type="button" {...selecting ? { 'aria-pressed': selected } : { 'aria-expanded': expanded, 'aria-controls': panelId }} onClick={() => selecting ? onSelect(article, !selected) : onToggle(article.id)}
+          className="block min-h-11 min-w-0 flex-1 basis-full cursor-pointer pb-2 text-left sm:min-h-8 sm:pb-0">
+          <span className={`mt-0.5 block break-words text-[0.98rem] leading-snug sm:mt-1 ${article.isRead ? 'font-normal text-slate-500' : 'font-semibold text-slate-900'}`}>
+            <span id={titleId}>{title}</span>
+            {withScores && !wide && <>{' '}<ArticleScores dots scores={scores} definitions={definitions} thresholds={thresholds} unavailable={scoresUnavailable} /></>}
+          </span>
+          {withScores && wide && <span className="mt-2 flex flex-wrap items-center gap-1.5">
+            <ArticleScores scores={scores} definitions={definitions} thresholds={thresholds} unavailable={scoresUnavailable} />
+          </span>}
+        </button>;
+      }
+      case 'scores':
+        if (line.includes('title')) return null;
+        return <span key="scores" className="flex flex-wrap items-center gap-1.5"><ArticleScores scores={scores} definitions={definitions} thresholds={thresholds} unavailable={scoresUnavailable} /></span>;
+      case 'source':
+        if (!wide) return <span key="source" className="inline-flex min-w-0 items-center gap-1.5 font-medium text-slate-600"><SourceIcon key={sourceIcon ?? ''} src={sourceIcon} /><span className="min-w-0 truncate">{sourceName}</span></span>;
+        return article.sourceId ? <button key="source" type="button" aria-label={`Nach Quelle filtern: ${sourceName}`} aria-pressed={sourceSelected} title={sourceSelected ? 'Quellenfilter entfernen' : 'Nach dieser Quelle filtern'} disabled={!online}
+          onClick={() => { if (article.sourceId) onFilter({ sources: [article.sourceId] }); }}
+          className={`inline-flex min-h-7 min-w-0 items-center gap-1.5 rounded px-1 text-left font-medium text-brand-700 underline decoration-brand-200 underline-offset-2 hover:bg-brand-100 disabled:opacity-70 ${sourceSelected ? 'bg-brand-100' : ''}`}>
+          <SourceIcon key={sourceIcon ?? ''} src={sourceIcon} /><span className="min-w-0 wrap-anywhere">{sourceName}</span>
+        </button> : <span key="source" className="inline-flex min-h-7 items-center gap-1.5 font-medium"><SourceIcon src={null} />{sourceName}</span>;
+      case 'date': return <span key="date" className="shrink-0">{date}</span>;
+      case 'category':
+        if (!article.category) return null;
+        if (!wide) return <span key="category" className="min-w-0 shrink-[3] truncate text-brand-800">{article.category.label}</span>;
+        return <FilterChip key="category" label={article.category.label} aria={`Nach Kategorie filtern: ${article.category.label}`} pressed={filters.categories.includes(article.category.id)} disabled={!online} tone="bg-brand-50 text-brand-800" ring="ring-brand-100" onClick={() => { if (article.category) onFilter({ categories: [article.category.id] }); }} />;
+      case 'summaryChip': return article.hasSummary ? <FilterChip key="summaryChip" label="Zusammenfassung" aria="Nach Zusammenfassung filtern" pressed={filters.summary === 'with'} disabled={!online} tone="bg-sky-50 text-sky-800" ring="ring-sky-200" onClick={() => onFilter({ summary: 'with' })} /> : null;
+      case 'feedbackChip': return article.hasFeedback ? <FilterChip key="feedbackChip" label="Feedback" aria="Nach Feedback filtern" pressed={filters.feedback === 'with'} disabled={!online} tone="bg-emerald-50 text-emerald-900" ring="ring-emerald-200" onClick={() => onFilter({ feedback: 'with' })} /> : null;
+      case 'states': return <span key="states" className="ml-auto flex shrink-0 items-center gap-1 pl-1">
+        {article.hasSummary && <Status label="Mit Zusammenfassung" tone="text-sky-700"><SparklesIcon /></Status>}
+        {article.isFavorite && <Status label="Favorit" tone="text-amber-600"><StarIcon filled /></Status>}
+        {article.mailState === 'selected' && <Status label="Für Mail vorgemerkt" tone="text-brand-700"><SendIcon /></Status>}
+        {article.mailState === 'sent' && <Status label="Versendet" tone="text-slate-500"><MailCheckIcon /></Status>}
+        {readingList && readingList.state !== 'none' && <Status label={readingListTitle[readingList.state]} tone="text-brand-700"><BookmarkIcon filled /></Status>}
+      </span>;
+    }
+  }
+  /** One information line: its items in order, "·" between plain texts (source, date, category). */
+  function line(items: LayoutInfo[], index: number): ReactNode {
+    const rendered: ReactNode[] = [];
+    let previous: LayoutInfo | null = null;
+    for (const id of items) {
+      const node = info(id, items);
+      if (!node) continue;
+      if (previous && textInfos.includes(previous) && textInfos.includes(id)) rendered.push(<span key={`dot-${id}`} aria-hidden="true">·</span>);
+      rendered.push(node);
+      previous = id;
+    }
+    if (!rendered.length) return null;
+    const withTitle = items.includes('title');
+    return <div key={index} className={withTitle ? 'flex flex-wrap items-center gap-x-2 gap-y-1'
+      : wide ? 'flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500' : 'flex min-w-0 items-center gap-1.5 text-xs text-slate-500'}>{rendered}</div>;
+  }
+  const missing = detailActions.filter(id => !inRow.includes(id));
   return <li className={`border-b border-l-4 border-b-slate-200 last:border-b-0 ${expanded ? 'border-l-brand-600 bg-brand-50/40' : selected ? 'border-l-brand-300 bg-brand-50/60' : 'border-l-transparent bg-surface'}`} ref={item} data-article-id={article.id}>
     <div ref={header} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start sm:items-center">
       {selecting
@@ -124,57 +168,23 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
           <input type="checkbox" checked={selected} onChange={event => onSelect(article, event.target.checked)} aria-describedby={titleId}
             aria-label="Auswählen" className="size-5 cursor-pointer accent-brand-700" />
         </label>
-        : <div className="flex w-11 items-start justify-center self-stretch pt-1 sm:w-12 sm:items-center sm:pt-0">{readButton}</div>}
-      <div className="min-w-0 pt-2 sm:pr-4 sm:pb-2">
-        {wide ? <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-          {article.sourceId ? <button type="button" aria-label={`Nach Quelle filtern: ${sourceName}`} aria-pressed={sourceSelected} title={sourceSelected ? 'Quellenfilter entfernen' : 'Nach dieser Quelle filtern'} disabled={!online}
-            onClick={() => { if (article.sourceId) onFilter({ sources: [article.sourceId] }); }}
-            className={`inline-flex min-h-7 min-w-0 items-center gap-1.5 rounded px-1 text-left font-medium text-brand-700 underline decoration-brand-200 underline-offset-2 hover:bg-brand-100 disabled:opacity-70 ${sourceSelected ? 'bg-brand-100' : ''}`}>
-            <SourceIcon key={sourceIcon ?? ''} src={sourceIcon} /><span className="min-w-0 wrap-anywhere">{sourceName}</span>
-          </button> : <span className="inline-flex min-h-7 items-center gap-1.5 font-medium"><SourceIcon src={null} />{sourceName}</span>}
-          <span aria-hidden="true">·</span><span>{date}</span>
-          {article.category && <FilterChip label={article.category.label} aria={`Nach Kategorie filtern: ${article.category.label}`} pressed={filters.categories.includes(article.category.id)} disabled={!online} tone="bg-brand-50 text-brand-800" ring="ring-brand-100" onClick={() => onFilter({ categories: [article.category!.id] })} />}
-          {article.hasSummary && <FilterChip label="Zusammenfassung" aria="Nach Zusammenfassung filtern" pressed={filters.summary === 'with'} disabled={!online} tone="bg-sky-50 text-sky-800" ring="ring-sky-200" onClick={() => onFilter({ summary: 'with' })} />}
-          {article.hasFeedback && <FilterChip label="Feedback" aria="Nach Feedback filtern" pressed={filters.feedback === 'with'} disabled={!online} tone="bg-emerald-50 text-emerald-900" ring="ring-emerald-200" onClick={() => onFilter({ feedback: 'with' })} />}
-        </div> : <div className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
-          <SourceIcon key={sourceIcon ?? ''} src={sourceIcon} />
-          <span className="min-w-0 truncate font-medium text-slate-600">{sourceName}</span>
-          <span aria-hidden="true">·</span><span className="shrink-0">{date}</span>
-          {article.category && <><span aria-hidden="true">·</span><span className="min-w-0 shrink-[3] truncate text-brand-800">{article.category.label}</span></>}
-          <span className="ml-auto flex shrink-0 items-center gap-1 pl-1">
-            {article.hasSummary && <Status label="Mit Zusammenfassung" tone="text-sky-700"><SparklesIcon /></Status>}
-            {article.isFavorite && <Status label="Favorit" tone="text-amber-600"><StarIcon filled /></Status>}
-            {article.mailState === 'selected' && <Status label="Für Mail vorgemerkt" tone="text-brand-700"><SendIcon /></Status>}
-            {article.mailState === 'sent' && <Status label="Versendet" tone="text-slate-500"><MailCheckIcon /></Status>}
-            {readingList && readingList.state !== 'none' && <Status label={readingListTitle[readingList.state]} tone="text-brand-700"><BookmarkIcon filled /></Status>}
-          </span>
-        </div>}
-        <button type="button" {...selecting ? { 'aria-pressed': selected } : { 'aria-expanded': expanded, 'aria-controls': panelId }} onClick={() => selecting ? onSelect(article, !selected) : onToggle(article.id)}
-          className="block min-h-11 w-full min-w-0 cursor-pointer pb-2 text-left sm:min-h-8 sm:pb-0">
-          <span className={`mt-0.5 block break-words text-[0.98rem] leading-snug sm:mt-1 ${article.isRead ? 'font-normal text-slate-500' : 'font-semibold text-slate-900'}`}>
-            <span id={titleId}>{title}</span>
-            {!wide && <>{' '}<ArticleScores dots scores={scores} definitions={definitions} thresholds={thresholds} unavailable={scoresUnavailable} /></>}
-          </span>
-          {wide && <span className="mt-2 flex flex-wrap items-center gap-1.5">
-            <ArticleScores scores={scores} definitions={definitions} thresholds={thresholds} unavailable={scoresUnavailable} />
-          </span>}
-        </button>
-      </div>
+        : <div className={`flex items-start justify-center self-stretch pt-1 sm:items-center sm:pt-0 ${layout.left.length ? 'min-w-11 sm:min-w-12' : 'w-3'}`}>{buttons(layout.left)}</div>}
+      <div className="min-w-0 space-y-0.5 pt-2 sm:pr-4 sm:pb-2">{layout.lines.map(line)}</div>
       {/* Selection mode: the row only selects; its actions return afterwards. */}
       <div className="flex items-center gap-0.5 pt-1 pr-1 sm:pt-0 sm:pr-3">
-        {!selecting && <>{wide && actions}{menu()}</>}
+        {!selecting && <>{buttons(layout.right)}{menu()}</>}
       </div>
     </div>
     {notice && <p role="status" className="mx-3 -mt-1 mb-2 rounded-md bg-slate-100 px-3 py-1.5 text-sm text-slate-700 sm:mr-5 sm:ml-12">{notice}</p>}
     {expanded && <section id={panelId} aria-labelledby={titleId} className="mr-3 ml-3 border-t border-slate-300 pb-3 sm:mr-5 sm:ml-12">
-      {children?.(wide ? null : actions)}
+      {children?.(missing.length ? <>{buttons(missing)}</> : null)}
     </section>}
     {floating && <div role="toolbar" aria-label="Aktionen für den geöffneten Artikel"
       className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-surface/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_12px_rgba(15,23,42,0.12)] backdrop-blur">
       <div className="mx-auto flex max-w-5xl items-center gap-0.5 px-3 py-2 sm:px-6">
         <button type="button" onClick={() => header.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })} title="Zum Anfang des Artikels"
           className="min-h-11 min-w-0 flex-1 truncate rounded-lg px-1 text-left text-sm font-medium text-slate-900 hover:bg-slate-100 sm:min-h-9">{title}</button>
-        {readButton}{wide && actions}{menu()}
+        {buttons(layout.left)}{buttons(layout.right)}{menu()}
         <button type="button" aria-label="Artikel einklappen" title="Einklappen" onClick={() => { onToggle(article.id); header.current?.scrollIntoView({ block: 'nearest' }); }}
           className={`${quiet} text-slate-600`}><span className="-rotate-90"><ChevronIcon /></span></button>
       </div>

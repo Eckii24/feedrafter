@@ -1,3 +1,4 @@
+import { defaultListLayout, type ListLayout } from '../../src/shared/list-layout.js';
 import type { Page, Route } from '@playwright/test';
 import { DEFAULT_TAG_POLICY, tagPolicyProblem, type TagPolicy } from '../../src/shared/tag-policy.js';
 import type { SavedSummary } from '../../src/web/lib/api.js';
@@ -50,6 +51,8 @@ function createState(articles: MockArticle[]) {
     views: defaultViews(),
     /** Answer of GET /api/v1/reader-views/counts by view ID; views without an entry have no count. */
     viewCounts: {} as Record<string, number>,
+    /** Stored default row layout (GET/PUT /api/v1/settings/list-layout); null is the built-in one. */
+    listLayout: null as ListLayout | null,
     /** Lower bounds of the score colour levels (GET/PUT /api/v1/settings/score-colors). */
     scoreThresholds: [20, 40, 60, 80] as number[],
     /** One #rrggbb colour per level 0–4 (same endpoint). */
@@ -288,6 +291,10 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
     if (method === 'GET' && path === '/api/v1/settings/sources') return json({ items: state.sources.map(source => ({ id: source.id, title: source.title, articleCount: state.articles.filter(item => item.sourceId === source.id).length, unreadCount: 0, defaultCategory: null, defaultTags: [], manualOffset: state.offsets[source.id] ?? 0 })) });
     if (method === 'GET' && path === '/api/v1/settings/source-permissions') return json({ sources: state.sources.map(source => ({ id: source.id, contextId: 'c', externalFeedId: source.id, title: source.title, override: null })), hostRules: [] });
     if (path === '/api/v1/reader-views' && method === 'GET') return json({ items: state.views });
+    if (path === '/api/v1/settings/list-layout' && (method === 'GET' || method === 'PUT')) {
+      if (method === 'PUT') state.listLayout = (body.layout as typeof state.listLayout) ?? null;
+      return json({ layout: state.listLayout ?? defaultListLayout, custom: state.listLayout !== null });
+    }
     if (path === '/api/v1/reader-views/counts' && method === 'GET') return json({ items: state.views.map(view => ({ id: view.id, count: state.viewCounts[view.id] ?? null })) });
     if (path === '/api/v1/reader-views' && method === 'POST') {
       const view = { id: uuid(600 + state.views.length), name: String(body.name).trim(), filters: body.filters as MockViewFilters };
@@ -305,6 +312,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       if (method === 'DELETE') { state.views = state.views.filter(item => item !== view); return json({ removed: true }); }
       if (typeof body.name === 'string') view.name = body.name.trim();
       if (body.filters) view.filters = body.filters as MockViewFilters;
+      if ('layout' in body) (view as MockView & { layout?: unknown }).layout = body.layout;
       return json(view);
     }
     const processed = handleProcessing(state.processing, method, path, url.searchParams, body);

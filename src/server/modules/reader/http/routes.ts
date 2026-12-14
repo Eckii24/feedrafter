@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { countReaderArticles, listReaderGroups, InvalidCursor, MAX_READER_GROUPS, type ReaderQuery } from '../infra/reader-query.js';
 import { ReaderSettingsStore, readScoreColors, writeScoreColors, type ReaderSettings } from '../infra/reader-settings-store.js';
 import { ReaderStore } from '../infra/reader-store.js';
-import { ReaderViewStore, MAX_READER_VIEWS, viewFilterQuery, type ReaderViewFilters } from '../infra/reader-view-store.js';
+import { ReaderViewStore, MAX_READER_VIEWS, readListLayout, viewFilterQuery, writeListLayout, type ReaderViewFilters } from '../infra/reader-view-store.js';
+import { isNormalListLayout, layoutActions, layoutInfos, menuSeparator, type ListLayout } from '../../../../shared/list-layout.js';
 import { groupByValues, scoreColorPattern, validColors, validThresholds, type GroupBy, type ScoreThresholds } from '../../../../shared/grouping.js';
 import type pg from 'pg';
 import type { Database } from '../../../kernel/db/client.js';
@@ -69,7 +70,19 @@ export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database;
     q: { type: 'string', maxLength: 200, description: 'Full-text search; empty for none' },
   } } as const;
   const viewName = { type: 'string', minLength: 1, maxLength: 60, pattern: '\\S' } as const;
-  const readerViewSchema = { type: 'object', required: ['id', 'name', 'filters'], properties: { id: uuid, name: { type: 'string' }, filters: readerViewFiltersSchema } } as const;
+  // Row layout per device; the shape is checked here, consistency (each item once, title placed) by isNormalListLayout.
+  const infoList = { type: 'array', maxItems: layoutInfos.length, items: { enum: [...layoutInfos] } } as const;
+  const actionList = { type: 'array', maxItems: layoutActions.length, items: { enum: [...layoutActions] } } as const;
+  const deviceLayout = { type: 'object', additionalProperties: false, required: ['lines', 'left', 'right', 'menu'], properties: {
+    lines: { type: 'array', minItems: 3, maxItems: 3, items: infoList }, left: actionList, right: actionList,
+    menu: { type: 'array', maxItems: layoutActions.length + 10, items: { enum: [...layoutActions, menuSeparator] } },
+  } } as const;
+  const listLayoutSchema = { type: 'object', additionalProperties: false, required: ['mobile', 'desktop'], properties: { mobile: deviceLayout, desktop: deviceLayout },
+    description: 'Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden' } as const;
+  const nullableLayout = { anyOf: [{ type: 'null' }, listLayoutSchema] } as const;
+  const invalidLayout = (requestId: string) => ({ error: { code: 'INVALID_REQUEST', message: 'Each item may appear once, the title must be placed, separators only between menu items', requestId } });
+  const layoutValid = (layout: ListLayout | null | undefined) => layout === undefined || layout === null || isNormalListLayout(layout);
+  const readerViewSchema = { type: 'object', required: ['id', 'name', 'filters', 'layout'], properties: { id: uuid, name: { type: 'string' }, filters: readerViewFiltersSchema, layout: nullableLayout } } as const;
   const readerViewList = { type: 'object', required: ['items'], properties: { items: { type: 'array', items: readerViewSchema } } } as const;
   const readerViews = new ReaderViewStore(deps.pool);
   const scoreFilterValid = (filters: ReaderViewFilters | undefined) => !filters || ((filters.sort === 'score') === (filters.scoreId !== '') && (filters.group === 'score') === Boolean(filters.groupScoreId)
@@ -80,6 +93,14 @@ export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database;
     input: noInput, output: Type.Unsafe<{ items: Awaited<ReturnType<ReaderViewStore['list']>> }>(readerViewList),
   }, async () => ({ items: await readerViews.list() }));
   bindReadOperation(app, '/api/v1/reader-views', 'none', listViews);
+  // Default row layout of every view without its own.
+  const listLayoutResponse = { type: 'object', required: ['layout', 'custom'], properties: { layout: listLayoutSchema, custom: { type: 'boolean', description: 'false: the built-in layout' } } } as const;
+  app.get('/api/v1/settings/list-layout', { schema: { response: { 200: listLayoutResponse, ...commonResponses } } }, async () => readListLayout(deps.pool));
+  app.put<{ Body: { layout: ListLayout | null } }>('/api/v1/settings/list-layout', { schema: { body: { type: 'object', additionalProperties: false, required: ['layout'], properties: { layout: nullableLayout } },
+    response: { 200: listLayoutResponse, ...commonResponses } } }, async (request, reply) => {
+    if (!layoutValid(request.body.layout)) return reply.code(400).send(invalidLayout(request.id));
+    return writeListLayout(deps.pool, request.body.layout);
+  });
   // How many articles each saved view lists right now (for the sidebar); null when a view's filter cannot be counted.
   app.get('/api/v1/reader-views/counts', { schema: { response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: {
     type: 'object', required: ['id', 'count'], properties: { id: uuid, count: { type: ['integer', 'null'] } } } } } }, ...commonResponses } } }, async () => {
@@ -91,9 +112,10 @@ export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database;
     }
     return { items };
   });
-  app.post<{ Body: { name: string; filters: ReaderViewFilters } }>('/api/v1/reader-views', { schema: { body: { type: 'object', additionalProperties: false, required: ['name', 'filters'], properties: { name: viewName, filters: readerViewFiltersSchema } }, response: { 201: readerViewSchema, 409: errorSchema, ...commonResponses } } }, async (request, reply) => {
+  app.post<{ Body: { name: string; filters: ReaderViewFilters; layout?: ListLayout | null } }>('/api/v1/reader-views', { schema: { body: { type: 'object', additionalProperties: false, required: ['name', 'filters'], properties: { name: viewName, filters: readerViewFiltersSchema, layout: nullableLayout } }, response: { 201: readerViewSchema, 409: errorSchema, ...commonResponses } } }, async (request, reply) => {
     if (!scoreFilterValid(request.body.filters)) return reply.code(400).send(invalidView(request.id));
-    const created = await readerViews.create(request.body.name, request.body.filters);
+    if (!layoutValid(request.body.layout)) return reply.code(400).send(invalidLayout(request.id));
+    const created = await readerViews.create(request.body.name, request.body.filters, request.body.layout ?? null);
     return created ? reply.code(201).send(created) : reply.code(409).send({ error: { code: 'LIMIT', message: `At most ${MAX_READER_VIEWS} views`, requestId: request.id } });
   });
   // Static path before the :id routes; Fastify prefers it anyway, this keeps the reading order obvious.
@@ -101,8 +123,9 @@ export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database;
     const items = await readerViews.reorder(request.body.ids);
     return items ? { items } : reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'The order must name every view exactly once', requestId: request.id } });
   });
-  app.patch<{ Params: { id: string }; Body: { name?: string; filters?: ReaderViewFilters } }>('/api/v1/reader-views/:id', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, minProperties: 1, properties: { name: viewName, filters: readerViewFiltersSchema } }, response: { 200: readerViewSchema, ...commonResponses } } }, async (request, reply) => {
+  app.patch<{ Params: { id: string }; Body: { name?: string; filters?: ReaderViewFilters; layout?: ListLayout | null } }>('/api/v1/reader-views/:id', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, minProperties: 1, properties: { name: viewName, filters: readerViewFiltersSchema, layout: nullableLayout } }, response: { 200: readerViewSchema, ...commonResponses } } }, async (request, reply) => {
     if (!scoreFilterValid(request.body.filters)) return reply.code(400).send(invalidView(request.id));
+    if (!layoutValid(request.body.layout)) return reply.code(400).send(invalidLayout(request.id));
     return (await readerViews.update(request.params.id, request.body)) ?? reply.code(404).send(notFound(request.id));
   });
   app.delete<{ Params: { id: string }; Body: object }>('/api/v1/reader-views/:id', { schema: { params: idParams, body: { type: 'object', additionalProperties: false, maxProperties: 0 }, response: { 200: { type: 'object', required: ['removed'], properties: { removed: { const: true } } }, ...commonResponses } } }, async (request, reply) =>

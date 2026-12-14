@@ -274,6 +274,13 @@
       "when": 1797282196570,
       "tag": "0038_article_search",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797282640321,
+      "tag": "0039_list_layout",
+      "breakpoints": true
     }
   ]
 }

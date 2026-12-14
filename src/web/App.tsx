@@ -19,10 +19,11 @@ import { SettingsPage, settingsTabFromHash, type SettingsTab } from './features/
 import { filtersFromSearch, filtersToSearch } from './features/reader/filters';
 import { useTheme } from './lib/theme';
 import { Toolbar } from './features/reader/Toolbar';
-import { defaultFilters, message, pageSize, sameFilters, toggleFilters, useArticleList, useCatalogOptions, useListScores, useReaderViews, useViewCounts, useScoreOptions, useScoreThresholds, useSources, type Filters, type OnFilter, type PagePosition, type ReaderView } from './features/reader/data';
+import { defaultFilters, message, pageSize, sameFilters, toggleFilters, useArticleList, useCatalogOptions, useListLayout, useListScores, useReaderViews, useViewCounts, useScoreOptions, useScoreThresholds, useSources, type Filters, type OnFilter, type PagePosition, type ReaderView } from './features/reader/data';
 import { useLiveUpdates, useOnline, type Changes } from './lib/live';
 import { AddReadingListUrl } from './features/reading-list/AddReadingListUrl';
 import { Sidebar, SidebarDrawer } from './features/reader/Sidebar';
+import { useWide } from './features/reader/media';
 import { useReadingList } from './features/reading-list/useReadingList';
 
 const settingsEntry = 'feedrafterSettingsEntry';
@@ -65,6 +66,7 @@ export default function App() {
     previousReader.current = reader;
     if (!returned) return;
     discardConfirmed.current = false;
+    setLayoutVersion(n => n + 1);
     if (returnToTop.current) { window.scrollTo(0, 0); returnToTop.current = false; }
     const settings = document.getElementById('nav-settings');
     (settings?.getClientRects().length ? settings : document.getElementById('nav-menu'))?.focus({ preventScroll: true });
@@ -93,6 +95,9 @@ export default function App() {
   }, [filters, defaultsApplied, views.views, reader]);
   const [paging, setPaging] = useState<Paging>(firstPage);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Bumped when returning from the settings, where the default layout can change.
+  const [layoutVersion, setLayoutVersion] = useState(0);
+  const wide = useWide();
   const [editRequest, setEditRequest] = useState<{ n: number; focus: 'view-name' | 'new-view-name' }>({ n: 0, focus: 'view-name' });
   const position: PagePosition = paging.cursors.length ? { cursor: paging.cursors.at(-1)! } : { offset: paging.offset };
   const pageNumber = paging.page + paging.cursors.length;
@@ -131,6 +136,7 @@ export default function App() {
   const listLoading = grouping ? grouped.loading : list.loading;
   const ids = useMemo(() => page?.items.map(item => item.id) ?? [], [page]);
   // Counts follow every list load and change of the views.
+  const defaultLayout = useListLayout(online && reader, layoutVersion);
   const viewCounts = useViewCounts(online && reader, `${list.version}:${grouped.items.length}:${views.views.map(view => view.id).join(',')}:${listStale}`);
   const listScores = useListScores(ids, online && reader, list.version);
   // Reader-only data: settings pages make no reader requests (as before).
@@ -381,7 +387,7 @@ export default function App() {
     const saveState = readingList.stateOf(item);
     const rowFilters = filters;
     return <ArticleRow key={group === null ? item.id : `${group}:${item.id}`} domId={group === null ? item.id : `${group.replace(/[^a-zA-Z0-9-]/g, '-')}-${item.id}`}
-      article={item} expanded={expanded} online={online} busy={!!busy[item.id]}
+      article={item} expanded={expanded} online={online} busy={!!busy[item.id]} layout={rowLayout}
       sourceName={sourceName(item.sourceId)} sourceIcon={sourceIcon(item.sourceId)} filters={rowFilters} onFilter={onFilter}
       scores={scores} scoresFailed={group === null ? listScores.failed : grouped.scoresFailed} definitions={scoreOptions.active} thresholds={thresholds}
       onToggle={id => toggleExpanded(id, group)} onRead={article => void toggleRead(article)} onFavorite={article => void toggleFavorite(article)} onMail={article => void toggleMail(article)}
@@ -399,6 +405,7 @@ export default function App() {
   }
 
   const activeView = views.views.find(view => sameFilters(view.filters, filters)) ?? null;
+  const rowLayout = (activeView?.layout ?? defaultLayout)[wide ? 'desktop' : 'mobile'];
   const sidebarProps = {
     views: views.views, activeId: activeView?.id ?? null, counts: viewCounts, online,
     add: <AddReadingListUrl online={online} readingList={readingList} onSaved={refreshList} />,
@@ -424,7 +431,7 @@ export default function App() {
         <p className="min-w-0 flex-1 py-2">{error}</p>
         <button type="button" aria-label="Meldung schließen" title="Meldung schließen" onClick={() => setError('')} className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-red-100 sm:size-9"><span aria-hidden="true">×</span></button>
       </div>}
-      {<Toolbar filters={filters} views={views.views} viewId={viewId} online={online} editRequest={editRequest} onLists={() => setDrawerOpen(true)} onViewsChanged={id => { views.reload(); setViewId(id); }} sources={sources} tags={catalog.tags} categories={catalog.categories} scores={scoreOptions.active} status={notice} onChange={changeFilters} />}
+      {<Toolbar filters={filters} views={views.views} viewId={viewId} online={online} editRequest={editRequest} defaultLayout={defaultLayout} onLists={() => setDrawerOpen(true)} onViewsChanged={id => { views.reload(); setViewId(id); }} sources={sources} tags={catalog.tags} categories={catalog.categories} scores={scoreOptions.active} status={notice} onChange={changeFilters} />}
       <section aria-labelledby="list-heading" aria-busy={listLoading}>
         <div className="flex min-h-11 items-center justify-between gap-3">
           <h2 id="list-heading" className="scroll-mt-20 text-base font-semibold">Artikel{selecting && <span className="ml-2 text-sm font-normal text-slate-600">{selected.size} ausgewählt</span>}</h2>

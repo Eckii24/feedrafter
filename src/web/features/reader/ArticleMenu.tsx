@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { HttpError, mutation, request, safeLink, type Article } from '../../lib/api';
 import type { ReadingListState } from '../../../shared/reading-list';
+import { menuSeparator, type LayoutAction, type MenuItem } from '../../../shared/list-layout';
 import { useConfirm } from '../../lib/confirm';
-import { BookmarkIcon, ExternalLinkIcon, MailCheckIcon, SendIcon, SparklesIcon, StarIcon, ThumbDownIcon, ThumbUpIcon } from '../../lib/icons';
+import { BookmarkIcon, ExternalLinkIcon, FolderIcon, MailCheckIcon, MailIcon, MailOpenIcon, RefreshIcon, SendIcon, SparklesIcon, StarIcon, TagIcon, ThumbDownIcon, ThumbUpIcon } from '../../lib/icons';
 import { MenuButton, type MenuEntry } from '../../lib/MenuButton';
 import type { ArticleVote } from '../preferences/VoteChips';
 
@@ -10,17 +11,14 @@ export const readingListTitle: Record<ReadingListState, string> = { none: 'Zur L
 export const removeReadingListTitle = 'Aus der Leseliste entfernen';
 export type ReadingListAction = { state: ReadingListState; busy: boolean; onSave(article: Article): void; onRemove(article: Article): void };
 
-type Props = {
+export type ArticleActionProps = {
   article: Article; online: boolean; busy: boolean;
-  /** Narrow screens: favourite, mail and the reading list lead the menu, the row has no room for them. */
-  withRowActions: boolean;
-  onFavorite(article: Article): void; onMail(article: Article): void;
+  onRead(article: Article): void; onFavorite(article: Article): void; onMail(article: Article): void;
   readingList?: ReadingListAction;
   /** Outcome of an action, shown below the row. */
   onNotice(text: string): void;
   /** The article's vote or a summary request changed what its detail shows. */
   onChanged(): void;
-  className?: string;
 };
 
 /** Answer text of a recalculation request: why nothing was queued. */
@@ -30,12 +28,15 @@ function rejected(e: unknown, unavailable: string): string {
   return 'Nicht bestätigt. Die Anfrage kam eventuell an; prüfe den Verlauf, bevor du sie wiederholst.';
 }
 
+// 44 px touch targets, 36 px with a pointer; focus uses the global :focus-visible outline.
+export const actionClass = 'inline-flex size-11 shrink-0 items-center justify-center rounded-lg disabled:cursor-not-allowed disabled:opacity-50 sm:size-9';
+const quiet = `${actionClass} hover:bg-slate-100 disabled:hover:bg-transparent`;
+
 /**
- * "Weitere Aktionen" of one article, available on the collapsed row: (narrow screens: favourite, mail, reading list,) request a
- * summary, open the original, thumbs up/down for the article; after a separator the recalculations. The article's vote
- * is read when the menu opens.
+ * Every action of one article, once: as a menu entry for "Weitere Aktionen" or as an icon button for the row, wherever the
+ * list layout places it. The article's vote is read when the menu opens or, with thumbs in the row, right away.
  */
-export function ArticleMenu({ article, online, busy, withRowActions, onFavorite, onMail, readingList, onNotice, onChanged, className }: Props) {
+export function useArticleActions({ article, online, busy, onRead, onFavorite, onMail, readingList, onNotice, onChanged }: ArticleActionProps, titleId: string) {
   const confirm = useConfirm();
   const [vote, setVote] = useState<ArticleVote | undefined>(undefined);
   const [working, setWorking] = useState(false);
@@ -90,26 +91,72 @@ export function ArticleMenu({ article, online, busy, withRowActions, onFavorite,
   });
 
   const cost = 'Sendet den Artikel erneut an die KI-Dienste';
-  const items: MenuEntry[] = [];
-  if (withRowActions) {
-    items.push({ label: article.isFavorite ? 'Aus Favoriten entfernen' : 'Favorit', icon: <StarIcon filled={article.isFavorite} />, tone: article.isFavorite ? 'text-amber-600' : undefined, pressed: article.isFavorite, disabled, onSelect: () => onFavorite(article) });
-    items.push(article.mailState === 'sent' ? { kind: 'note', label: 'Per Mail versendet', icon: <MailCheckIcon /> }
-      : { label: article.mailState === 'selected' ? 'Für Mail vorgemerkt' : 'Für Mail vormerken', icon: <SendIcon />, tone: article.mailState === 'selected' ? 'text-brand-700' : undefined, pressed: article.mailState === 'selected', disabled, onSelect: () => onMail(article) });
-    if (readingList) items.push(readingList.state === 'none'
-      ? { label: readingListTitle.none, icon: <BookmarkIcon />, disabled: disabled || readingList.busy, onSelect: () => readingList.onSave(article) }
-      : { label: removeReadingListTitle, icon: <BookmarkIcon filled />, disabled: disabled || readingList.busy, onSelect: () => readingList.onRemove(article) });
-    items.push({ kind: 'separator' });
-  }
-  items.push({ label: article.hasSummary ? 'Zusammenfassung neu anfordern' : 'Zusammenfassung anfordern', icon: <SparklesIcon />, disabled: !online || working, hint: article.hasSummary ? cost : undefined, onSelect: () => void summarize() });
-  if (link) items.push({ kind: 'link', label: 'Externen Link öffnen', href: link, icon: <ExternalLinkIcon /> });
-  items.push({ kind: 'row', label: 'Artikel bewerten', items: [
-    { label: 'Artikel: gefällt mir', icon: <ThumbUpIcon filled={vote?.value === 1} />, pressed: vote?.value === 1, disabled: !online || working || vote === undefined, tone: 'text-emerald-700', onSelect: () => void voteArticle(1) },
-    { label: 'Artikel: gefällt mir nicht', icon: <ThumbDownIcon filled={vote?.value === -1} />, pressed: vote?.value === -1, disabled: !online || working || vote === undefined, tone: 'text-red-700', onSelect: () => void voteArticle(-1) },
-  ] });
-  items.push({ kind: 'separator' });
-  items.push({ label: 'Bewertungen neu berechnen', disabled: !online || working, hint: cost, onSelect: () => void recalculate('reevaluations') });
-  items.push({ label: 'Kategorie neu berechnen', disabled: !online || working, hint: 'Danach auch die Bewertungen; die Schlagwörter bleiben', onSelect: () => void recalculate('category') });
-  items.push({ label: 'Schlagwörter neu berechnen', disabled: !online || working, hint: 'Danach auch die Bewertungen; bestehende Schlagwörter bleiben', onSelect: () => void recalculate('tags') });
+  const readLabel = article.isRead ? 'Gelesen – als ungelesen markieren' : 'Ungelesen – als gelesen markieren';
+  const summaryLabel = article.hasSummary ? 'Zusammenfassung neu anfordern' : 'Zusammenfassung anfordern';
+  const recalculations = {
+    reevaluate: { label: 'Bewertungen neu berechnen', hint: cost, icon: <RefreshIcon />, run: () => void recalculate('reevaluations') },
+    recategorize: { label: 'Kategorie neu berechnen', hint: 'Danach auch die Bewertungen; die Schlagwörter bleiben', icon: <FolderIcon />, run: () => void recalculate('category') },
+    retag: { label: 'Schlagwörter neu berechnen', hint: 'Danach auch die Bewertungen; bestehende Schlagwörter bleiben', icon: <TagIcon />, run: () => void recalculate('tags') },
+  } as const;
 
-  return <MenuButton label="Weitere Aktionen" items={items} onOpen={loadVote} className={className} />;
+  /** The action as an entry of "Weitere Aktionen"; null when it does not apply to this article. */
+  function entry(id: LayoutAction): MenuEntry | null {
+    switch (id) {
+      case 'read': return { label: article.isRead ? 'Als ungelesen markieren' : 'Als gelesen markieren', icon: article.isRead ? <MailOpenIcon /> : <MailIcon />, disabled, onSelect: () => onRead(article) };
+      case 'favorite': return { label: article.isFavorite ? 'Aus Favoriten entfernen' : 'Favorit', icon: <StarIcon filled={article.isFavorite} />, tone: article.isFavorite ? 'text-amber-600' : undefined, pressed: article.isFavorite, disabled, onSelect: () => onFavorite(article) };
+      case 'mail': return article.mailState === 'sent' ? { kind: 'note', label: 'Per Mail versendet', icon: <MailCheckIcon /> }
+        : { label: article.mailState === 'selected' ? 'Für Mail vorgemerkt' : 'Für Mail vormerken', icon: <SendIcon />, tone: article.mailState === 'selected' ? 'text-brand-700' : undefined, pressed: article.mailState === 'selected', disabled, onSelect: () => onMail(article) };
+      case 'bookmark': return !readingList ? null : readingList.state === 'none'
+        ? { label: readingListTitle.none, icon: <BookmarkIcon />, disabled: disabled || readingList.busy, onSelect: () => readingList.onSave(article) }
+        : { label: removeReadingListTitle, icon: <BookmarkIcon filled />, disabled: disabled || readingList.busy, onSelect: () => readingList.onRemove(article) };
+      case 'summarize': return { label: summaryLabel, icon: <SparklesIcon />, disabled: !online || working, hint: article.hasSummary ? cost : undefined, onSelect: () => void summarize() };
+      case 'original': return link ? { kind: 'link', label: 'Externen Link öffnen', href: link, icon: <ExternalLinkIcon /> } : null;
+      case 'vote': return { kind: 'row', label: 'Artikel bewerten', items: [
+        { label: 'Artikel: gefällt mir', icon: <ThumbUpIcon filled={vote?.value === 1} />, pressed: vote?.value === 1, disabled: !online || working || vote === undefined, tone: 'text-emerald-700', onSelect: () => void voteArticle(1) },
+        { label: 'Artikel: gefällt mir nicht', icon: <ThumbDownIcon filled={vote?.value === -1} />, pressed: vote?.value === -1, disabled: !online || working || vote === undefined, tone: 'text-red-700', onSelect: () => void voteArticle(-1) },
+      ] };
+      default: { const r = recalculations[id]; return { label: r.label, disabled: !online || working, hint: r.hint, onSelect: r.run }; }
+    }
+  }
+
+  /** The action as an icon button in the row (name and tooltip; the article title describes it); null when it does not apply. */
+  function button(id: LayoutAction): ReactNode {
+    const plain = (key: string, label: string, icon: ReactNode, onClick: () => void, options: { pressed?: boolean; tone?: string; title?: string; off?: boolean } = {}) =>
+      <button key={key} type="button" aria-label={label} aria-describedby={titleId} {...options.pressed !== undefined ? { 'aria-pressed': options.pressed } : {}} title={options.title ?? label}
+        disabled={options.off ?? disabled} onClick={onClick} className={`${quiet} ${options.tone ?? 'text-slate-500'}`}>{icon}</button>;
+    switch (id) {
+      case 'read': return plain('read', 'Als gelesen markieren', article.isRead ? <MailOpenIcon /> : <MailIcon />, () => onRead(article), { pressed: article.isRead, title: readLabel, tone: article.isRead ? 'text-slate-500' : 'text-orange-600' });
+      case 'favorite': return plain('favorite', 'Favorit', <StarIcon filled={article.isFavorite} />, () => onFavorite(article), { pressed: article.isFavorite, title: article.isFavorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen', tone: article.isFavorite ? 'text-amber-600' : 'text-slate-500' });
+      case 'mail': return article.mailState === 'sent'
+        ? <span key="mail" title="Versendet" className={`${actionClass} text-slate-500`}><MailCheckIcon /><span className="sr-only">Versendet</span></span>
+        : <button key="mail" type="button" aria-label="Für Mail" aria-describedby={titleId} aria-pressed={article.mailState === 'selected'} disabled={disabled} onClick={() => onMail(article)}
+          title={article.mailState === 'selected' ? 'Für Mail vorgemerkt – Auswahl aufheben' : 'Für Mail vormerken'}
+          className={article.mailState === 'selected' ? `${actionClass} bg-primary text-white hover:bg-primary-hover` : `${quiet} text-slate-500`}><SendIcon /></button>;
+      case 'bookmark': return !readingList ? null : readingList.state === 'none'
+        ? plain('bookmark', readingListTitle.none, <BookmarkIcon />, () => readingList.onSave(article), { off: disabled || readingList.busy })
+        : plain('bookmark', removeReadingListTitle, <BookmarkIcon filled />, () => readingList.onRemove(article), { off: disabled || readingList.busy, tone: 'text-brand-700' });
+      case 'summarize': return plain('summarize', summaryLabel, <SparklesIcon />, () => void summarize(), { off: !online || working, tone: 'text-sky-700' });
+      case 'original': return link ? <a key="original" href={link} target="_blank" rel="noopener noreferrer" aria-label="Externen Link öffnen" aria-describedby={titleId} title="Original öffnen (neuer Tab)" className={`${quiet} text-slate-500`}><ExternalLinkIcon /></a> : null;
+      case 'vote': return <span key="vote" className="flex">
+        {plain('up', 'Artikel: gefällt mir', <ThumbUpIcon filled={vote?.value === 1} />, () => void voteArticle(1), { pressed: vote?.value === 1, off: !online || working || vote === undefined, tone: 'text-emerald-700' })}
+        {plain('down', 'Artikel: gefällt mir nicht', <ThumbDownIcon filled={vote?.value === -1} />, () => void voteArticle(-1), { pressed: vote?.value === -1, off: !online || working || vote === undefined, tone: 'text-red-700' })}
+      </span>;
+      default: { const r = recalculations[id]; return plain(id, r.label, r.icon, r.run, { off: !online || working, title: `${r.label} – ${r.hint}` }); }
+    }
+  }
+
+  return { entry, button, loadVote };
+}
+
+/** "Weitere Aktionen": the layout's menu entries in order, separators where the layout puts them. Hidden when empty. */
+export function ArticleMenu({ actions, items, className }: { actions: ReturnType<typeof useArticleActions>; items: MenuItem[]; className?: string }) {
+  const entries: MenuEntry[] = [];
+  for (const item of items) {
+    if (item === menuSeparator) { if (entries.length && entries.at(-1)!.kind !== 'separator') entries.push({ kind: 'separator' }); continue; }
+    const next = actions.entry(item);
+    if (next) entries.push(next);
+  }
+  while (entries.at(-1)?.kind === 'separator') entries.pop();
+  if (!entries.length) return null;
+  return <MenuButton label="Weitere Aktionen" items={entries} onOpen={actions.loadVote} className={className} />;
 }

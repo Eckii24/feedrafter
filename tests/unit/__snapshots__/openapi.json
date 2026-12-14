@@ -13674,6 +13674,194 @@
                             "format": "uuid",
                             "type": "string"
                           },
+                          "layout": {
+                            "additionalProperties": false,
+                            "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                            "nullable": true,
+                            "properties": {
+                              "desktop": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "left": {
+                                    "items": {
+                                      "enum": [
+                                        "read",
+                                        "favorite",
+                                        "mail",
+                                        "bookmark",
+                                        "summarize",
+                                        "original",
+                                        "vote",
+                                        "reevaluate",
+                                        "recategorize",
+                                        "retag"
+                                      ]
+                                    },
+                                    "maxItems": 10,
+                                    "type": "array"
+                                  },
+                                  "lines": {
+                                    "items": {
+                                      "items": {
+                                        "enum": [
+                                          "title",
+                                          "source",
+                                          "date",
+                                          "category",
+                                          "scores",
+                                          "summaryChip",
+                                          "feedbackChip",
+                                          "states"
+                                        ]
+                                      },
+                                      "maxItems": 8,
+                                      "type": "array"
+                                    },
+                                    "maxItems": 3,
+                                    "minItems": 3,
+                                    "type": "array"
+                                  },
+                                  "menu": {
+                                    "items": {
+                                      "enum": [
+                                        "read",
+                                        "favorite",
+                                        "mail",
+                                        "bookmark",
+                                        "summarize",
+                                        "original",
+                                        "vote",
+                                        "reevaluate",
+                                        "recategorize",
+                                        "retag",
+                                        "|"
+                                      ]
+                                    },
+                                    "maxItems": 20,
+                                    "type": "array"
+                                  },
+                                  "right": {
+                                    "items": {
+                                      "enum": [
+                                        "read",
+                                        "favorite",
+                                        "mail",
+                                        "bookmark",
+                                        "summarize",
+                                        "original",
+                                        "vote",
+                                        "reevaluate",
+                                        "recategorize",
+                                        "retag"
+                                      ]
+                                    },
+                                    "maxItems": 10,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "lines",
+                                  "left",
+                                  "right",
+                                  "menu"
+                                ],
+                                "type": "object"
+                              },
+                              "mobile": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "left": {
+                                    "items": {
+                                      "enum": [
+                                        "read",
+                                        "favorite",
+                                        "mail",
+                                        "bookmark",
+                                        "summarize",
+                                        "original",
+                                        "vote",
+                                        "reevaluate",
+                                        "recategorize",
+                                        "retag"
+                                      ]
+                                    },
+                                    "maxItems": 10,
+                                    "type": "array"
+                                  },
+                                  "lines": {
+                                    "items": {
+                                      "items": {
+                                        "enum": [
+                                          "title",
+                                          "source",
+                                          "date",
+                                          "category",
+                                          "scores",
+                                          "summaryChip",
+                                          "feedbackChip",
+                                          "states"
+                                        ]
+                                      },
+                                      "maxItems": 8,
+                                      "type": "array"
+                                    },
+                                    "maxItems": 3,
+                                    "minItems": 3,
+                                    "type": "array"
+                                  },
+                                  "menu": {
+                                    "items": {
+                                      "enum": [
+                                        "read",
+                                        "favorite",
+                                        "mail",
+                                        "bookmark",
+                                        "summarize",
+                                        "original",
+                                        "vote",
+                                        "reevaluate",
+                                        "recategorize",
+                                        "retag",
+                                        "|"
+                                      ]
+                                    },
+                                    "maxItems": 20,
+                                    "type": "array"
+                                  },
+                                  "right": {
+                                    "items": {
+                                      "enum": [
+                                        "read",
+                                        "favorite",
+                                        "mail",
+                                        "bookmark",
+                                        "summarize",
+                                        "original",
+                                        "vote",
+                                        "reevaluate",
+                                        "recategorize",
+                                        "retag"
+                                      ]
+                                    },
+                                    "maxItems": 10,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "lines",
+                                  "left",
+                                  "right",
+                                  "menu"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "mobile",
+                              "desktop"
+                            ],
+                            "type": "object"
+                          },
                           "name": {
                             "type": "string"
                           }
@@ -13681,7 +13869,8 @@
                         "required": [
                           "id",
                           "name",
-                          "filters"
+                          "filters",
+                          "layout"
                         ],
                         "type": "object"
                       },
@@ -13990,6 +14179,194 @@
                     ],
                     "type": "object"
                   },
+                  "layout": {
+                    "additionalProperties": false,
+                    "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                    "nullable": true,
+                    "properties": {
+                      "desktop": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "left": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag"
+                              ]
+                            },
+                            "maxItems": 10,
+                            "type": "array"
+                          },
+                          "lines": {
+                            "items": {
+                              "items": {
+                                "enum": [
+                                  "title",
+                                  "source",
+                                  "date",
+                                  "category",
+                                  "scores",
+                                  "summaryChip",
+                                  "feedbackChip",
+                                  "states"
+                                ]
+                              },
+                              "maxItems": 8,
+                              "type": "array"
+                            },
+                            "maxItems": 3,
+                            "minItems": 3,
+                            "type": "array"
+                          },
+                          "menu": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag",
+                                "|"
+                              ]
+                            },
+                            "maxItems": 20,
+                            "type": "array"
+                          },
+                          "right": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag"
+                              ]
+                            },
+                            "maxItems": 10,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "lines",
+                          "left",
+                          "right",
+                          "menu"
+                        ],
+                        "type": "object"
+                      },
+                      "mobile": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "left": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag"
+                              ]
+                            },
+                            "maxItems": 10,
+                            "type": "array"
+                          },
+                          "lines": {
+                            "items": {
+                              "items": {
+                                "enum": [
+                                  "title",
+                                  "source",
+                                  "date",
+                                  "category",
+                                  "scores",
+                                  "summaryChip",
+                                  "feedbackChip",
+                                  "states"
+                                ]
+                              },
+                              "maxItems": 8,
+                              "type": "array"
+                            },
+                            "maxItems": 3,
+                            "minItems": 3,
+                            "type": "array"
+                          },
+                          "menu": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag",
+                                "|"
+                              ]
+                            },
+                            "maxItems": 20,
+                            "type": "array"
+                          },
+                          "right": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag"
+                              ]
+                            },
+                            "maxItems": 10,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "lines",
+                          "left",
+                          "right",
+                          "menu"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "mobile",
+                      "desktop"
+                    ],
+                    "type": "object"
+                  },
                   "name": {
                     "maxLength": 60,
                     "minLength": 1,
@@ -14164,6 +14541,194 @@
                       "format": "uuid",
                       "type": "string"
                     },
+                    "layout": {
+                      "additionalProperties": false,
+                      "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                      "nullable": true,
+                      "properties": {
+                        "desktop": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "left": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag"
+                                ]
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            },
+                            "lines": {
+                              "items": {
+                                "items": {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                "maxItems": 8,
+                                "type": "array"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "menu": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag",
+                                  "|"
+                                ]
+                              },
+                              "maxItems": 20,
+                              "type": "array"
+                            },
+                            "right": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag"
+                                ]
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "lines",
+                            "left",
+                            "right",
+                            "menu"
+                          ],
+                          "type": "object"
+                        },
+                        "mobile": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "left": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag"
+                                ]
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            },
+                            "lines": {
+                              "items": {
+                                "items": {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                "maxItems": 8,
+                                "type": "array"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "menu": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag",
+                                  "|"
+                                ]
+                              },
+                              "maxItems": 20,
+                              "type": "array"
+                            },
+                            "right": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag"
+                                ]
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "lines",
+                            "left",
+                            "right",
+                            "menu"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "mobile",
+                        "desktop"
+                      ],
+                      "type": "object"
+                    },
                     "name": {
                       "type": "string"
                     }
@@ -14171,7 +14736,8 @@
                   "required": [
                     "id",
                     "name",
-                    "filters"
+                    "filters",
+                    "layout"
                   ],
                   "type": "object"
                 }
@@ -14715,6 +15281,194 @@
                             "format": "uuid",
                             "type": "string"
                           },
+                          "layout": {
+                            "additionalProperties": false,
+                            "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                            "nullable": true,
+                            "properties": {
+                              "desktop": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "left": {
+                                    "items": {
+                                      "enum": [
+                                        "read",
+                                        "favorite",
+                                        "mail",
+                                        "bookmark",
+                                        "summarize",
+                                        "original",
+                                        "vote",
+                                        "reevaluate",
+                                        "recategorize",
+                                        "retag"
+                                      ]
+                                    },
+                                    "maxItems": 10,
+                                    "type": "array"
+                                  },
+                                  "lines": {
+                                    "items": {
+                                      "items": {
+                                        "enum": [
+                                          "title",
+                                          "source",
+                                          "date",
+                                          "category",
+                                          "scores",
+                                          "summaryChip",
+                                          "feedbackChip",
+                                          "states"
+                                        ]
+                                      },
+                                      "maxItems": 8,
+                                      "type": "array"
+                                    },
+                                    "maxItems": 3,
+                                    "minItems": 3,
+                                    "type": "array"
+                                  },
+                                  "menu": {
+                                    "items": {
+                                      "enum": [
+                                        "read",
+                                        "favorite",
+                                        "mail",
+                                        "bookmark",
+                                        "summarize",
+                                        "original",
+                                        "vote",
+                                        "reevaluate",
+                                        "recategorize",
+                                        "retag",
+                                        "|"
+                                      ]
+                                    },
+                                    "maxItems": 20,
+                                    "type": "array"
+                                  },
+                                  "right": {
+                                    "items": {
+                                      "enum": [
+                                        "read",
+                                        "favorite",
+                                        "mail",
+                                        "bookmark",
+                                        "summarize",
+                                        "original",
+                                        "vote",
+                                        "reevaluate",
+                                        "recategorize",
+                                        "retag"
+                                      ]
+                                    },
+                                    "maxItems": 10,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "lines",
+                                  "left",
+                                  "right",
+                                  "menu"
+                                ],
+                                "type": "object"
+                              },
+                              "mobile": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "left": {
+                                    "items": {
+                                      "enum": [
+                                        "read",
+                                        "favorite",
+                                        "mail",
+                                        "bookmark",
+                                        "summarize",
+                                        "original",
+                                        "vote",
+                                        "reevaluate",
+                                        "recategorize",
+                                        "retag"
+                                      ]
+                                    },
+                                    "maxItems": 10,
+                                    "type": "array"
+                                  },
+                                  "lines": {
+                                    "items": {
+                                      "items": {
+                                        "enum": [
+                                          "title",
+                                          "source",
+                                          "date",
+                                          "category",
+                                          "scores",
+                                          "summaryChip",
+                                          "feedbackChip",
+                                          "states"
+                                        ]
+                                      },
+                                      "maxItems": 8,
+                                      "type": "array"
+                                    },
+                                    "maxItems": 3,
+                                    "minItems": 3,
+                                    "type": "array"
+                                  },
+                                  "menu": {
+                                    "items": {
+                                      "enum": [
+                                        "read",
+                                        "favorite",
+                                        "mail",
+                                        "bookmark",
+                                        "summarize",
+                                        "original",
+                                        "vote",
+                                        "reevaluate",
+                                        "recategorize",
+                                        "retag",
+                                        "|"
+                                      ]
+                                    },
+                                    "maxItems": 20,
+                                    "type": "array"
+                                  },
+                                  "right": {
+                                    "items": {
+                                      "enum": [
+                                        "read",
+                                        "favorite",
+                                        "mail",
+                                        "bookmark",
+                                        "summarize",
+                                        "original",
+                                        "vote",
+                                        "reevaluate",
+                                        "recategorize",
+                                        "retag"
+                                      ]
+                                    },
+                                    "maxItems": 10,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "lines",
+                                  "left",
+                                  "right",
+                                  "menu"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "mobile",
+                              "desktop"
+                            ],
+                            "type": "object"
+                          },
                           "name": {
                             "type": "string"
                           }
@@ -14722,7 +15476,8 @@
                         "required": [
                           "id",
                           "name",
-                          "filters"
+                          "filters",
+                          "layout"
                         ],
                         "type": "object"
                       },
@@ -15227,6 +15982,194 @@
                     ],
                     "type": "object"
                   },
+                  "layout": {
+                    "additionalProperties": false,
+                    "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                    "nullable": true,
+                    "properties": {
+                      "desktop": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "left": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag"
+                              ]
+                            },
+                            "maxItems": 10,
+                            "type": "array"
+                          },
+                          "lines": {
+                            "items": {
+                              "items": {
+                                "enum": [
+                                  "title",
+                                  "source",
+                                  "date",
+                                  "category",
+                                  "scores",
+                                  "summaryChip",
+                                  "feedbackChip",
+                                  "states"
+                                ]
+                              },
+                              "maxItems": 8,
+                              "type": "array"
+                            },
+                            "maxItems": 3,
+                            "minItems": 3,
+                            "type": "array"
+                          },
+                          "menu": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag",
+                                "|"
+                              ]
+                            },
+                            "maxItems": 20,
+                            "type": "array"
+                          },
+                          "right": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag"
+                              ]
+                            },
+                            "maxItems": 10,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "lines",
+                          "left",
+                          "right",
+                          "menu"
+                        ],
+                        "type": "object"
+                      },
+                      "mobile": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "left": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag"
+                              ]
+                            },
+                            "maxItems": 10,
+                            "type": "array"
+                          },
+                          "lines": {
+                            "items": {
+                              "items": {
+                                "enum": [
+                                  "title",
+                                  "source",
+                                  "date",
+                                  "category",
+                                  "scores",
+                                  "summaryChip",
+                                  "feedbackChip",
+                                  "states"
+                                ]
+                              },
+                              "maxItems": 8,
+                              "type": "array"
+                            },
+                            "maxItems": 3,
+                            "minItems": 3,
+                            "type": "array"
+                          },
+                          "menu": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag",
+                                "|"
+                              ]
+                            },
+                            "maxItems": 20,
+                            "type": "array"
+                          },
+                          "right": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag"
+                              ]
+                            },
+                            "maxItems": 10,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "lines",
+                          "left",
+                          "right",
+                          "menu"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "mobile",
+                      "desktop"
+                    ],
+                    "type": "object"
+                  },
                   "name": {
                     "maxLength": 60,
                     "minLength": 1,
@@ -15397,6 +16340,194 @@
                       "format": "uuid",
                       "type": "string"
                     },
+                    "layout": {
+                      "additionalProperties": false,
+                      "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                      "nullable": true,
+                      "properties": {
+                        "desktop": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "left": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag"
+                                ]
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            },
+                            "lines": {
+                              "items": {
+                                "items": {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                "maxItems": 8,
+                                "type": "array"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "menu": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag",
+                                  "|"
+                                ]
+                              },
+                              "maxItems": 20,
+                              "type": "array"
+                            },
+                            "right": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag"
+                                ]
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "lines",
+                            "left",
+                            "right",
+                            "menu"
+                          ],
+                          "type": "object"
+                        },
+                        "mobile": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "left": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag"
+                                ]
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            },
+                            "lines": {
+                              "items": {
+                                "items": {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                "maxItems": 8,
+                                "type": "array"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "menu": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag",
+                                  "|"
+                                ]
+                              },
+                              "maxItems": 20,
+                              "type": "array"
+                            },
+                            "right": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag"
+                                ]
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "lines",
+                            "left",
+                            "right",
+                            "menu"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "mobile",
+                        "desktop"
+                      ],
+                      "type": "object"
+                    },
                     "name": {
                       "type": "string"
                     }
@@ -15404,7 +16535,8 @@
                   "required": [
                     "id",
                     "name",
-                    "filters"
+                    "filters",
+                    "layout"
                   ],
                   "type": "object"
                 }
@@ -19000,6 +20132,906 @@
                     "importIntervalSeconds",
                     "nextImportAt",
                     "freshrssMarkRead"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/settings/list-layout": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "custom": {
+                      "description": "false: the built-in layout",
+                      "type": "boolean"
+                    },
+                    "layout": {
+                      "additionalProperties": false,
+                      "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                      "properties": {
+                        "desktop": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "left": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag"
+                                ]
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            },
+                            "lines": {
+                              "items": {
+                                "items": {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                "maxItems": 8,
+                                "type": "array"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "menu": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag",
+                                  "|"
+                                ]
+                              },
+                              "maxItems": 20,
+                              "type": "array"
+                            },
+                            "right": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag"
+                                ]
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "lines",
+                            "left",
+                            "right",
+                            "menu"
+                          ],
+                          "type": "object"
+                        },
+                        "mobile": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "left": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag"
+                                ]
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            },
+                            "lines": {
+                              "items": {
+                                "items": {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                "maxItems": 8,
+                                "type": "array"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "menu": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag",
+                                  "|"
+                                ]
+                              },
+                              "maxItems": 20,
+                              "type": "array"
+                            },
+                            "right": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag"
+                                ]
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "lines",
+                            "left",
+                            "right",
+                            "menu"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "mobile",
+                        "desktop"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "layout",
+                    "custom"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      },
+      "put": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "layout": {
+                    "additionalProperties": false,
+                    "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                    "nullable": true,
+                    "properties": {
+                      "desktop": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "left": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag"
+                              ]
+                            },
+                            "maxItems": 10,
+                            "type": "array"
+                          },
+                          "lines": {
+                            "items": {
+                              "items": {
+                                "enum": [
+                                  "title",
+                                  "source",
+                                  "date",
+                                  "category",
+                                  "scores",
+                                  "summaryChip",
+                                  "feedbackChip",
+                                  "states"
+                                ]
+                              },
+                              "maxItems": 8,
+                              "type": "array"
+                            },
+                            "maxItems": 3,
+                            "minItems": 3,
+                            "type": "array"
+                          },
+                          "menu": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag",
+                                "|"
+                              ]
+                            },
+                            "maxItems": 20,
+                            "type": "array"
+                          },
+                          "right": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag"
+                              ]
+                            },
+                            "maxItems": 10,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "lines",
+                          "left",
+                          "right",
+                          "menu"
+                        ],
+                        "type": "object"
+                      },
+                      "mobile": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "left": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag"
+                              ]
+                            },
+                            "maxItems": 10,
+                            "type": "array"
+                          },
+                          "lines": {
+                            "items": {
+                              "items": {
+                                "enum": [
+                                  "title",
+                                  "source",
+                                  "date",
+                                  "category",
+                                  "scores",
+                                  "summaryChip",
+                                  "feedbackChip",
+                                  "states"
+                                ]
+                              },
+                              "maxItems": 8,
+                              "type": "array"
+                            },
+                            "maxItems": 3,
+                            "minItems": 3,
+                            "type": "array"
+                          },
+                          "menu": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag",
+                                "|"
+                              ]
+                            },
+                            "maxItems": 20,
+                            "type": "array"
+                          },
+                          "right": {
+                            "items": {
+                              "enum": [
+                                "read",
+                                "favorite",
+                                "mail",
+                                "bookmark",
+                                "summarize",
+                                "original",
+                                "vote",
+                                "reevaluate",
+                                "recategorize",
+                                "retag"
+                              ]
+                            },
+                            "maxItems": 10,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "lines",
+                          "left",
+                          "right",
+                          "menu"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "mobile",
+                      "desktop"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "layout"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "custom": {
+                      "description": "false: the built-in layout",
+                      "type": "boolean"
+                    },
+                    "layout": {
+                      "additionalProperties": false,
+                      "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                      "properties": {
+                        "desktop": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "left": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag"
+                                ]
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            },
+                            "lines": {
+                              "items": {
+                                "items": {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                "maxItems": 8,
+                                "type": "array"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "menu": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag",
+                                  "|"
+                                ]
+                              },
+                              "maxItems": 20,
+                              "type": "array"
+                            },
+                            "right": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag"
+                                ]
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "lines",
+                            "left",
+                            "right",
+                            "menu"
+                          ],
+                          "type": "object"
+                        },
+                        "mobile": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "left": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag"
+                                ]
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            },
+                            "lines": {
+                              "items": {
+                                "items": {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                "maxItems": 8,
+                                "type": "array"
+                              },
+                              "maxItems": 3,
+                              "minItems": 3,
+                              "type": "array"
+                            },
+                            "menu": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag",
+                                  "|"
+                                ]
+                              },
+                              "maxItems": 20,
+                              "type": "array"
+                            },
+                            "right": {
+                              "items": {
+                                "enum": [
+                                  "read",
+                                  "favorite",
+                                  "mail",
+                                  "bookmark",
+                                  "summarize",
+                                  "original",
+                                  "vote",
+                                  "reevaluate",
+                                  "recategorize",
+                                  "retag"
+                                ]
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "lines",
+                            "left",
+                            "right",
+                            "menu"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "mobile",
+                        "desktop"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "layout",
+                    "custom"
                   ],
                   "type": "object"
                 }

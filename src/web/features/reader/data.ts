@@ -1,3 +1,4 @@
+import { defaultListLayout, normalizeListLayout, type ListLayout } from '../../../shared/list-layout';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { HttpError, isAbort, request, type Page } from '../../lib/api';
 import type { ListScoreResult } from './ArticleScores';
@@ -23,12 +24,25 @@ export function useReaderViews(online: boolean) {
     if (!online) return;
     const controller = new AbortController();
     // A hung request must not hold back the list for long.
-    request<{ items: { id: string; name: string; filters: unknown }[] }>('/api/v1/reader-views', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) })
-      .then(result => setState({ settled: true, views: result.items.map(item => ({ id: item.id, name: item.name, filters: normalizeFilters(item.filters) })) }))
+    request<{ items: { id: string; name: string; filters: unknown; layout?: unknown }[] }>('/api/v1/reader-views', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) })
+      .then(result => setState({ settled: true, views: result.items.map(item => ({ id: item.id, name: item.name, filters: normalizeFilters(item.filters), layout: item.layout ? normalizeListLayout(item.layout) : null })) }))
       .catch(e => { if (!isAbort(e) || !controller.signal.aborted) setState(current => ({ settled: true, views: current.views })); });
     return () => controller.abort();
   }, [online, version]);
   return { ...state, reload: () => setVersion(n => n + 1) };
+}
+
+/** The default row layout; the built-in one until it arrives or when it cannot be read. */
+export function useListLayout(online: boolean, version: number): ListLayout {
+  const [layout, setLayout] = useState<ListLayout>(defaultListLayout);
+  useEffect(() => {
+    if (!online) return;
+    const controller = new AbortController();
+    request<{ layout: unknown }>('/api/v1/settings/list-layout', { signal: controller.signal })
+      .then(result => setLayout(normalizeListLayout(result.layout))).catch(() => undefined);
+    return () => controller.abort();
+  }, [online, version]);
+  return layout;
 }
 
 /** Article count of each saved view, read again whenever `version` changes; a failed read keeps the last counts. */

@@ -1,0 +1,51 @@
+import { layoutActions, layoutInfos, menuSeparator, type DeviceLayout, type LayoutAction, type LayoutInfo, type MenuItem } from '../../../shared/list-layout.js';
+
+/** Where an item can be put: a side of the title, an information line, the menu or nowhere. */
+export type Zone = 'left' | 'line0' | 'line1' | 'line2' | 'right' | 'menu' | 'hidden';
+export const zoneText: Record<Zone, string> = { left: 'Links vom Titel', line0: 'Zeile 1', line1: 'Zeile 2', line2: 'Zeile 3', right: 'Rechts vom Titel', menu: 'Menü „Weitere Aktionen“', hidden: 'Ausgeblendet' };
+export const infoZones: Zone[] = ['line0', 'line1', 'line2', 'hidden'];
+export const actionZones: Zone[] = ['left', 'right', 'menu', 'hidden'];
+export const isInfo = (id: string): id is LayoutInfo => (layoutInfos as readonly string[]).includes(id);
+
+/** Where an item sits in a device layout, and its index there. */
+function locate(layout: DeviceLayout, id: LayoutInfo | LayoutAction): { zone: Zone; index: number } {
+  for (const [i, line] of layout.lines.entries()) { const index = (line as string[]).indexOf(id); if (index >= 0) return { zone: `line${i}` as Zone, index }; }
+  for (const zone of ['left', 'right', 'menu'] as const) { const index = (layout[zone] as string[]).indexOf(id); if (index >= 0) return { zone, index }; }
+  return { zone: 'hidden', index: -1 };
+}
+export function zoneItems(layout: DeviceLayout, zone: Zone): (string)[] {
+  if (zone.startsWith('line')) return layout.lines[Number(zone.slice(4))]!;
+  if (zone === 'hidden') return [...layoutInfos, ...layoutActions].filter(id => locate(layout, id).zone === 'hidden');
+  return layout[zone as 'left' | 'right' | 'menu'];
+}
+/** A copy of the layout with one zone's list replaced. */
+function withZone(layout: DeviceLayout, zone: Zone, items: string[]): DeviceLayout {
+  const next = structuredClone(layout);
+  if (zone.startsWith('line')) next.lines[Number(zone.slice(4))] = items as LayoutInfo[];
+  else if (zone === 'menu') next.menu = items as MenuItem[];
+  else if (zone !== 'hidden') next[zone as 'left' | 'right'] = items as LayoutAction[];
+  return next;
+}
+/** Moves an item to the end of another zone (out of every other one); hiding removes it. */
+export function moveItem(layout: DeviceLayout, id: LayoutInfo | LayoutAction, to: Zone): DeviceLayout {
+  const from = locate(layout, id);
+  let next = from.zone === 'hidden' ? layout : withZone(layout, from.zone, zoneItems(layout, from.zone).filter(item => item !== id));
+  if (to !== 'hidden') next = withZone(next, to, [...zoneItems(next, to), id]);
+  return tidyMenu(next);
+}
+/** Swaps an entry (an item or a separator, by index) with its neighbour in the same zone. */
+export function shiftItem(layout: DeviceLayout, zone: Zone, index: number, by: -1 | 1): DeviceLayout {
+  const items = [...zoneItems(layout, zone)];
+  const target = index + by;
+  if (zone === 'hidden' || target < 0 || target >= items.length) return layout;
+  [items[index], items[target]] = [items[target]!, items[index]!];
+  return tidyMenu(withZone(layout, zone, items));
+}
+/** No separator at the ends of the menu or twice in a row (the server stores the menu this way). */
+export function tidyMenu(layout: DeviceLayout): DeviceLayout {
+  const menu = layout.menu.filter((item, i, all) => item !== menuSeparator || (i > 0 && all[i - 1] !== menuSeparator));
+  while (menu[0] === menuSeparator) menu.shift();
+  while (menu.at(-1) === menuSeparator) menu.pop();
+  return { ...layout, menu };
+}
+

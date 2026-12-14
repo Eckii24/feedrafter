@@ -5,6 +5,7 @@ import { FilterConditions, readText } from './FilterConditions';
 import { sinceText } from './filters';
 import { ViewSettings } from './ViewSettings';
 import type { TagRef } from '../../lib/TagPicker';
+import type { ListLayout } from '../../../shared/list-layout';
 
 type Props = {
   filters: Filters; views: ReaderView[]; viewId: string | null; online: boolean;
@@ -16,13 +17,15 @@ type Props = {
   editRequest: { n: number; focus: 'view-name' | 'new-view-name' };
   /** Opens the lists drawer (small screens). */
   onLists?(): void;
+  /** Default row layout, the start of a view's own one. */
+  defaultLayout: ListLayout;
 };
 
 const field = 'min-h-11 sm:min-h-9 w-full min-w-0 rounded-lg border border-slate-300 bg-surface px-2.5 text-sm text-slate-900';
 const label = 'flex min-w-0 flex-col gap-1 text-xs font-medium text-slate-600';
 
 /** Search and a disclosure with the view settings, sorting, grouping and the conditions; active filters as chips. Saved views live in the sidebar. */
-export function Toolbar({ filters, views, viewId, online, sources, tags, categories, scores, status, onChange, onViewsChanged, editRequest, onLists }: Props) {
+export function Toolbar({ filters, views, viewId, online, sources, tags, categories, scores, status, onChange, onViewsChanged, editRequest, onLists, defaultLayout }: Props) {
   const [titleDraft, setTitleDraft] = useState(filters.q);
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -88,7 +91,7 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
       </button>
     </div>
     {open && <div id="filter-panel" className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200 sm:grid-cols-4">
-      <ViewSettings filters={filters} views={views} current={views.find(view => view.id === viewId) ?? null} online={online} scores={scores} onSaved={onViewsChanged} />
+      <ViewSettings filters={filters} views={views} current={views.find(view => view.id === viewId) ?? null} online={online} scores={scores} defaultLayout={defaultLayout} onSaved={onViewsChanged} />
       <label className={label}>Sortierung
         <select value={sortValue} onChange={event => {
           const value = event.target.value;

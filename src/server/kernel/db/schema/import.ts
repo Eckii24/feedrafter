@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, customType, doublePrecision, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, customType, doublePrecision, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { categories, scoreDefinitions } from "./enrichment.js";
 import { defaultSummaryPrompt } from "../../../../shared/summaries.js";
 
@@ -146,6 +146,8 @@ export const appSettings = pgTable("app_settings", {
   /** Lower bounds of the score colour levels 2–5 (level 1 starts at 0); see src/shared/grouping.ts. */
   scoreColorThresholds: doublePrecision("score_color_thresholds").array().notNull().default(sql`'{20,40,60,80}'::float8[]`),
   /** One `#rrggbb` colour per score level 0–4; defaults mirror src/shared/grouping.ts. */
+  /** Default reader row layout (src/shared/list-layout.ts); null is the built-in one. */
+  listLayout: jsonb("list_layout"),
   scoreColors: text("score_colors").array().notNull().default(sql`'{#fb2c36,#ff8904,#ffba00,#7ccf00,#00bc7d}'::text[]`),
 }, (t) => [
   check("settings_score_colors", sql`cardinality(${t.scoreColors}) = 5 and array_to_string(${t.scoreColors}, ',') ~ '^#[0-9a-f]{6}(,#[0-9a-f]{6}){4}$'`),
@@ -159,6 +161,7 @@ export const appSettings = pgTable("app_settings", {
   check("settings_tag_catalog_limit", sql`${t.tagCatalogLimit} between 10 and 1000`),
   check("settings_tag_new_per_article", sql`${t.tagNewPerArticle} between 0 and 10`),
   check("settings_tag_cleanup_target", sql`${t.tagCleanupTarget} >= 1 and ${t.tagCleanupTarget} < ${t.tagCatalogLimit}`),
+  check("settings_list_layout", sql`${t.listLayout} is null or jsonb_typeof(${t.listLayout}) = 'object'`),
   check("settings_singleton", sql`${t.id} = 1`),
   check("settings_interval", sql`${t.importIntervalSeconds} > 0`),
 ]);

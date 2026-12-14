@@ -1,5 +1,6 @@
 // Reader list filters: pure, so unit tests can import them without the web data layer.
 import type { GroupBy } from '../../../shared/grouping.js';
+import type { ListLayout } from '../../../shared/list-layout.js';
 
 export type Filters = {
   read: 'unread' | 'read' | 'all' | 'favorites'; kind: '' | 'article' | 'video';
@@ -24,8 +25,8 @@ type ListKey = 'sources' | 'tags' | 'categories';
 const listKeys: readonly ListKey[] = ['sources', 'tags', 'categories'];
 const isList = (key: keyof Filters): key is ListKey => (listKeys as readonly string[]).includes(key);
 
-/** A saved view: a name and the complete filter it applies. */
-export type ReaderView = { id: string; name: string; filters: Filters };
+/** A saved view: a name, the complete filter it applies and its own row layout (null: the default one). */
+export type ReaderView = { id: string; name: string; filters: Filters; layout: ListLayout | null };
 
 /** Toggle callback for list filters, e.g. from a chip: applies `next`, or clears those fields when it is already applied. */
 export type OnFilter = (next: Partial<Filters>) => void;
