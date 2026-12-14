@@ -23,6 +23,9 @@ export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database;
   app.get<{ Querystring: Omit<ReaderQuery, 'sort' | 'direction' | 'limit' | 'cursor' | 'scoreId' | 'group'> & { by: GroupBy; scoreId?: string } }>('/api/v1/article-groups', { schema: { querystring: { type: 'object', additionalProperties: false, required: ['by'], properties: {
     by: { enum: [...groupByValues] }, scoreId: { ...uuid, description: 'Required for by=score: an active score whose value bands (70–100, 40–69, 0–39, none) are the groups' },
     read: { enum: ['unread', 'read', 'all'], default: 'unread' }, source: uuidList('Articles from any of these sources'), kind: { enum: ['article', 'video'] }, title: { type: 'string', minLength: 1, maxLength: 200 }, favorite: { type: 'boolean' }, feedback: { type: 'boolean' }, tag: uuidList('Articles carrying any of these tags'), category: uuidList('Articles in any of these categories'), summary: { type: 'boolean' },
+    readingList: { type: 'boolean', description: 'true: only bookmarked articles; false: only articles without a bookmark' },
+  minScoreId: { ...uuid, description: 'Score of the minScore filter (together with minScore)' }, minScore: { type: 'number', minimum: 0, maximum: 100, description: 'Only articles whose minScoreId value is at least this' },
+  since: { type: 'integer', minimum: 1, maximum: 3650, description: 'Only articles published (or imported) within the last this many days' },
   } }, response: { 200: { type: 'object', required: ['items', 'truncated'], properties: { items: { type: 'array', maxItems: MAX_READER_GROUPS + 4, items: { type: 'object', required: ['key', 'id', 'label', 'count'], properties: { key: { type: 'string' }, id: nullableString, label: nullableString, count: { type: 'integer' } } } }, truncated: { type: 'boolean', description: 'More groups exist than listed; the smallest are left out' } } }, ...commonResponses } } }, async request => {
     const { by, scoreId, ...filters } = request.query;
     if ((by === 'score') !== (scoreId !== undefined)) throw new InvalidCursor('scoreId is required for by=score and only allowed there');
@@ -58,13 +61,18 @@ export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database;
     read: { enum: ['unread', 'all', 'read', 'favorites'] }, kind: { enum: ['', 'article', 'video'] }, sources: idArray, tags: idArray, categories: idArray,
     summary: withState, feedback: withState, title: { type: 'string', maxLength: 200 }, sort: { enum: ['date', 'title', 'score'] },
     scoreId: { type: 'string', pattern: `^(${uuidPattern})?$`, description: 'Empty unless sort is score' }, direction: { enum: ['desc', 'asc'] },
+    bookmark: { ...withState, description: 'Bookmarked (with) or not (without); absent in older views (both)' },
+    minScoreId: { type: 'string', pattern: `^(${uuidPattern})?$`, description: 'Score of the minimum-score condition; empty for none' },
+    minScore: { anyOf: [{ type: 'null' }, { type: 'number', minimum: 0, maximum: 100 }], description: 'Minimum value of minScoreId; null for none' },
+    since: { enum: ['', '1', '7', '30', '365'], description: 'Published within the last this many days; empty for any time' },
   } } as const;
   const viewName = { type: 'string', minLength: 1, maxLength: 60, pattern: '\\S' } as const;
   const readerViewSchema = { type: 'object', required: ['id', 'name', 'filters'], properties: { id: uuid, name: { type: 'string' }, filters: readerViewFiltersSchema } } as const;
   const readerViewList = { type: 'object', required: ['items'], properties: { items: { type: 'array', items: readerViewSchema } } } as const;
   const readerViews = new ReaderViewStore(deps.pool);
-  const scoreFilterValid = (filters: ReaderViewFilters | undefined) => !filters || ((filters.sort === 'score') === (filters.scoreId !== '') && (filters.group === 'score') === Boolean(filters.groupScoreId));
-  const invalidView = (requestId: string) => ({ error: { code: 'INVALID_REQUEST', message: 'A score sort needs a score, and only a score sort may name one', requestId } });
+  const scoreFilterValid = (filters: ReaderViewFilters | undefined) => !filters || ((filters.sort === 'score') === (filters.scoreId !== '') && (filters.group === 'score') === Boolean(filters.groupScoreId)
+    && Boolean(filters.minScoreId) === (filters.minScore !== undefined && filters.minScore !== null));
+  const invalidView = (requestId: string) => ({ error: { code: 'INVALID_REQUEST', message: 'A score sort, score grouping or minimum score needs a score, and only those may name one', requestId } });
   const listViews = defineReadOperation({
     name: 'reader.listViews', description: 'List the saved reader views (name and complete list filter) in display order; the first is the start view.',
     input: noInput, output: Type.Unsafe<{ items: Awaited<ReturnType<ReaderViewStore['list']>> }>(readerViewList),

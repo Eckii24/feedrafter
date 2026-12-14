@@ -20,3 +20,9 @@ export async function openHistory(page: Page) {
 }
 /** Toggles the "Rohtext" disclosure of the expanded article. */
 export const toggleRaw = (page: Page) => page.locator('details', { has: page.locator('summary', { hasText: /^Text$/ }) }).locator('summary').click();
+/** Shows one condition row in the open filter panel ("＋ Bedingung"), unless it is already there. */
+export async function showCondition(page: Page, name: string) {
+  const panel = page.locator('#filter-panel');
+  if (await panel.getByRole('button', { name: `Bedingung entfernen: ${name}`, exact: true }).count()) return;
+  await panel.getByLabel('Bedingung hinzufügen').selectOption({ label: name });
+}

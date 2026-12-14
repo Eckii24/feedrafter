@@ -179,6 +179,26 @@ describe('tag, category and summary filters', () => {
     expect((await inject('GET', `/api/v1/articles?read=all&source=${feed}&tag=${t1}`)).json().items).toHaveLength(2);
   });
 
+  it('filters by bookmark, minimum score and time window, also for group counts, and binds them to the cursor', async () => {
+    const { ids, titles, feed } = await fixture();
+    await db.pool.query("insert into reading_list_items(article_id, added_via) values ($1,'article'),($2,'article'),($3,'article')", [ids.a, ids.c, ids.x]);
+    await db.pool.query('update reading_list_items set archived_at = now() where article_id = $1', [ids.c]);
+    expect(await titles('readingList=true')).toEqual(['a']);
+    expect(await titles('readingList=false')).toEqual(['d', 'c', 'b']);
+    const { rows: [score] } = await db.pool.query("insert into score_definitions(name, description, prompt) values ($1, 'd', 'p') returning id", [`Min ${randomUUID().slice(0, 8)}`]);
+    await db.pool.query("insert into article_scores(article_id, score_id, value, calculated_at, content_revision, assignment_revision) values ($1,$3,80,now(),1,1),($2,$3,40,now(),1,1)", [ids.b, ids.d, score.id]);
+    expect(await titles(`minScoreId=${score.id}&minScore=50`)).toEqual(['b']);
+    expect(await titles(`minScoreId=${score.id}&minScore=40`)).toEqual(['d', 'b']);
+    for (const bad of [`minScoreId=${score.id}`, 'minScore=40', `minScoreId=${score.id}&minScore=101`, 'since=0', 'since=x']) expect((await inject('GET', `/api/v1/articles?${bad}`)).statusCode, bad).toBe(400);
+    await db.pool.query("update articles set published_at = now() - interval '2 days' where id = $1", [ids.b]);
+    expect(await titles('since=7')).toEqual(['b']);
+    expect(await titles('since=7&readingList=true')).toEqual([]);
+    const groups = (await inject('GET', `/api/v1/article-groups?by=source&read=all&source=${feed}&readingList=false`)).json();
+    expect(groups.items).toEqual([expect.objectContaining({ count: 3 })]);
+    const page = (await inject('GET', `/api/v1/articles?read=all&source=${feed}&readingList=false&limit=1`)).json();
+    expect((await inject('GET', `/api/v1/articles?read=all&source=${feed}&readingList=true&limit=1&cursor=${page.nextCursor}`)).statusCode).toBe(400);
+  });
+
   it('treats several IDs within one filter as alternatives', async () => {
     const { t1, t2, c1, c2, titles, feed } = await fixture();
     expect(await titles(`tag=${t1},${t2}`)).toEqual(['b', 'a']);
@@ -443,11 +463,12 @@ describe('reader views', () => {
   type View = { id: string; name: string; filters: typeof filters };
   const list = async () => (await inject('GET', '/api/v1/reader-views')).json().items as View[];
 
-  it('seeds the former status buttons in order, starting with the default status', async () => {
+  it('seeds the former status buttons in order, starting with the default status, with bookmarks as their own list', async () => {
     const views = await list();
-    expect(views.map(view => view.name)).toEqual(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten']);
-    expect(views.map(view => view.filters.read)).toEqual(['unread', 'all', 'read', 'favorites']);
-    expect(views[0]!.filters).toEqual(filters);
+    expect(views.map(view => view.name)).toEqual(['Ungelesen', 'Später', 'Alle', 'Gelesen', '★ Favoriten']);
+    expect(views.map(view => view.filters.read)).toEqual(['unread', 'unread', 'all', 'read', 'favorites']);
+    expect(views[0]!.filters).toEqual({ ...filters, bookmark: 'without' });
+    expect(views[1]!.filters).toEqual({ ...filters, group: '', groupScoreId: '', bookmark: 'with' });
   });
 
   it('creates, renames, updates, reorders and deletes views', async () => {
@@ -468,7 +489,7 @@ describe('reader views', () => {
     expect((await inject('DELETE', `/api/v1/reader-views/${view.id}`, {})).json()).toEqual({ removed: true });
     expect((await inject('DELETE', `/api/v1/reader-views/${view.id}`, {})).statusCode).toBe(404);
     expect((await inject('PATCH', `/api/v1/reader-views/${view.id}`, { name: 'x' })).statusCode).toBe(404);
-    expect((await list()).map(item => item.name)).toEqual(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten']);
+    expect((await list()).map(item => item.name)).toEqual(['Ungelesen', 'Später', 'Alle', 'Gelesen', '★ Favoriten']);
   });
 
   it('stores the grouping with the view; views without one stay valid', async () => {

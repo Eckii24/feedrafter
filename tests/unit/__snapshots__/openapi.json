@@ -454,6 +454,47 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "description": "true: only bookmarked articles; false: only articles without a bookmark",
+            "in": "query",
+            "name": "readingList",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Score of the minScore filter (together with minScore)",
+            "in": "query",
+            "name": "minScoreId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only articles whose minScoreId value is at least this",
+            "in": "query",
+            "name": "minScore",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only articles published (or imported) within the last this many days",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "maximum": 3650,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -1089,12 +1130,44 @@
             }
           },
           {
-            "description": "Only true restricts to active native reading list membership; no remote reads",
+            "description": "true: only bookmarked articles; false: only articles without a bookmark",
             "in": "query",
             "name": "readingList",
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Score of the minScore filter (together with minScore)",
+            "in": "query",
+            "name": "minScoreId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only articles whose minScoreId value is at least this",
+            "in": "query",
+            "name": "minScore",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only articles published (or imported) within the last this many days",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "maximum": 3650,
+              "minimum": 1,
+              "type": "integer"
             }
           },
           {
@@ -13431,6 +13504,14 @@
                           "filters": {
                             "additionalProperties": false,
                             "properties": {
+                              "bookmark": {
+                                "description": "Bookmarked (with) or not (without); absent in older views (both)",
+                                "enum": [
+                                  "",
+                                  "with",
+                                  "without"
+                                ]
+                              },
                               "categories": {
                                 "items": {
                                   "format": "uuid",
@@ -13475,6 +13556,18 @@
                                   "video"
                                 ]
                               },
+                              "minScore": {
+                                "description": "Minimum value of minScoreId; null for none",
+                                "maximum": 100,
+                                "minimum": 0,
+                                "nullable": true,
+                                "type": "number"
+                              },
+                              "minScoreId": {
+                                "description": "Score of the minimum-score condition; empty for none",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
+                                "type": "string"
+                              },
                               "read": {
                                 "enum": [
                                   "unread",
@@ -13487,6 +13580,16 @@
                                 "description": "Empty unless sort is score",
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
                                 "type": "string"
+                              },
+                              "since": {
+                                "description": "Published within the last this many days; empty for any time",
+                                "enum": [
+                                  "",
+                                  "1",
+                                  "7",
+                                  "30",
+                                  "365"
+                                ]
                               },
                               "sort": {
                                 "enum": [
@@ -13716,6 +13819,14 @@
                   "filters": {
                     "additionalProperties": false,
                     "properties": {
+                      "bookmark": {
+                        "description": "Bookmarked (with) or not (without); absent in older views (both)",
+                        "enum": [
+                          "",
+                          "with",
+                          "without"
+                        ]
+                      },
                       "categories": {
                         "items": {
                           "format": "uuid",
@@ -13760,6 +13871,18 @@
                           "video"
                         ]
                       },
+                      "minScore": {
+                        "description": "Minimum value of minScoreId; null for none",
+                        "maximum": 100,
+                        "minimum": 0,
+                        "nullable": true,
+                        "type": "number"
+                      },
+                      "minScoreId": {
+                        "description": "Score of the minimum-score condition; empty for none",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
+                        "type": "string"
+                      },
                       "read": {
                         "enum": [
                           "unread",
@@ -13772,6 +13895,16 @@
                         "description": "Empty unless sort is score",
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
                         "type": "string"
+                      },
+                      "since": {
+                        "description": "Published within the last this many days; empty for any time",
+                        "enum": [
+                          "",
+                          "1",
+                          "7",
+                          "30",
+                          "365"
+                        ]
                       },
                       "sort": {
                         "enum": [
@@ -13851,6 +13984,14 @@
                     "filters": {
                       "additionalProperties": false,
                       "properties": {
+                        "bookmark": {
+                          "description": "Bookmarked (with) or not (without); absent in older views (both)",
+                          "enum": [
+                            "",
+                            "with",
+                            "without"
+                          ]
+                        },
                         "categories": {
                           "items": {
                             "format": "uuid",
@@ -13895,6 +14036,18 @@
                             "video"
                           ]
                         },
+                        "minScore": {
+                          "description": "Minimum value of minScoreId; null for none",
+                          "maximum": 100,
+                          "minimum": 0,
+                          "nullable": true,
+                          "type": "number"
+                        },
+                        "minScoreId": {
+                          "description": "Score of the minimum-score condition; empty for none",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
+                          "type": "string"
+                        },
                         "read": {
                           "enum": [
                             "unread",
@@ -13907,6 +14060,16 @@
                           "description": "Empty unless sort is score",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
                           "type": "string"
+                        },
+                        "since": {
+                          "description": "Published within the last this many days; empty for any time",
+                          "enum": [
+                            "",
+                            "1",
+                            "7",
+                            "30",
+                            "365"
+                          ]
                         },
                         "sort": {
                           "enum": [
@@ -14190,6 +14353,14 @@
                           "filters": {
                             "additionalProperties": false,
                             "properties": {
+                              "bookmark": {
+                                "description": "Bookmarked (with) or not (without); absent in older views (both)",
+                                "enum": [
+                                  "",
+                                  "with",
+                                  "without"
+                                ]
+                              },
                               "categories": {
                                 "items": {
                                   "format": "uuid",
@@ -14234,6 +14405,18 @@
                                   "video"
                                 ]
                               },
+                              "minScore": {
+                                "description": "Minimum value of minScoreId; null for none",
+                                "maximum": 100,
+                                "minimum": 0,
+                                "nullable": true,
+                                "type": "number"
+                              },
+                              "minScoreId": {
+                                "description": "Score of the minimum-score condition; empty for none",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
+                                "type": "string"
+                              },
                               "read": {
                                 "enum": [
                                   "unread",
@@ -14246,6 +14429,16 @@
                                 "description": "Empty unless sort is score",
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
                                 "type": "string"
+                              },
+                              "since": {
+                                "description": "Published within the last this many days; empty for any time",
+                                "enum": [
+                                  "",
+                                  "1",
+                                  "7",
+                                  "30",
+                                  "365"
+                                ]
                               },
                               "sort": {
                                 "enum": [
@@ -14671,6 +14864,14 @@
                   "filters": {
                     "additionalProperties": false,
                     "properties": {
+                      "bookmark": {
+                        "description": "Bookmarked (with) or not (without); absent in older views (both)",
+                        "enum": [
+                          "",
+                          "with",
+                          "without"
+                        ]
+                      },
                       "categories": {
                         "items": {
                           "format": "uuid",
@@ -14715,6 +14916,18 @@
                           "video"
                         ]
                       },
+                      "minScore": {
+                        "description": "Minimum value of minScoreId; null for none",
+                        "maximum": 100,
+                        "minimum": 0,
+                        "nullable": true,
+                        "type": "number"
+                      },
+                      "minScoreId": {
+                        "description": "Score of the minimum-score condition; empty for none",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
+                        "type": "string"
+                      },
                       "read": {
                         "enum": [
                           "unread",
@@ -14727,6 +14940,16 @@
                         "description": "Empty unless sort is score",
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
                         "type": "string"
+                      },
+                      "since": {
+                        "description": "Published within the last this many days; empty for any time",
+                        "enum": [
+                          "",
+                          "1",
+                          "7",
+                          "30",
+                          "365"
+                        ]
                       },
                       "sort": {
                         "enum": [
@@ -14802,6 +15025,14 @@
                     "filters": {
                       "additionalProperties": false,
                       "properties": {
+                        "bookmark": {
+                          "description": "Bookmarked (with) or not (without); absent in older views (both)",
+                          "enum": [
+                            "",
+                            "with",
+                            "without"
+                          ]
+                        },
                         "categories": {
                           "items": {
                             "format": "uuid",
@@ -14846,6 +15077,18 @@
                             "video"
                           ]
                         },
+                        "minScore": {
+                          "description": "Minimum value of minScoreId; null for none",
+                          "maximum": 100,
+                          "minimum": 0,
+                          "nullable": true,
+                          "type": "number"
+                        },
+                        "minScoreId": {
+                          "description": "Score of the minimum-score condition; empty for none",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
+                          "type": "string"
+                        },
                         "read": {
                           "enum": [
                             "unread",
@@ -14858,6 +15101,16 @@
                           "description": "Empty unless sort is score",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
                           "type": "string"
+                        },
+                        "since": {
+                          "description": "Published within the last this many days; empty for any time",
+                          "enum": [
+                            "",
+                            "1",
+                            "7",
+                            "30",
+                            "365"
+                          ]
                         },
                         "sort": {
                           "enum": [

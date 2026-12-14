@@ -9,8 +9,14 @@ export type Filters = {
   sort: 'date' | 'title' | 'score'; scoreId: string; direction: 'desc' | 'asc';
   /** Collapsible groups instead of one list; `groupScoreId` names the score whose value bands group (only for `score`). */
   group: '' | GroupBy; groupScoreId: string;
+  /** Bookmarked (in the reading list) or not. */
+  bookmark: '' | 'with' | 'without';
+  /** Only articles whose value of score `minScoreId` is at least `minScore` (both set or neither). */
+  minScoreId: string; minScore: number | null;
+  /** Published within the last this many days. */
+  since: '' | '1' | '7' | '30' | '365';
 };
-export const defaultFilters: Filters = { read: 'unread', kind: '', sources: [], tags: [], categories: [], summary: '', feedback: '', title: '', sort: 'date', scoreId: '', direction: 'desc', group: '', groupScoreId: '' };
+export const defaultFilters: Filters = { read: 'unread', kind: '', sources: [], tags: [], categories: [], summary: '', feedback: '', title: '', sort: 'date', scoreId: '', direction: 'desc', group: '', groupScoreId: '', bookmark: '', minScoreId: '', minScore: null, since: '' };
 
 type ListKey = 'sources' | 'tags' | 'categories';
 const listKeys: readonly ListKey[] = ['sources', 'tags', 'categories'];
@@ -60,6 +66,9 @@ export function filterQuery(filters: Filters): URLSearchParams {
   if (filters.summary) query.set('summary', String(filters.summary === 'with'));
   if (filters.feedback) query.set('feedback', String(filters.feedback === 'with'));
   if (filters.title) query.set('title', filters.title);
+  if (filters.bookmark) query.set('readingList', String(filters.bookmark === 'with'));
+  if (filters.minScoreId && filters.minScore !== null) { query.set('minScoreId', filters.minScoreId); query.set('minScore', String(filters.minScore)); }
+  if (filters.since) query.set('since', filters.since);
   return query;
 }
 
@@ -72,6 +81,12 @@ export function sameFilters(a: Filters, b: Filters): boolean {
 
 const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T => allowed.includes(value as T) ? value as T : fallback;
 const ids = (value: unknown): string[] => Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string' && id.length > 0))] : [];
+
+/** Both parts of the minimum-score condition, or neither; the value is a number from 0 to 100 (also from a URL string). */
+function minimumScore(id: unknown, value: unknown): Pick<Filters, 'minScoreId' | 'minScore'> {
+  const number = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
+  return typeof id === 'string' && id && Number.isFinite(number) && number >= 0 && number <= 100 ? { minScoreId: id, minScore: number } : { minScoreId: '', minScore: null };
+}
 
 /** A complete filter from stored data; anything unexpected falls back to the default for that field. */
 export function normalizeFilters(value: unknown): Filters {
@@ -92,11 +107,17 @@ export function normalizeFilters(value: unknown): Filters {
     sort: scored ? 'score' : sort === 'score' ? 'date' : sort, scoreId: scored ? scoreId : '',
     direction: oneOf(raw.direction, ['desc', 'asc'] as const, 'desc'),
     group: groupScored ? 'score' : group === 'score' ? '' : group, groupScoreId: groupScored ? groupScoreId : '',
+    bookmark: oneOf(raw.bookmark, ['', 'with', 'without'] as const, ''),
+    ...minimumScore(raw.minScoreId, raw.minScore),
+    since: oneOf(raw.since, ['', '1', '7', '30', '365'] as const, ''),
   };
 }
 
 /** Name of a grouping in labels, e.g. "gruppiert nach Kategorie". */
 export const groupText: Record<Exclude<Filters['group'], ''>, string> = { category: 'Kategorie', source: 'Quelle', tag: 'Schlagwort', score: 'Bewertung' };
+
+/** Time window of the `since` condition. */
+export const sinceText: Record<Exclude<Filters['since'], ''>, string> = { '1': 'letzte 24 Stunden', '7': 'letzte 7 Tage', '30': 'letzte 30 Tage', '365': 'letztes Jahr' };
 
 const describedRead: Record<Filters['read'], string> = { unread: 'Ungelesen', all: 'Alle', read: 'Gelesen', favorites: 'Favoriten' };
 const count = (n: number, one: string, many: string) => n === 1 ? `1 ${one}` : `${n} ${many}`;
@@ -111,6 +132,9 @@ export function describeFilters(filters: Filters, scoreName: (id: string) => str
   if (filters.summary) parts.push(filters.summary === 'with' ? 'mit Zusammenfassung' : 'ohne Zusammenfassung');
   if (filters.feedback) parts.push(filters.feedback === 'with' ? 'mit Feedback' : 'ohne Feedback');
   if (filters.title) parts.push(`Titel enthält „${filters.title}“`);
+  if (filters.bookmark) parts.push(filters.bookmark === 'with' ? 'mit Lesezeichen' : 'ohne Lesezeichen');
+  if (filters.minScoreId && filters.minScore !== null) parts.push(`${scoreName(filters.minScoreId) ?? 'Bewertung (inaktiv)'} ≥ ${filters.minScore}`);
+  if (filters.since) parts.push(sinceText[filters.since]);
   const sort = filters.sort === 'score' ? `Bewertung ${scoreName(filters.scoreId) ?? '(inaktiv)'}` : filters.sort === 'title' ? 'Titel' : 'Datum';
   parts.push(`${sort} ${filters.direction === 'asc' ? 'aufsteigend' : 'absteigend'}`);
   if (filters.group) parts.push(`gruppiert nach ${filters.group === 'score' ? `Bewertung ${scoreName(filters.groupScoreId) ?? '(inaktiv)'}` : groupText[filters.group]}`);
@@ -118,7 +142,7 @@ export function describeFilters(filters: Filters, scoreName: (id: string) => str
 }
 
 // Filters in the page URL, so a list can be bookmarked, reloaded or opened from the settings ("Artikel anzeigen").
-const urlKeys = ['read', 'kind', 'source', 'tag', 'category', 'summary', 'feedback', 'title', 'sort', 'scoreId', 'direction', 'group', 'groupScoreId'] as const;
+const urlKeys = ['read', 'kind', 'source', 'tag', 'category', 'summary', 'feedback', 'title', 'sort', 'scoreId', 'direction', 'group', 'groupScoreId', 'bookmark', 'minScoreId', 'minScore', 'since'] as const;
 const listParam = { source: 'sources', tag: 'tags', category: 'categories' } as const;
 
 /** The non-default filter fields as URL parameters; ID lists comma-separated. Empty for the default filters. */
@@ -130,7 +154,7 @@ export function filtersToSearch(filters: Filters): string {
       if (ids.length) query.set(key, ids.join(','));
     } else {
       const value = filters[key as Exclude<typeof key, keyof typeof listParam>];
-      if (value !== defaultFilters[key as keyof Filters]) query.set(key, value);
+      if (value !== defaultFilters[key as keyof Filters] && value !== null) query.set(key, String(value));
     }
   }
   return query.toString();

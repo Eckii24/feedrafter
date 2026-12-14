@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { article, mockReader, scoreDefinitions, uuid } from '../helpers/reader-mock';
-import { menuAction, menuButton, openHistory, toggleRaw } from '../helpers/reader-ui';
+import { menuAction, menuButton, openHistory, showCondition, toggleRaw } from '../helpers/reader-ui';
 import { answerConfirm } from '../helpers/confirm';
 
 const first = uuid(1);
@@ -295,6 +295,7 @@ test.describe('reader behaviour', () => {
     await expect(row(page, 1)).toContainText('Quelle Eins');
     await expect(row(page, 2)).toContainText('Unbekannte Quelle');
     await expect(row(page, 2)).not.toContainText(uuid(999));
+    await showCondition(page, 'Quellen');
     await page.locator('#filter-panel').getByRole('button', { name: /^Quellen/ }).click();
     expect(await page.getByRole('group', { name: 'Quellen' }).getByRole('listitem').allTextContents()).toEqual(['Quelle Eins']);
   });
@@ -311,6 +312,7 @@ test.describe('reader behaviour', () => {
     });
     await page.goto('/');
     await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
+    await showCondition(page, 'Art');
     await page.getByRole('combobox', { name: 'Art' }).selectOption('video');
     await expect(page.locator('li[data-article-id]')).toHaveCount(1);
     await expect(page.getByRole('button', { name: /Film/ })).toBeVisible();
@@ -435,6 +437,7 @@ test.describe('reader behaviour', () => {
     await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
     await expect(row(page, 1)).toContainText('Unbekannte Quelle');
     await expect(row(page, 1)).not.toContainText(uuid(999));
+    await showCondition(page, 'Quellen');
     await expect(page.locator('#filter-panel').getByRole('button', { name: /^Quellen/ })).toHaveText(/Alle Quellen/);
   });
 });

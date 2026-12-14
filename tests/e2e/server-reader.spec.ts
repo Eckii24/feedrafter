@@ -314,10 +314,12 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
       await expect(page.getByRole('status').filter({ hasText: 'Link in der Leseliste gespeichert.' })).toBeVisible();
     }
     const manualRow = page.locator('li[data-article-id]').filter({ hasText: 'https://example.org/manual-story' });
+    // Manual links are bookmarked: "Ungelesen" leaves them out, "Später" lists them.
+    await page.reload();
+    await expect(manualRow).toHaveCount(0);
+    await page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Später', exact: true }).click();
     await expect(manualRow).toHaveCount(1);
     await expect(manualRow).toContainText('Manuell hinzugefügt');
-    await page.getByRole('button', { name: 'Leseliste', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Gespeicherte Artikel' })).toBeVisible();
     await expect(manualRow).toHaveCount(1);
     expect((await database.pool.query("select state from processing_tasks where action='prepare'")).rows).toEqual([{ state: 'queued' }]);
   } finally {

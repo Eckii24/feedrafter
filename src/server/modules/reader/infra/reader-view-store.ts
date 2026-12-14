@@ -8,6 +8,8 @@ export type ReaderViewFilters = {
   sort: 'date' | 'title' | 'score'; scoreId: string; direction: 'desc' | 'asc';
   /** Optional: views saved before grouping existed have neither. */
   group?: '' | 'category' | 'source' | 'tag' | 'score'; groupScoreId?: string;
+  /** Optional: views saved before these conditions existed have none. */
+  bookmark?: '' | 'with' | 'without'; minScoreId?: string; minScore?: number | null; since?: '' | '1' | '7' | '30' | '365';
 };
 export type ReaderView = { id: string; name: string; filters: ReaderViewFilters };
 

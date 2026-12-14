@@ -10,7 +10,13 @@ import { appSettings, articles, articleScores, articleSummaries, articleTags, ca
 export interface ReaderQuery {
   read: 'unread' | 'read' | 'all'; sort: 'date' | 'title' | 'score'; direction: 'asc' | 'desc'; limit: number;
   source?: string; kind?: 'article' | 'video'; title?: string; cursor?: string; scoreId?: string; favorite?: boolean; feedback?: boolean;
-  tag?: string; category?: string; summary?: boolean; readingList?: boolean;
+  tag?: string; category?: string; summary?: boolean;
+  /** true: only bookmarked articles; false: only articles without a bookmark. */
+  readingList?: boolean;
+  /** Only articles whose value of score `minScoreId` is at least `minScore` (both or neither). */
+  minScoreId?: string; minScore?: number;
+  /** Only articles published (or imported) within the last this many days. */
+  since?: number;
   /** Skips this many matching articles; an alternative to `cursor` for jumping to a page (e.g. the last one). */
   offset?: number;
   /** Restricts the list to one group of a grouped reader; see `groupKeyPattern`. */
@@ -30,7 +36,7 @@ function idList(value: string | undefined): string[] {
 const uuids = (ids: string[]) => sql`(${sql.join(ids.map(id => sql`${id}::uuid`), sql`, `)})`;
 const articleHasSummary = sql<boolean>`exists (select 1 from ${articleSummaries} where ${articleSummaries.articleId} = ${articles.id})`;
 function fingerprint(query: ReaderQuery): string {
-  return createHash('sha256').update(JSON.stringify([query.read, query.sort, query.direction, idList(query.source).join(',') || null, query.kind ?? null, query.title ?? null, ...(query.sort === 'score' || query.scoreId ? [query.scoreId ?? null] : []), ...(query.favorite ? ['favorite'] : []), ...(query.feedback === undefined ? [] : ['feedback', query.feedback]), ...(query.tag ? ['tag', idList(query.tag).join(',')] : []), ...(query.category ? ['category', idList(query.category).join(',')] : []), ...(query.summary === undefined ? [] : ['summary', query.summary]), ...(query.group ? ['group', query.group.toLowerCase()] : []), ...(query.readingList ? ['readingList'] : [])])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([query.read, query.sort, query.direction, idList(query.source).join(',') || null, query.kind ?? null, query.title ?? null, ...(query.sort === 'score' || query.scoreId ? [query.scoreId ?? null] : []), ...(query.favorite ? ['favorite'] : []), ...(query.feedback === undefined ? [] : ['feedback', query.feedback]), ...(query.tag ? ['tag', idList(query.tag).join(',')] : []), ...(query.category ? ['category', idList(query.category).join(',')] : []), ...(query.summary === undefined ? [] : ['summary', query.summary]), ...(query.group ? ['group', query.group.toLowerCase()] : []), ...(query.readingList === undefined ? [] : ['readingList', query.readingList]), ...(query.minScoreId ? ['minScore', query.minScoreId.toLowerCase(), query.minScore ?? null] : []), ...(query.since ? ['since', query.since] : [])])).digest('hex');
 }
 function decode(value: string, query: ReaderQuery): Cursor {
   try {
@@ -120,12 +126,15 @@ async function listReaderArticlesInTransaction(db: Pick<Database, 'execute'>, qu
 }
 
 /** Filter conditions shared by the list and the group counts (everything except sort, cursor and limit). */
-type FilterQuery = Pick<ReaderQuery, 'read' | 'favorite' | 'feedback' | 'summary' | 'tag' | 'category' | 'source' | 'kind' | 'title' | 'group' | 'readingList'>;
+type FilterQuery = Pick<ReaderQuery, 'read' | 'favorite' | 'feedback' | 'summary' | 'tag' | 'category' | 'source' | 'kind' | 'title' | 'group' | 'readingList' | 'minScoreId' | 'minScore' | 'since'>;
 function filterPredicates(query: FilterQuery, thresholds: ScoreThresholds): SQL[] {
   const predicates: SQL[] = [];
   if (query.read !== 'all') predicates.push(sql`${articles.isRead} = ${query.read === 'read'}`);
   if (query.favorite) predicates.push(sql`${articles.isFavorite}`);
-  if (query.readingList) predicates.push(articleInNativeReadingList);
+  if (query.readingList !== undefined) predicates.push(query.readingList ? articleInNativeReadingList : sql`not ${articleInNativeReadingList}`);
+  if (Boolean(query.minScoreId) !== (query.minScore !== undefined)) throw new InvalidCursor('minScore and minScoreId go together');
+  if (query.minScoreId && query.minScore !== undefined) predicates.push(sql`${scoreOf(query.minScoreId)} >= ${query.minScore}`);
+  if (query.since) predicates.push(sql`${dateKey} >= now() - make_interval(days => ${query.since})`);
   if (query.feedback !== undefined) predicates.push(sql`${articleHasFeedback} = ${query.feedback}`);
   if (query.summary !== undefined) predicates.push(sql`${articleHasSummary} = ${query.summary}`);
   // Within one filter the IDs are alternatives (OR); different filters narrow each other (AND).

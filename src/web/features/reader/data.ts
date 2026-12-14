@@ -43,24 +43,23 @@ export function message(error: unknown): string { return error instanceof Error 
  */
 export type PagePosition = { cursor: string } | { offset: number };
 
-export function useArticleList(filters: Filters, position: PagePosition, online: boolean, reload: number, onRejected: (sort: Filters['sort'], hadCursor: boolean) => void, nativeReadingList = false) {
+export function useArticleList(filters: Filters, position: PagePosition, online: boolean, reload: number, onRejected: (sort: Filters['sort'], hadCursor: boolean) => void) {
   const cursor = 'cursor' in position ? position.cursor : null;
   const offset = 'offset' in position ? position.offset : 0;
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [version, setVersion] = useState(0);
-  const loaded = useRef<{ filters: Filters; cursor: string | null; offset: number; reload: number; nativeReadingList: boolean } | null>(null);
+  const loaded = useRef<{ filters: Filters; cursor: string | null; offset: number; reload: number } | null>(null);
   const rejected = useRef(onRejected);
   rejected.current = onRejected;
   useEffect(() => {
-    if (!online || (loaded.current?.filters === filters && loaded.current.cursor === cursor && loaded.current.offset === offset && loaded.current.reload === reload && loaded.current.nativeReadingList === nativeReadingList)) {
+    if (!online || (loaded.current?.filters === filters && loaded.current.cursor === cursor && loaded.current.offset === offset && loaded.current.reload === reload)) {
       setLoading(false);
       return;
     }
     const controller = new AbortController();
     const query = filterQuery(filters);
-    if (nativeReadingList) query.set('readingList', 'true');
     query.set('sort', filters.sort); query.set('direction', filters.direction); query.set('limit', String(pageSize));
     if (filters.sort === 'score') query.set('scoreId', filters.scoreId);
     if (cursor) query.set('cursor', cursor);
@@ -69,7 +68,7 @@ export function useArticleList(filters: Filters, position: PagePosition, online:
     request<Page>(`/api/v1/articles?${query}`, { signal: controller.signal })
       .then(result => {
         if (controller.signal.aborted) return;
-        loaded.current = { filters, cursor, offset, reload, nativeReadingList };
+        loaded.current = { filters, cursor, offset, reload };
         setPage(result); setError(''); setVersion(n => n + 1);
       })
       .catch(e => {
@@ -79,8 +78,8 @@ export function useArticleList(filters: Filters, position: PagePosition, online:
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [filters, cursor, offset, online, reload, nativeReadingList]);
-  return { page: loaded.current?.nativeReadingList === nativeReadingList ? page : null, version, setPage, error, loading };
+  }, [filters, cursor, offset, online, reload]);
+  return { page, version, setPage, error, loading };
 }
 
 /** Scores belong to the loaded list snapshot. Do not fetch them again just because connectivity changed. */

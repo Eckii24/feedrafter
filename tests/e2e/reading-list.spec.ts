@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { article, mockReader } from '../helpers/reader-mock';
 
-test('save a URL-less article, find it in the reading list and remove it without changing read or favourite', async ({ page }) => {
+test('save a URL-less article, find it with the bookmark condition and remove it without changing read or favourite', async ({ page }) => {
   const saved = article(1, { title: 'Artikel ohne Adresse', url: null, isFavorite: true });
   const other = article(2, { title: 'Bereits gelesen', isRead: true });
-  const state = await mockReader(page, [saved, other]);
+  const plain = article(3, { title: 'Ohne Lesezeichen' });
+  const state = await mockReader(page, [saved, other, plain]);
   state.nativeReadingList.add(other.id);
   await page.goto('/');
   const row = page.locator(`li[data-article-id="${saved.id}"]`);
@@ -14,20 +15,52 @@ test('save a URL-less article, find it in the reading list and remove it without
   await expect(remove).toBeVisible();
   expect(state.nativeReadingList.has(saved.id)).toBe(true);
   expect(saved).toMatchObject({ isRead: false, isFavorite: true });
-  await page.reload();
-  await page.getByRole('button', { name: 'Leseliste', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Gespeicherte Artikel' })).toBeVisible();
+  await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
+  const panel = page.locator('#filter-panel');
+  await panel.getByLabel('Status').selectOption('all');
+  await panel.getByLabel('Bedingung hinzufügen').selectOption('bookmark');
+  await expect(panel.getByLabel('Lesezeichen', { exact: true })).toHaveValue('with');
   const otherRow = page.locator(`li[data-article-id="${other.id}"]`);
   await expect(otherRow).toBeVisible();
-  await page.getByRole('searchbox', { name: 'In der Leseliste suchen' }).fill('Adresse');
-  await page.getByRole('button', { name: 'Suchen', exact: true }).click();
+  await expect(page.locator(`li[data-article-id="${plain.id}"]`)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Filter entfernen: Lesezeichen mit' })).toBeVisible();
+  await panel.getByLabel('Lesezeichen', { exact: true }).selectOption('without');
+  await expect(page.locator(`li[data-article-id="${plain.id}"]`)).toBeVisible();
   await expect(otherRow).toHaveCount(0);
+  await panel.getByLabel('Lesezeichen', { exact: true }).selectOption('with');
   await remove.click();
+  // The row no longer matches; the list offers a refresh instead of jumping.
+  await expect(page.getByRole('button', { name: 'Liste aktualisieren – Änderungen verfügbar' })).toBeVisible();
+  await page.getByRole('button', { name: 'Liste aktualisieren – Änderungen verfügbar' }).click();
   await expect(row).toHaveCount(0);
-  await expect(page.getByText('Keine passenden Artikel in der Leseliste.')).toBeVisible();
   expect([...state.nativeReadingList]).toEqual([other.id]);
   expect(saved).toMatchObject({ isRead: false, isFavorite: true });
-  expect(state.calls.filter(call => call.includes('/karakeep') || call.startsWith('GET /api/v1/processing-tasks/'))).toEqual([]);
+});
+
+test('conditions: add, change and remove; minimum score and time window go into the request and a saved view', async ({ page }) => {
+  const state = await mockReader(page, [article(1)]);
+  const lists: URLSearchParams[] = [];
+  page.on('request', request => { const url = new URL(request.url()); if (url.pathname === '/api/v1/articles') lists.push(url.searchParams); });
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
+  const panel = page.locator('#filter-panel');
+  const addCondition = panel.getByLabel('Bedingung hinzufügen');
+  await expect(panel.getByRole('button', { name: /^Bedingung entfernen/ })).toHaveCount(0);
+  await addCondition.selectOption('since');
+  await expect(panel.getByLabel('Zeitraum', { exact: true })).toHaveValue('7');
+  await expect(panel.getByLabel('Zeitraum', { exact: true })).toBeFocused();
+  await addCondition.selectOption('minScore');
+  await panel.getByLabel('Mindestwert').fill('70');
+  await expect.poll(() => { const last = lists.at(-1); return [last?.get('since'), last?.get('minScore'), !!last?.get('minScoreId')]; }).toEqual(['7', '70', true]);
+  await expect(page.getByRole('button', { name: 'Filter entfernen: Zeitraum letzte 7 Tage' })).toBeVisible();
+  await panel.getByLabel('Name der neuen Ansicht').fill('Neu und gut');
+  await panel.getByRole('button', { name: 'Als neue Ansicht speichern' }).click();
+  await expect(panel.getByText('Ansicht „Neu und gut“ gespeichert.')).toBeVisible();
+  expect(state.views.at(-1)!.filters).toMatchObject({ since: '7', minScore: 70 });
+  await panel.getByRole('button', { name: 'Bedingung entfernen: Zeitraum' }).click();
+  await expect(panel.getByLabel('Zeitraum', { exact: true })).toHaveCount(0);
+  await expect(addCondition).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Filter entfernen: Zeitraum letzte 7 Tage' })).toHaveCount(0);
 });
 
 test('bulk saves include URL-less articles and leave both read and favourite unchanged', async ({ page }) => {

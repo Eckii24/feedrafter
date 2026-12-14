@@ -152,12 +152,12 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       const tags = list('tag');
       const categories = list('category');
       const summary = url.searchParams.get('summary');
-      const native = url.searchParams.get('readingList') === 'true';
-      const nativeTitle = native ? url.searchParams.get('title')?.toLowerCase() : undefined;
+      const bookmarked = url.searchParams.get('readingList');
+      const title = url.searchParams.get('title')?.toLowerCase();
       return state.articles.filter(item => (read === 'all' || (read === 'read') === item.isRead) && (!favorite || item.isFavorite)
         && (!sources || sources.includes(item.sourceId ?? '')) && (feedback === null || item.hasFeedback === (feedback === 'true')) && (!kind || item.kind === kind)
         && (!tags || (state.attached[item.id] ?? []).some(id => tags.includes(id))) && (!categories || categories.includes(item.category?.id ?? ''))
-        && (!native || state.nativeReadingList.has(item.id)) && (!nativeTitle || item.title?.toLowerCase().includes(nativeTitle))
+        && (bookmarked === null || state.nativeReadingList.has(item.id) === (bookmarked === 'true')) && (!title || item.title?.toLowerCase().includes(title))
         && (summary === null || withReaderFlags(item).hasSummary === (summary === 'true')));
     };
     /** Group keys of an article, as /api/v1/article-groups names them. */

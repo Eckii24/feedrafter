@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { article, defaultViews, mockReader, scoreDefinitions, uuid, viewFilters } from '../helpers/reader-mock';
 import { answerConfirm } from '../helpers/confirm';
+import { showCondition } from '../helpers/reader-ui';
 
 const row = (page: Page, n: number) => page.locator(`li[data-article-id="${uuid(n)}"]`);
 const rowButton = (page: Page, title: RegExp) => page.getByRole('button', { name: title });
@@ -8,12 +9,14 @@ const json = (route: Route, body: unknown, status = 200) => route.fulfill({ stat
 const articles = () => [article(1, { title: 'Erster Artikel' }), article(2, { title: 'Zweiter Artikel', isFavorite: true }), article(3, { title: 'Dritter Artikel', isRead: true, isFavorite: true })];
 /** Checks one entry of a filter multi-select in the open filter panel and closes the checklist again. */
 async function pick(page: Page, label: string, option: string) {
+  await showCondition(page, label);
   await page.locator('#filter-panel').getByRole('button', { name: new RegExp(`^${label}`) }).click();
   await page.getByRole('group', { name: label }).getByRole('checkbox', { name: option, exact: true }).check();
   await page.keyboard.press('Escape');
 }
 /** Entries of a filter multi-select, in display order. */
 async function multiOptions(page: Page, label: string) {
+  await showCondition(page, label);
   await page.locator('#filter-panel').getByRole('button', { name: new RegExp(`^${label}`) }).click();
   const texts = await page.getByRole('group', { name: label }).getByRole('listitem').allTextContents();
   await page.keyboard.press('Escape');
@@ -148,6 +151,7 @@ test('clicking the source filters separately from the article and combines with 
   await expect(source).toHaveAttribute('aria-pressed', 'true');
   await expect(row(page, 1).getByRole('button', { name: /Artikel A/ })).toHaveAttribute('aria-expanded', 'false');
   await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
+  await showCondition(page, 'Eigenes Feedback');
   const feedback = page.getByRole('combobox', { name: 'Eigenes Feedback' });
   await feedback.selectOption('with');
   await expect(row(page, 3)).toHaveCount(0);
@@ -258,10 +262,11 @@ test.describe('row chips and active filters', () => {
     await page.goto('/');
     await expect(row(page, 1)).toBeVisible();
     await panelToggle(page).click();
+    await showCondition(page, 'Zusammenfassung');
     const summary = page.getByRole('combobox', { name: 'Zusammenfassung' });
     expect(await multiOptions(page, 'Schlagwörter')).toEqual(['Kubernetes', 'Sicherheit']);
     expect(await multiOptions(page, 'Kategorien')).toEqual(['Alpha', 'Politik', 'Technik']);
-    await expect(summary.locator('option')).toHaveText(['Alle', 'Mit Zusammenfassung', 'Ohne Zusammenfassung']);
+    await expect(summary.locator('option')).toHaveText(['Egal', 'Mit Zusammenfassung', 'Ohne Zusammenfassung']);
 
     await pick(page, 'Schlagwörter', 'Sicherheit');
     await expect(page.locator('li[data-article-id]')).toHaveCount(2);
@@ -303,6 +308,7 @@ test.describe('row chips and active filters', () => {
     await pick(page, 'Quellen', 'Quelle Eins');
     await pick(page, 'Schlagwörter', 'Kubernetes');
     await pick(page, 'Kategorien', 'Technik');
+    for (const name of ['Art', 'Zusammenfassung', 'Eigenes Feedback']) await showCondition(page, name);
     await page.getByRole('combobox', { name: 'Art' }).selectOption('article');
     await page.getByRole('combobox', { name: 'Zusammenfassung' }).selectOption('without');
     await page.getByRole('combobox', { name: 'Eigenes Feedback' }).selectOption('with');
@@ -457,6 +463,7 @@ test.describe('saved views', () => {
     await page.goto('/');
     await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
     const panel = page.locator('#filter-panel');
+    await showCondition(page, 'Schlagwörter');
     await panel.getByRole('button', { name: /^Schlagwörter/ }).click();
     const tags = panel.getByRole('group', { name: 'Schlagwörter' });
     await tags.getByRole('checkbox', { name: 'Kubernetes' }).check();
