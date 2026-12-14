@@ -59,7 +59,11 @@ it('formats bookmarked articles once per revision, retries only undispatched fai
     const pausedTask = await requestNextFormatting(db);
     expect(await new FormattingJobs(db, { generate: async () => ({ kind: 'paused_budget', reason: 'daily' }) as never }, () => generator).execute(pausedTask!)).toBe('budget_exhausted');
     expect(await requestNextFormatting(db)).toBeNull();
-    expect(await requestNextFormatting(db, new Date(Date.now() + 16 * 60_000))).toBeTruthy();
+    // A used-up budget waits for the next UTC day, not just for the pause.
+    const endedAt = (await pool.query("select ended_at from processing_tasks where article_id = $1 and action = 'format'", [paused])).rows[0].ended_at as Date;
+    const sameDay = new Date(Math.min(endedAt.getTime() + 16 * 60_000, Date.UTC(endedAt.getUTCFullYear(), endedAt.getUTCMonth(), endedAt.getUTCDate(), 23, 59)));
+    if (sameDay.getTime() > endedAt.getTime() + 15 * 60_000) expect(await requestNextFormatting(db, sameDay)).toBeNull();
+    expect(await requestNextFormatting(db, new Date(Date.UTC(endedAt.getUTCFullYear(), endedAt.getUTCMonth(), endedAt.getUTCDate() + 1, 0, 1)))).toBeTruthy();
     expect((await formatTasks(paused)).map(task => task.state)).toEqual(['failed', 'queued']);
     await pool.query("delete from processing_tasks where article_id = $1 and state = 'queued'", [paused]);
     await pool.query("update processing_tasks set error_code = 'unfaithful_format_output' where article_id = $1 and action = 'format'", [paused]);

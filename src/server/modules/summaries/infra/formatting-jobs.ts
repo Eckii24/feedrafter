@@ -13,8 +13,8 @@ import { formatArticle, MAX_FORMATTED_CHARS } from '../application/format-articl
 import { summaryModelEnabled, type SummaryRequests } from './summary-jobs.js';
 
 const action = 'format';
-/** Failures that never reached the provider or were refused by it: asked again for the same revision after a pause. */
-const retryableCodes = ['cancelled_before_dispatch', 'provider_rate_limited', 'auth_required', 'budget_exhausted', 'paused_budget'];
+/** Failures that never reached the provider or were refused by it: asked again for the same revision after a pause (a used-up budget on the next UTC day). */
+const retryableCodes = ['cancelled_before_dispatch', 'provider_rate_limited', 'auth_required'];
 const RETRY_AFTER_MINUTES = 15;
 
 /** Formatting runs on the generator: unset follows the summary role, any other pair disables it. */
@@ -40,8 +40,10 @@ export async function requestNextFormatting(db: Database, now = new Date()): Pro
       where not exists (select 1 from article_formatted_contents f where f.article_id = a.id and f.content_revision = a.content_revision)
         and not exists (select 1 from processing_tasks t where t.article_id = a.id and t.action = ${action}
           and (t.result->>'contentRevision')::int = a.content_revision
-          and not (t.state = 'failed' and t.error_code in (${sql.join(retryableCodes.map(code => sql`${code}`), sql`, `)})
-            and t.ended_at < ${now}::timestamptz - make_interval(mins => ${RETRY_AFTER_MINUTES})))
+          and not (t.state = 'failed' and (
+            (t.error_code in (${sql.join(retryableCodes.map(code => sql`${code}`), sql`, `)}) and t.ended_at < ${now}::timestamptz - make_interval(mins => ${RETRY_AFTER_MINUTES}))
+            -- A used-up daily budget only returns with the next UTC day.
+            or (t.error_code = 'budget_exhausted' and t.ended_at < date_trunc('day', ${now}::timestamptz at time zone 'UTC') at time zone 'UTC'))))
       order by r.added_at, a.id limit 1 for update of a skip locked`);
     const next = found.rows[0];
     if (!next) return null;
