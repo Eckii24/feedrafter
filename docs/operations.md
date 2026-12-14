@@ -163,6 +163,16 @@ When on, every import (automatic or manual) marks each durably imported, still-u
 
 Rollback, after stopping `app` and `worker`: `alter table app_settings drop column freshrss_mark_read; delete from drizzle.__drizzle_migrations where created_at = 1796623871836;`.
 
+## Migrations 0033–0038 (native bookmarks, formatting, search)
+
+Back up the database before applying them via `migrate`; readiness reports 503 until 0038 is applied. 0033/0034 replace the reading-list backend switch with `app_settings.karakeep_mirror` (on where Karakeep was selected), rename the Karakeep signal weight to `signal_weight_bookmark` and bookmark every article with a succeeded Karakeep request. 0035 adds `karakeep_imports`; 0036 adds `article_formatted_contents` and the unset `formatting` model role; 0037 splits the seeded views into „Ungelesen“ (without bookmark) and „Später“. 0038 creates `article_search` with its triggers and indexes every existing article once, which reads all stored texts (up to 200,000 characters each) and can take a while on a large database.
+
+Take over the active Karakeep bookmarks once, after migrating and with the worker's Karakeep configuration (read only towards Karakeep; a rerun skips what was taken over):
+
+```sh
+docker compose run --rm --no-deps worker import-karakeep
+```
+
 ## Recovery after a stop or crash
 
 Nothing queued is deleted. When a worker starts, before any claim loop, it recovers work that a stopped process left mid-flight:
