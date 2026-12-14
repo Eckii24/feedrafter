@@ -104,7 +104,8 @@
                               "category",
                               "tags",
                               "scores",
-                              "summary"
+                              "summary",
+                              "format"
                             ]
                           },
                           "articleId": {
