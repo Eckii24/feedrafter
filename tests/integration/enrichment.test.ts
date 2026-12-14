@@ -129,7 +129,7 @@ describe("D2 enrichment migration", () => {
 
   it("persists only explicit complete model mappings", async () => {
     const roles = await database.pool.query("select role, provider, model, fallback_provider, fallback_model from model_roles order by role");
-    expect(roles.rows).toHaveLength(9);
+    expect(roles.rows).toHaveLength(10);
     expect(roles.rows.find(r => r.role === 'quality')).toMatchObject({ provider: 'typesafe', model: 'jev-latest', fallback_provider: null, fallback_model: null });
     expect(roles.rows.find(r => r.role === 'chat')).toMatchObject({ provider: null, model: null, fallback_provider: null, fallback_model: null });
     await expect(database.pool.query("update model_roles set provider='p' where role='chat'")).rejects.toThrow();
