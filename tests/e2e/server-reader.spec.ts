@@ -299,7 +299,6 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await expect(page.getByRole('button', { name: /Real server article/ })).toBeVisible();
 
     // Real same-origin URL intake, no processing worker or network fixture.
-    await database.pool.query("insert into app_settings(id, reading_list_backend) values (1,'native') on conflict(id) do update set reading_list_backend='native'");
     await page.setViewportSize({ width: 390, height: 850 });
     await page.reload();
     await page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Ungelesen', exact: true }).click();

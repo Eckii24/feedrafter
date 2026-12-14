@@ -37,7 +37,7 @@ const count = (n: number) => n === 1 ? '1 Artikel' : `${n} Artikel`;
 
 /**
  * The selection mode's bar at the bottom edge: select all or none of the shown articles, act on the selection, leave the mode.
- * Each action skips articles it does not apply to (already sent mail, summary present, no Karakeep URL).
+ * Each action skips articles it does not apply to (already sent mail, summary present, already bookmarked).
  */
 export function BulkBar({ articles, shown, online, readingList, onSelectAll, onSelectNone, onExit, onPatch, onDone, onError }: Props) {
   const confirm = useConfirm();
@@ -87,7 +87,7 @@ export function BulkBar({ articles, shown, online, readingList, onSelectAll, onS
   const saveToReadingList = () => run(async () => {
     const results = await each(toSave, item => readingList.save(item.id));
     const done = results.filter(r => r.status === 'fulfilled' && r.value).length;
-    return outcome(done, toSave.length - done, readingList.backend === 'native' ? 'in der Leseliste gespeichert' : 'an Karakeep übergeben und als gelesen markiert');
+    return outcome(done, toSave.length - done, 'in der Leseliste gespeichert');
   }, 'Leseliste nicht bestätigt');
   const summarize = async () => {
     if (!await confirm({ title: 'Zusammenfassungen anfordern?', message: `Für ${count(toSummarize.length)} eine Zusammenfassung anfordern?\n\nDie Texte werden an den konfigurierten KI-Anbieter gesendet; das kann Kosten verursachen.`, confirmLabel: 'Anfordern' })) return;
@@ -116,7 +116,7 @@ export function BulkBar({ articles, shown, online, readingList, onSelectAll, onS
     <Action label="Ungelesen" icon={<MailIcon />} disabled={disabled} onClick={() => void setRead(false)} />
     <Action label={allFavorite ? 'Favorit entfernen' : 'Favorit'} icon={<StarIcon filled={allFavorite} />} disabled={disabled} onClick={() => void setFavorite()} />
     <Action label={allMail ? 'Mail entfernen' : 'Für Mail'} icon={<SendIcon />} disabled={disabled || mailable.length === 0} onClick={() => void setMail()} />
-    {readingList.available && <Action label={`Zur Leseliste${toSave.length ? ` (${toSave.length})` : ''}`} icon={<BookmarkIcon />} disabled={disabled || toSave.length === 0} onClick={() => void saveToReadingList()} />}
+    {<Action label={`Zur Leseliste${toSave.length ? ` (${toSave.length})` : ''}`} icon={<BookmarkIcon />} disabled={disabled || toSave.length === 0} onClick={() => void saveToReadingList()} />}
     <Action label={`Zusammenfassen${toSummarize.length ? ` (${toSummarize.length})` : ''}`} icon={<SparklesIcon />} disabled={disabled || toSummarize.length === 0} onClick={() => void summarize()} />
     <Action label="Auswahl beenden" icon={<XIcon />} disabled={busy} onClick={onExit} />
   </ActionBar>;

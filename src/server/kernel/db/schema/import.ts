@@ -2,7 +2,6 @@ import { sql } from "drizzle-orm";
 import { boolean, check, customType, doublePrecision, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { categories, scoreDefinitions } from "./enrichment.js";
 import { defaultSummaryPrompt } from "../../../../shared/summaries.js";
-import { readingListBackends } from "../../../../shared/reading-list.js";
 
 const time = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
@@ -120,7 +119,8 @@ export const appSettings = pgTable("app_settings", {
   importEnabled: boolean("import_enabled").notNull().default(true),
   importIntervalSeconds: integer("import_interval_seconds").notNull().default(14400),
   nextImportAt: time("next_import_at"),
-  readingListBackend: text("reading_list_backend", { enum: readingListBackends }).notNull().default("karakeep"),
+  /** Also save each new bookmark in Karakeep (one-way, create only); needs the worker's Karakeep configuration. */
+  karakeepMirror: boolean("karakeep_mirror").notNull().default(false),
   /** Mark durably imported entries read in FreshRSS. Off by default: the worker then never sends a FreshRSS mutation. */
   freshrssMarkRead: boolean("freshrss_mark_read").notNull().default(false),
   preferenceHalfLifeDays: doublePrecision("preference_half_life_days").notNull().default(90),
@@ -130,7 +130,7 @@ export const appSettings = pgTable("app_settings", {
   signalWeightSummaryOpened: doublePrecision("signal_weight_summary_opened").notNull().default(0.5),
   signalWeightContentOpened: doublePrecision("signal_weight_content_opened").notNull().default(0.5),
   signalWeightFavorite: doublePrecision("signal_weight_favorite").notNull().default(1),
-  signalWeightKarakeep: doublePrecision("signal_weight_karakeep").notNull().default(1.5),
+  signalWeightBookmark: doublePrecision("signal_weight_bookmark").notNull().default(1.5),
   signalWeightMail: doublePrecision("signal_weight_mail").notNull().default(1.5),
   signalWeightSkip: doublePrecision("signal_weight_skip").notNull().default(-1),
   summaryPrompt: text("summary_prompt").notNull().default(defaultSummaryPrompt),
@@ -155,11 +155,10 @@ export const appSettings = pgTable("app_settings", {
   check("settings_default_direction", sql`${t.defaultDirection} in ('asc', 'desc')`),
   check("settings_summary_prompt", sql`length(trim(${t.summaryPrompt})) > 0 and length(${t.summaryPrompt}) <= 8000`),
   check("settings_preference_half_life", sql`${t.preferenceHalfLifeDays} > 0 and ${t.preferenceHalfLifeDays} < 'Infinity'::float8`),
-  check("settings_signal_weights", sql`${t.signalWeightTarget} > 0 and ${t.signalWeightTarget} < 'Infinity'::float8 and ${t.signalWeightArticle} > 0 and ${t.signalWeightArticle} < 'Infinity'::float8 and ${t.signalWeightSummaryOpened} >= 0 and ${t.signalWeightSummaryOpened} < 'Infinity'::float8 and ${t.signalWeightContentOpened} >= 0 and ${t.signalWeightContentOpened} < 'Infinity'::float8 and ${t.signalWeightFavorite} >= 0 and ${t.signalWeightFavorite} < 'Infinity'::float8 and ${t.signalWeightKarakeep} >= 0 and ${t.signalWeightKarakeep} < 'Infinity'::float8 and ${t.signalWeightMail} >= 0 and ${t.signalWeightMail} < 'Infinity'::float8 and ${t.signalWeightSkip} <= 0 and ${t.signalWeightSkip} > '-Infinity'::float8`),
+  check("settings_signal_weights", sql`${t.signalWeightTarget} > 0 and ${t.signalWeightTarget} < 'Infinity'::float8 and ${t.signalWeightArticle} > 0 and ${t.signalWeightArticle} < 'Infinity'::float8 and ${t.signalWeightSummaryOpened} >= 0 and ${t.signalWeightSummaryOpened} < 'Infinity'::float8 and ${t.signalWeightContentOpened} >= 0 and ${t.signalWeightContentOpened} < 'Infinity'::float8 and ${t.signalWeightFavorite} >= 0 and ${t.signalWeightFavorite} < 'Infinity'::float8 and ${t.signalWeightBookmark} >= 0 and ${t.signalWeightBookmark} < 'Infinity'::float8 and ${t.signalWeightMail} >= 0 and ${t.signalWeightMail} < 'Infinity'::float8 and ${t.signalWeightSkip} <= 0 and ${t.signalWeightSkip} > '-Infinity'::float8`),
   check("settings_tag_catalog_limit", sql`${t.tagCatalogLimit} between 10 and 1000`),
   check("settings_tag_new_per_article", sql`${t.tagNewPerArticle} between 0 and 10`),
   check("settings_tag_cleanup_target", sql`${t.tagCleanupTarget} >= 1 and ${t.tagCleanupTarget} < ${t.tagCatalogLimit}`),
-  check("settings_reading_list_backend", sql`${t.readingListBackend} in ('native', 'karakeep')`),
   check("settings_singleton", sql`${t.id} = 1`),
   check("settings_interval", sql`${t.importIntervalSeconds} > 0`),
 ]);

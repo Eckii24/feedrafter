@@ -7,7 +7,6 @@ async function open(page: Page, item: Record<string, unknown>) {
   await page.route('**/api/v1/**', route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/events')) return route.abort();
-    if (path === '/api/v1/karakeep') return route.fulfill({ json: { available: false } });
     if (path === '/api/v1/articles') return route.fulfill({ json: { items: [item], nextCursor: null } });
     if (path === `/api/v1/articles/${id}`) return route.fulfill({ json: item });
     if (path.endsWith('/catalog')) return route.fulfill({ json: { category: { id, label: 'Fallback', archivedAt: null }, tags: [], assignmentRevision: 0 } });

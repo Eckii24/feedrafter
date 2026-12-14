@@ -17,7 +17,7 @@ export async function mockSettingsApi(page: Page, custom: (route: Route, path: s
     const page = { items: [], nextCursor: null, asOf: '2026-01-01T00:00:00.000Z', halfLifeDays: 90 };
     const fixed: Record<string, unknown> = {
       '/api/v1/articles': { items: [], nextCursor: null },
-      '/api/v1/reading-list': { backend: 'karakeep', karakeepAvailable: false },
+      '/api/v1/reading-list': { karakeepMirror: false, karakeepAvailable: false },
       '/api/v1/scores': { items: [] },
       '/api/v1/categories': { items: [] },
       '/api/v1/tags': { items: [] },

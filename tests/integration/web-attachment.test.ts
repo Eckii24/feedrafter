@@ -55,12 +55,10 @@ it('starts against an empty database, then attaches after migrate without restar
     expect([runs.statusCode, runs.json().error.code]).toEqual([503, 'IMPORT_UNAVAILABLE']);
     const processing = await inject('POST', `/api/v1/articles/${randomUUID()}/processing`, {});
     expect([processing.statusCode, processing.json().error.code]).toEqual([503, 'PROCESSING_UNAVAILABLE']);
-    const karakeep = await inject('POST', `/api/v1/articles/${randomUUID()}/karakeep`, {});
-    expect([karakeep.statusCode, karakeep.json().error.code]).toEqual([503, 'KARAKEEP_UNAVAILABLE']);
 
     await migrate();
     expect((await inject('GET', '/api/v1/health/ready')).statusCode).toBe(200);
-    await eventually(async () => (await inject('GET', '/api/v1/karakeep')).json().available === true);
+    await eventually(async () => (await inject('GET', '/api/v1/reading-list')).json().karakeepAvailable === true);
     expect((await inject('POST', '/api/v1/pipeline/runs', {})).statusCode).toBe(202);
 
     const contextId = (await db.pool.query('select id from import_contexts limit 1')).rows[0].id as string;

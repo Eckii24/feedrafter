@@ -130,12 +130,14 @@ describe('preference computation', () => {
       const params = [context, randomUUID(), at(200), ...Object.values(values)];
       return (await db.pool.query(`insert into articles(${columns.join(',')}) values (${columns.map((_, i) => `$${i + 1}`).join(',')}) returning id`, params)).rows[0].id as string;
     };
-    const fixtures: { tags: number[]; values: Record<string, unknown>; articleVote?: [number, Date]; tagVotes?: [number, number, Date][]; karakeep?: Date }[] = [
+    const fixtures: { tags: number[]; values: Record<string, unknown>; articleVote?: [number, Date]; tagVotes?: [number, number, Date][]; bookmark?: Date; removedBookmark?: Date }[] = [
       { tags: [0, 1], values: { summary_opened_at: at(3) } },
       { tags: [0], values: { is_favorite: true, favorited_at: at(5), summary_opened_at: at(1) } },
       { tags: [1, 3], values: { content_opened_at: at(2) } },
       { tags: [0], values: { content_opened_at: at(7), summary_opened_at: at(3) } },
-      { tags: [0, 2], values: { mail_state: 'sent', mail_selected_at: at(8) }, karakeep: at(9) },
+      { tags: [0, 2], values: { mail_state: 'sent', mail_selected_at: at(8) }, bookmark: at(9) },
+      { tags: [2], values: { is_read: true, read_at: at(3), opened_at: at(3) }, bookmark: at(4) },
+      { tags: [4], values: {}, removedBookmark: at(2) },
       { tags: [1], values: { is_read: true, read_at: at(2) } },
       { tags: [1, 3], values: { is_read: true, read_at: at(4) }, articleVote: [1, at(4)] },
       { tags: [3], values: { is_read: true, read_at: at(6), opened_at: at(6) } },
@@ -151,14 +153,16 @@ describe('preference computation', () => {
       for (const tag of fixture.tags) await db.pool.query('insert into article_tags values ($1,$2)', [id, tags[tag]]);
       if (fixture.articleVote) await db.pool.query('insert into article_votes values ($1,$2,$3)', [id, ...fixture.articleVote]);
       for (const [tag, value, votedAt] of fixture.tagVotes ?? []) await db.pool.query('insert into tag_votes values ($1,$2,$3,$4)', [id, tags[tag], value, votedAt]);
-      if (fixture.karakeep) await db.pool.query("insert into processing_tasks(article_id,action,state,created_at,updated_at,ended_at) values ($1,'karakeep','succeeded',$2,$2,$2)", [id, fixture.karakeep]);
+      if (fixture.bookmark) await db.pool.query("insert into reading_list_items(article_id,added_at,added_via) values ($1,$2,'article')", [id, fixture.bookmark]);
+      // A removed bookmark (archived) no longer counts.
+      if (fixture.removedBookmark) await db.pool.query("insert into reading_list_items(article_id,added_at,added_via,archived_at) values ($1,$2,'article',$2)", [id, fixture.removedBookmark]);
     }
     const sql = await db.pool.query<{ id: string; preference: number; signals: number; deviation: number | null; as_of: Date }>(`with ${preferenceMeta('clock_timestamp()')}, ${PREFERENCE_ARTICLES}, ${preferenceTargets('tag')} select p.*, (select as_of from pref_meta) as as_of from pref_tag p`);
     const asOf = sql.rows[0]!.as_of;
     // The same inputs, read back for the reference model.
     const pairs = (await db.pool.query(`
       select x.tag_id, bool_or(x.attached) as attached, a.*, tv.value as tv, tv.voted_at as tv_at, av.value as av, av.voted_at as av_at,
-        (select max(k.ended_at) from processing_tasks k where k.article_id = a.id and k.action = 'karakeep' and k.state = 'succeeded') as karakeep_at
+        (select r.added_at from reading_list_items r where r.article_id = a.id and r.archived_at is null) as bookmarked_at
       from (select article_id, tag_id, true as attached from article_tags union all select article_id, tag_id, false from tag_votes) x
       join articles a on a.id = x.article_id
       left join tag_votes tv on tv.article_id = a.id and tv.tag_id = x.tag_id
@@ -166,7 +170,7 @@ describe('preference computation', () => {
       group by x.tag_id, a.id, tv.value, tv.voted_at, av.value, av.voted_at`)).rows;
     const entries = pairs.map(row => ({ target: row.tag_id as string, state: {
       attached: row.attached, targetVote: row.tv === null ? null : { value: row.tv, votedAt: row.tv_at }, articleVote: row.av === null ? null : { value: row.av, votedAt: row.av_at },
-      summaryOpenedAt: row.summary_opened_at, contentOpenedAt: row.content_opened_at, favoritedAt: row.favorited_at, karakeepAt: row.karakeep_at, mailAt: row.mail_selected_at,
+      summaryOpenedAt: row.summary_opened_at, contentOpenedAt: row.content_opened_at, favoritedAt: row.favorited_at, bookmarkedAt: row.bookmarked_at, mailAt: row.mail_selected_at,
       isRead: row.is_read, readAt: row.read_at, openedAt: row.opened_at, importedAt: row.imported_at,
     } satisfies ArticleState }));
     const offsets = new Map((await db.pool.query<{ id: string; manual_offset: number }>('select id, manual_offset from tags where manual_offset <> 0')).rows.map(row => [row.id, row.manual_offset]));

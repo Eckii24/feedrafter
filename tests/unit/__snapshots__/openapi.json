@@ -1166,7 +1166,7 @@
                             "type": "boolean"
                           },
                           "karakeepState": {
-                            "description": "Karakeep request of the article: none, queued/running, confirmed saved, or needs a manual check",
+                            "description": "Karakeep mirror request of the article: none, queued/running, confirmed saved, or needs a manual check",
                             "enum": [
                               "none",
                               "pending",
@@ -1204,12 +1204,10 @@
                             "type": "string"
                           },
                           "readingListState": {
-                            "description": "Save state in the selected reading list backend",
+                            "description": "Bookmarked (in the reading list)",
                             "enum": [
                               "none",
-                              "pending",
-                              "saved",
-                              "uncertain"
+                              "saved"
                             ]
                           },
                           "scoreValue": {
@@ -1658,7 +1656,7 @@
                       "type": "boolean"
                     },
                     "karakeepState": {
-                      "description": "Karakeep request of the article: none, queued/running, confirmed saved, or needs a manual check",
+                      "description": "Karakeep mirror request of the article: none, queued/running, confirmed saved, or needs a manual check",
                       "enum": [
                         "none",
                         "pending",
@@ -1696,12 +1694,10 @@
                       "type": "string"
                     },
                     "readingListState": {
-                      "description": "Save state in the selected reading list backend",
+                      "description": "Bookmarked (in the reading list)",
                       "enum": [
                         "none",
-                        "pending",
-                        "saved",
-                        "uncertain"
+                        "saved"
                       ]
                     },
                     "scoreValue": {
@@ -3640,232 +3636,6 @@
         }
       }
     },
-    "/api/v1/articles/{id}/karakeep": {
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": false,
-                "maxProperties": 0,
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "reused": {
-                      "type": "boolean"
-                    },
-                    "state": {
-                      "type": "string"
-                    },
-                    "taskId": {
-                      "format": "uuid",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "taskId",
-                    "state",
-                    "reused"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
     "/api/v1/articles/{id}/mail-selection": {
       "put": {
         "parameters": [
@@ -5367,40 +5137,6 @@
             },
             "description": "Default Response"
           },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -5454,15 +5190,7 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
-                "properties": {
-                  "backend": {
-                    "enum": [
-                      "native",
-                      "karakeep"
-                    ],
-                    "type": "string"
-                  }
-                },
+                "maxProperties": 0,
                 "type": "object"
               }
             }
@@ -5475,53 +5203,19 @@
               "application/json": {
                 "schema": {
                   "properties": {
-                    "backend": {
-                      "enum": [
-                        "native"
-                      ],
-                      "type": "string"
-                    },
-                    "reused": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "backend",
-                    "reused"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "backend": {
-                      "enum": [
-                        "karakeep"
-                      ],
-                      "type": "string"
-                    },
-                    "reused": {
-                      "type": "boolean"
-                    },
-                    "state": {
-                      "type": "string"
-                    },
-                    "taskId": {
+                    "karakeepTaskId": {
+                      "description": "Karakeep mirror request, if one exists",
                       "format": "uuid",
+                      "nullable": true,
                       "type": "string"
+                    },
+                    "reused": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
-                    "backend",
-                    "taskId",
-                    "state",
-                    "reused"
+                    "reused",
+                    "karakeepTaskId"
                   ],
                   "type": "object"
                 }
@@ -5598,74 +5292,6 @@
             "description": "Default Response"
           },
           "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -9470,166 +9096,6 @@
         }
       }
     },
-    "/api/v1/karakeep": {
-      "get": {
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "available": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "available"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
     "/api/v1/mail-queue": {
       "get": {
         "parameters": [
@@ -11164,7 +10630,7 @@
                               },
                               {
                                 "enum": [
-                                  "karakeep"
+                                  "bookmark"
                                 ],
                                 "type": "string"
                               },
@@ -11284,7 +10750,7 @@
                               },
                               {
                                 "enum": [
-                                  "karakeep"
+                                  "bookmark"
                                 ],
                                 "type": "string"
                               },
@@ -12074,7 +11540,7 @@
                               },
                               {
                                 "enum": [
-                                  "karakeep"
+                                  "bookmark"
                                 ],
                                 "type": "string"
                               },
@@ -12194,7 +11660,7 @@
                               },
                               {
                                 "enum": [
-                                  "karakeep"
+                                  "bookmark"
                                 ],
                                 "type": "string"
                               },
@@ -12984,7 +12450,7 @@
                               },
                               {
                                 "enum": [
-                                  "karakeep"
+                                  "bookmark"
                                 ],
                                 "type": "string"
                               },
@@ -13104,7 +12570,7 @@
                               },
                               {
                                 "enum": [
-                                  "karakeep"
+                                  "bookmark"
                                 ],
                                 "type": "string"
                               },
@@ -15562,19 +15028,17 @@
               "application/json": {
                 "schema": {
                   "properties": {
-                    "backend": {
-                      "enum": [
-                        "native",
-                        "karakeep"
-                      ],
-                      "type": "string"
-                    },
                     "karakeepAvailable": {
+                      "description": "Karakeep is configured in this deployment",
+                      "type": "boolean"
+                    },
+                    "karakeepMirror": {
+                      "description": "New bookmarks are also saved in Karakeep (create only)",
                       "type": "boolean"
                     }
                   },
                   "required": [
-                    "backend",
+                    "karakeepMirror",
                     "karakeepAvailable"
                   ],
                   "type": "object"
@@ -15728,16 +15192,12 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
-                  "backend": {
-                    "enum": [
-                      "native",
-                      "karakeep"
-                    ],
-                    "type": "string"
+                  "karakeepMirror": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
-                  "backend"
+                  "karakeepMirror"
                 ],
                 "type": "object"
               }
@@ -15751,19 +15211,17 @@
               "application/json": {
                 "schema": {
                   "properties": {
-                    "backend": {
-                      "enum": [
-                        "native",
-                        "karakeep"
-                      ],
-                      "type": "string"
-                    },
                     "karakeepAvailable": {
+                      "description": "Karakeep is configured in this deployment",
+                      "type": "boolean"
+                    },
+                    "karakeepMirror": {
+                      "description": "New bookmarks are also saved in Karakeep (create only)",
                       "type": "boolean"
                     }
                   },
                   "required": [
-                    "backend",
+                    "karakeepMirror",
                     "karakeepAvailable"
                   ],
                   "type": "object"
@@ -15919,13 +15377,6 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
-                  "backend": {
-                    "enum": [
-                      "native",
-                      "karakeep"
-                    ],
-                    "type": "string"
-                  },
                   "url": {
                     "maxLength": 4000,
                     "minLength": 1,
@@ -15933,8 +15384,7 @@
                   }
                 },
                 "required": [
-                  "url",
-                  "backend"
+                  "url"
                 ],
                 "type": "object"
               }
@@ -15952,10 +15402,10 @@
                       "format": "uuid",
                       "type": "string"
                     },
-                    "backend": {
-                      "enum": [
-                        "native"
-                      ],
+                    "karakeepTaskId": {
+                      "description": "Karakeep mirror request, if one exists",
+                      "format": "uuid",
+                      "nullable": true,
                       "type": "string"
                     },
                     "reused": {
@@ -15963,47 +15413,8 @@
                     }
                   },
                   "required": [
-                    "backend",
                     "reused",
-                    "articleId"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "articleId": {
-                      "format": "uuid",
-                      "type": "string"
-                    },
-                    "backend": {
-                      "enum": [
-                        "karakeep"
-                      ],
-                      "type": "string"
-                    },
-                    "reused": {
-                      "type": "boolean"
-                    },
-                    "state": {
-                      "type": "string"
-                    },
-                    "taskId": {
-                      "format": "uuid",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "backend",
-                    "taskId",
-                    "state",
-                    "reused",
+                    "karakeepTaskId",
                     "articleId"
                   ],
                   "type": "object"
@@ -16081,40 +15492,6 @@
             "description": "Default Response"
           },
           "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -19875,16 +19252,17 @@
                           "exclusiveMinimum": 0,
                           "type": "number"
                         },
+                        "bookmark": {
+                          "description": "Active bookmark",
+                          "minimum": 0,
+                          "type": "number"
+                        },
                         "contentOpened": {
                           "description": "Raw text expanded",
                           "minimum": 0,
                           "type": "number"
                         },
                         "favorite": {
-                          "minimum": 0,
-                          "type": "number"
-                        },
-                        "karakeep": {
                           "minimum": 0,
                           "type": "number"
                         },
@@ -19913,7 +19291,7 @@
                         "summaryOpened",
                         "contentOpened",
                         "favorite",
-                        "karakeep",
+                        "bookmark",
                         "mail",
                         "skip"
                       ],
@@ -20089,16 +19467,17 @@
                         "exclusiveMinimum": 0,
                         "type": "number"
                       },
+                      "bookmark": {
+                        "description": "Active bookmark",
+                        "minimum": 0,
+                        "type": "number"
+                      },
                       "contentOpened": {
                         "description": "Raw text expanded",
                         "minimum": 0,
                         "type": "number"
                       },
                       "favorite": {
-                        "minimum": 0,
-                        "type": "number"
-                      },
-                      "karakeep": {
                         "minimum": 0,
                         "type": "number"
                       },
@@ -20148,16 +19527,17 @@
                           "exclusiveMinimum": 0,
                           "type": "number"
                         },
+                        "bookmark": {
+                          "description": "Active bookmark",
+                          "minimum": 0,
+                          "type": "number"
+                        },
                         "contentOpened": {
                           "description": "Raw text expanded",
                           "minimum": 0,
                           "type": "number"
                         },
                         "favorite": {
-                          "minimum": 0,
-                          "type": "number"
-                        },
-                        "karakeep": {
                           "minimum": 0,
                           "type": "number"
                         },
@@ -20186,7 +19566,7 @@
                         "summaryOpened",
                         "contentOpened",
                         "favorite",
-                        "karakeep",
+                        "bookmark",
                         "mail",
                         "skip"
                       ],

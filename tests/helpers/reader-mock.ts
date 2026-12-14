@@ -1,6 +1,5 @@
 import type { Page, Route } from '@playwright/test';
 import { DEFAULT_TAG_POLICY, tagPolicyProblem, type TagPolicy } from '../../src/shared/tag-policy.js';
-import type { ReadingListBackend } from '../../src/shared/reading-list.js';
 import type { SavedSummary } from '../../src/web/lib/api.js';
 import { createProcessingState, handleProcessing } from './processing-api';
 import { computePreferences, type ArticleState } from '../../src/server/modules/preferences/domain/preferences.js';
@@ -72,9 +71,9 @@ function createState(articles: MockArticle[]) {
     /** When set, the next tag-policy PATCH fails with this status instead of saving. */
     tagPolicyFailure: null as { status: number; message: string } | null,
     summaries: {} as Record<string, SavedSummary>,
-    /** Answer of GET /api/v1/karakeep; when true, saving marks the article read and the task succeeds at once. */
+    /** Karakeep configured; with `karakeepMirror` a new bookmark is mirrored and its task succeeds at once. */
     karakeepAvailable: false,
-    readingListBackend: 'karakeep' as ReadingListBackend,
+    karakeepMirror: false,
     nativeReadingList: new Set<string>(),
     activity: {
       worker: { state: 'online', lastSeenAt: new Date().toISOString(), processing: 'enabled' },
@@ -134,7 +133,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
     const find = (id: string) => state.articles.find(item => item.id === id);
     const withReaderFlags = (item: MockArticle) => {
       const summary = state.summaries[item.id];
-      const readingListState = state.readingListBackend === 'native' ? (state.nativeReadingList.has(item.id) ? 'saved' : 'none') : item.karakeepState ?? 'none';
+      const readingListState = state.nativeReadingList.has(item.id) ? 'saved' : 'none';
       return { ...item, hasSummary: !!summary && summary.status !== 'missing', readingListState };
     };
     const catalogOf = (id: string) => {
@@ -224,7 +223,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
         for (const target of new Set([...attached, ...voted])) {
           const vote = state.votes.find(v => v.articleId === article.id && v.type === type && v.targetId === target);
           entries.push({ target, state: { attached: attached.includes(target), targetVote: vote ? { value: vote.value, votedAt: new Date(vote.votedAt) } : null, articleVote: articleVote ? { value: articleVote.value, votedAt: new Date(articleVote.votedAt) } : null,
-            summaryOpenedAt: null, contentOpenedAt: null, favoritedAt: null, karakeepAt: null, mailAt: null, isRead: false, readAt: null, openedAt: null, importedAt: new Date(article.importedAt) } });
+            summaryOpenedAt: null, contentOpenedAt: null, favoritedAt: null, bookmarkedAt: null, mailAt: null, isRead: false, readAt: null, openedAt: null, importedAt: new Date(article.importedAt) } });
         }
       }
       return computePreferences(entries, new Map(Object.entries(state.offsets)), new Date(now), state.halfLifeDays, state.weights);
@@ -314,12 +313,9 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
     if (method === 'GET' && path === '/api/v1/activity') return json(state.activity);
     if (method === 'POST' && path === '/api/v1/pipeline/runs') return json({ runId: uuid(999), state: 'queued', reused: false }, 202);
     if (path === '/api/v1/reading-list' && (method === 'GET' || method === 'PUT')) {
-      if (method === 'PUT') state.readingListBackend = body.backend as ReadingListBackend;
-      return json({ backend: state.readingListBackend, karakeepAvailable: state.karakeepAvailable });
+      if (method === 'PUT') state.karakeepMirror = Boolean(body.karakeepMirror);
+      return json({ karakeepMirror: state.karakeepMirror, karakeepAvailable: state.karakeepAvailable });
     }
-    if (method === 'GET' && path === '/api/v1/karakeep') return json({ available: state.karakeepAvailable });
-    const karakeepTask = /^\/api\/v1\/processing-tasks\/karakeep-(.+)$/.exec(path);
-    if (method === 'GET' && karakeepTask) return json({ id: `karakeep-${karakeepTask[1]}`, articleId: karakeepTask[1], action: 'karakeep', state: 'succeeded', outcome: 'created', bookmarkId: 'b', nextStep: null });
     if (method === 'POST' && path === '/api/v1/articles/read-state') {
       const ids = body.ids as string[];
       let updated = 0;
@@ -347,22 +343,14 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
         return json(item);
       }
       if (method === 'DELETE' && rest === 'reading-list') {
-        if (state.readingListBackend !== 'native') return json({ error: { code: 'READING_LIST_BACKEND_CHANGED' } }, 409);
         state.nativeReadingList.delete(id);
         return json({ ok: true });
       }
-      if (method === 'POST' && (rest === 'reading-list' || rest === 'karakeep')) {
-        const backend = rest === 'karakeep' ? 'karakeep' : state.readingListBackend;
-        if (body.backend && body.backend !== backend) return json({ error: { code: 'READING_LIST_BACKEND_CHANGED' } }, 409);
-        if (backend === 'native') {
-          const reused = state.nativeReadingList.has(id);
-          state.nativeReadingList.add(id);
-          return json({ backend, reused });
-        }
-        if (!state.karakeepAvailable) return json({ error: { code: 'KARAKEEP_UNAVAILABLE' } }, 503);
-        const reused = item.karakeepState === 'saved';
-        item.isRead = true; item.karakeepState = 'saved';
-        return json({ ...(rest === 'reading-list' ? { backend } : {}), taskId: `karakeep-${id}`, state: 'queued', reused }, 202);
+      if (method === 'POST' && rest === 'reading-list') {
+        const reused = state.nativeReadingList.has(id);
+        state.nativeReadingList.add(id);
+        if (state.karakeepMirror && state.karakeepAvailable && item.url) item.karakeepState = 'saved';
+        return json({ reused, karakeepTaskId: item.karakeepState && item.karakeepState !== 'none' ? `karakeep-${id}` : null });
       }
       if (method === 'PUT' && rest === 'mail-selection') { item.mailState = body.selected ? 'selected' : 'not_selected'; return json(item); }
       if (method === 'GET' && rest === 'scores') return json({ items: scoreRows(state, id).map(row => ({ ...row, name: scoreDefinitions.find(d => d.id === row.scoreTargetId)?.name ?? '', active: true, deleted: false, calculatedAt: null, contentRevision: 1, assignmentRevision: 1, condensed: null, limited: null, model: null, tagsUnavailable: null })) });

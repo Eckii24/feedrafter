@@ -107,14 +107,13 @@ export default function App() {
   const [nativeView, setNativeView] = useState(false);
   const [nativeTitle, setNativeTitle] = useState('');
   const [nativeFilters, setNativeFilters] = useState<Filters>({ ...defaultFilters, read: 'all' });
-  const readingList = useReadingList(online, (id, backend, saved) => {
-    if (backend === 'karakeep') patchArticle(id, { isRead: true });
-    else {
-      patchArticle(id, { readingListState: saved ? 'saved' : 'none' });
-      if (!saved && nativeView) { setPaging(firstPage); setReload(n => n + 1); setExpandedId(null); }
-    }
+  const readingList = useReadingList(online, (id, saved) => {
+    patchArticle(id, { readingListState: saved ? 'saved' : 'none' });
+    // The server queued the Karakeep mirror, if enabled; re-read the row for its state.
+    if (saved) void refreshRows([id]);
+    if (!saved && nativeView) { setPaging(firstPage); setReload(n => n + 1); setExpandedId(null); }
   }, setError);
-  const showNative = nativeView && readingList.backend === 'native';
+  const showNative = nativeView;
   // 400: an expired cursor restarts at page one; a score that is no longer active is re-read (the fallback below resets the sort).
   const grouping = !showNative && filters.group !== '';
   const list = useArticleList(showNative ? nativeFilters : filters, position, online && reader && defaultsApplied && !grouping, reload, (sort, hadCursor) => {
@@ -387,7 +386,6 @@ export default function App() {
     const expanded = expandedId === item.id && expandedGroup === group;
     const scores = group === null ? listScores.scores[item.id] : grouped.scores[item.id];
     const saveState = readingList.stateOf(item);
-    const canSave = readingList.canSave(item);
     const rowFilters = showNative ? nativeFilters : filters;
     return <ArticleRow key={group === null ? item.id : `${group}:${item.id}`} domId={group === null ? item.id : `${group.replace(/[^a-zA-Z0-9-]/g, '-')}-${item.id}`}
       article={item} expanded={expanded} online={online} busy={!!busy[item.id]}
@@ -396,10 +394,9 @@ export default function App() {
       onToggle={id => toggleExpanded(id, group)} onRead={article => void toggleRead(article)} onFavorite={article => void toggleFavorite(article)} onMail={article => void toggleMail(article)}
       selecting={selecting} selected={selected.has(item.id)} onSelect={selectArticle}
       onChanged={article => { if (expanded) setToken(n => n + 1); void refreshRows([article.id]); }}
-      readingList={readingList.available || saveState !== 'none' ? { state: saveState, canSave, busy: !!readingList.submitting[item.id],
-        hint: readingList.backend === 'karakeep' ? (canSave ? 'Karakeep markiert den Artikel als gelesen' : 'Keine geeignete Adresse für Karakeep') : undefined,
+      readingList={{ state: saveState, busy: !!readingList.submitting[item.id],
         onSave: article => { setError(''); void readingList.save(article.id); },
-        onRemove: readingList.backend === 'native' && saveState === 'saved' ? article => { setError(''); void readingList.remove(article.id); } : undefined } : undefined}>
+        onRemove: article => { setError(''); void readingList.remove(article.id); } }}>
       {actions => expanded && <ExpandedArticle article={item} actions={actions} online={online} token={token} scores={scoreOptions.active}
         scoreBadges={<ArticleScores scores={scores} definitions={scoreOptions.active} thresholds={thresholds} unavailable={!scores && (!online || (group === null ? listScores.failed : grouped.scoresFailed))} />}
         readingList={readingList} filters={rowFilters} sourceIcon={sourceIcon(item.sourceId)} onFilter={onFilter}
@@ -423,7 +420,7 @@ export default function App() {
         <p className="min-w-0 flex-1 py-2">{error}</p>
         <button type="button" aria-label="Meldung schließen" title="Meldung schließen" onClick={() => setError('')} className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-red-100 sm:size-9"><span aria-hidden="true">×</span></button>
       </div>}
-      {readingList.backend === 'native' && <button type="button" className={`${pager} gap-2`} aria-pressed={showNative} disabled={!online} onClick={toggleNativeView}><BookmarkIcon filled={showNative} />Leseliste</button>}
+      {<button type="button" className={`${pager} gap-2`} aria-pressed={showNative} disabled={!online} onClick={toggleNativeView}><BookmarkIcon filled={showNative} />Leseliste</button>}
       <AddReadingListUrl online={online} readingList={readingList} onSaved={refreshList} />
       {showNative ? <form role="search" className="flex gap-2" onSubmit={event => { event.preventDefault(); setPaging(firstPage); setNativeFilters(current => ({ ...current, title: nativeTitle.trim() })); }}>
         <input aria-label="In der Leseliste suchen" placeholder="Titel suchen" type="search" maxLength={200} value={nativeTitle} onChange={event => setNativeTitle(event.target.value)} className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-surface px-3" />

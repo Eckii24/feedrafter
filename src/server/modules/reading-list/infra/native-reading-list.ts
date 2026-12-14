@@ -1,12 +1,15 @@
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Database, DatabaseTransaction } from '../../../kernel/db/client.js';
 import { appSettings, articles, readingListItems } from '../../../kernel/db/schema/index.js';
-import type { ReadingListBackend } from '../../../../shared/reading-list.js';
-import type { ReadingList, SaveArticleResult } from '../application/reading-list.js';
+import type { SaveArticleResult } from '../application/reading-list.js';
+import type { KarakeepJobs } from './karakeep-jobs.js';
 
-export class NativeReadingList implements ReadingList {
-  readonly backend = 'native';
-  constructor(private readonly db: Database) {}
+/**
+ * Bookmarks are stored natively. With the mirror enabled and Karakeep configured, saving also queues the Karakeep
+ * request in the same transaction (one per article ever; removing a bookmark never deletes it in Karakeep).
+ */
+export class NativeReadingList {
+  constructor(private readonly db: Database, private readonly karakeep?: KarakeepJobs) {}
 
   async saveArticle(id: string): Promise<SaveArticleResult> {
     return this.db.transaction(async tx => {
@@ -20,7 +23,12 @@ export class NativeReadingList implements ReadingList {
     const added = await tx.insert(readingListItems).values({ articleId: id, addedVia })
       .onConflictDoUpdate({ target: readingListItems.articleId, set: { addedAt: sql`now()`, addedVia, archivedAt: null },
         setWhere: isNotNull(readingListItems.archivedAt) }).returning({ id: readingListItems.articleId });
-    return { kind: 'saved' as const, reused: added.length === 0 };
+    let karakeepTaskId: string | null = null;
+    if (this.karakeep && await karakeepMirror(tx)) {
+      const mirrored = await this.karakeep.startInTransaction(tx, id);
+      if (mirrored.kind === 'task') karakeepTaskId = mirrored.task.id;
+    }
+    return { kind: 'saved' as const, reused: added.length === 0, karakeepTaskId };
   }
 
   async removeArticle(id: string): Promise<boolean> {
@@ -30,12 +38,16 @@ export class NativeReadingList implements ReadingList {
   }
 }
 
-export async function getReadingListBackend(db: Database): Promise<ReadingListBackend> {
-  const [settings] = await db.select({ backend: appSettings.readingListBackend }).from(appSettings).where(eq(appSettings.id, 1));
-  return settings?.backend ?? 'karakeep';
+async function karakeepMirror(db: Database | DatabaseTransaction): Promise<boolean> {
+  const [settings] = await db.select({ mirror: appSettings.karakeepMirror }).from(appSettings).where(eq(appSettings.id, 1));
+  return settings?.mirror ?? false;
 }
 
-export async function setReadingListBackend(db: Database, backend: ReadingListBackend): Promise<void> {
-  await db.insert(appSettings).values({ id: 1, readingListBackend: backend })
-    .onConflictDoUpdate({ target: appSettings.id, set: { readingListBackend: backend } });
+export async function getKarakeepMirror(db: Database): Promise<boolean> {
+  return karakeepMirror(db);
+}
+
+export async function setKarakeepMirror(db: Database, enabled: boolean): Promise<void> {
+  await db.insert(appSettings).values({ id: 1, karakeepMirror: enabled })
+    .onConflictDoUpdate({ target: appSettings.id, set: { karakeepMirror: enabled } });
 }

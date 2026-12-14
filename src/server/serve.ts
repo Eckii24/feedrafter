@@ -26,7 +26,7 @@ async function attachQueue(config: ServeConfig, database: ReturnType<typeof crea
       const context = await new ImportStore(database.db).ensureContext(config.fresh.baseUrl, config.fresh.email);
       imports = { jobs: new ImportJobs(database.db, boss), contextId: context.id };
     }
-    return { boss, dependencies: { ...processing, ...(imports ? { imports } : {}), ...(config.karakeepEnabled ? { karakeep: new KarakeepJobs(database.db, boss) } : {}) } };
+    return { boss, dependencies: { ...processing, ...(imports ? { imports } : {}), ...(config.karakeepEnabled ? { karakeep: new KarakeepJobs(boss) } : {}) } };
   } catch (error) {
     await boss.stop().catch(() => {});
     throw error;

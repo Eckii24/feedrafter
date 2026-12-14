@@ -70,7 +70,7 @@ Datenmodell, API, Jobzustände, Pilotlimits und Prüfplan sind in der [technisch
 - Die Anwendung speichert fachlichen Fortschritt und fertige Ergebnisse unabhängig von der Ausführungsmechanik.
 - Höchstens ein aktiver FreshRSS-Importlauf einschließlich Bestätigungskoordination. Ältere Artikeljobs dürfen begrenzt weiterlaufen, während ein späterer Import neue Einträge übernimmt; Budgetpausen und lange Transkriptionen blockieren nicht den nächsten Import.
 - Wiederanlauf des Workers: `running`-Tasks ohne nachgewiesene Nutzung werden erneut eingereiht, andere als `interrupted` markiert (Inferenz) bzw. als `failed` (Zusammenfassung). `queued`-Aufträge (explizite Aufbereitung, Zusammenfassung) sind noch nicht versendet und werden vom Worker ausgeführt. Ein Neustart von `serve` unterbricht keine Ausführung.
-- Manuelle Leselisten-URLs: `serve` normalisiert die öffentliche HTTP(S)-Adresse, ohne sie abzurufen. Manueller Importkontext, Artikelidentität (`url:` + SHA-256), Aufbereitung und gewähltes Backend werden atomar gespeichert. Native Mitgliedschaft und Karakeep-Auftrag bleiben getrennt. Der FreshRSS-Scheduler und seine Bestätigungen arbeiten nur mit FreshRSS-Kontexten.
+- Manuelle Leselisten-URLs: `serve` normalisiert die öffentliche HTTP(S)-Adresse, ohne sie abzurufen. Manueller Importkontext, Artikelidentität (`url:` + SHA-256), Aufbereitung, Lesezeichen und (bei aktiver Spiegelung) der Karakeep-Auftrag werden atomar gespeichert. Der FreshRSS-Scheduler und seine Bestätigungen arbeiten nur mit FreshRSS-Kontexten.
 - Nur der Worker ruft die URL über den DNS-gepinnten PublicWeb-Transport ab. Er nutzt dieselbe Aufbereitung und Klassifikation wie beim Import; nach einem Absturz kann er eine bereits publizierte Aufbereitung ohne erneuten Modellaufruf an die Pipeline übergeben. Ein manueller Artikel mit zusammenfassbarem Text erhält bei kompatibler Summary-Rolle genau eine automatische Anforderung über das vorhandene Budget; möglicherweise versendete Aufträge werden nicht automatisch wiederholt.
 - Dauerhafte Fehler bleiben sichtbar; keine endlosen automatischen Wiederholungen.
 - Externe Modellaufrufe können nach einem Absturz doppelt erfolgen; kein Exactly-once-Versprechen.
@@ -144,7 +144,7 @@ Persönliche Präferenzen für Quellen, Kategorien und Schlagwörter (je ein **T
 |---|---|---|---|
 | 1 | Eigene Stimme auf das Ziel | Stimme × 5 | `voted_at` |
 | 2 | Artikel-👍/👎 (`article_votes`) | Stimme × 3 | `voted_at` |
-| 3 | Stärkstes positives Signal (Maximum, keine Summe; bei Gleichstand das jüngste) | Zusammenfassung geöffnet 0,5 · Rohtext geöffnet 0,5 · Favorit 1 · Karakeep 1,5 · Mail 1,5 | Zeitpunkt dieses Signals |
+| 3 | Stärkstes positives Signal (Maximum, keine Summe; bei Gleichstand das jüngste) | Zusammenfassung geöffnet 0,5 · Rohtext geöffnet 0,5 · Favorit 1 · aktives Lesezeichen 1,5 · Mail 1,5 | Zeitpunkt dieses Signals |
 | 4 | Gelesen (`read_at`) ohne Öffnen (`opened_at` leer) | −1 („Skip“) | `read_at` |
 | 5 | sonst | 0 | – |
 

@@ -14,7 +14,7 @@ const strengths: Record<WeightKey, { label: string; help: string; sign: 'positiv
   summaryOpened: { label: 'Zusammenfassung geöffnet', help: 'Aufklappen der Zusammenfassung oder eine einzeln angeforderte Zusammenfassung.', sign: 'nonNegative' },
   contentOpened: { label: 'Rohtext geöffnet', help: 'Aufklappen des Rohtexts.', sign: 'nonNegative' },
   favorite: { label: 'Favorit', help: 'Solange der Artikel Favorit ist.', sign: 'nonNegative' },
-  karakeep: { label: 'An Karakeep gesendet', help: 'Nach erfolgreicher Übergabe.', sign: 'nonNegative' },
+  bookmark: { label: 'Lesezeichen', help: 'Solange der Artikel in der Leseliste ist, auch nachdem er gelesen wurde.', sign: 'nonNegative' },
   mail: { label: 'Für Mail vorgemerkt', help: 'Auch nachdem die Mail verschickt wurde.', sign: 'nonNegative' },
   skip: { label: 'Gelesen ohne Öffnen', help: 'Als gelesen markiert, ohne den Artikel aufzuklappen. Höchstens 0; spätere Aktionen oder Öffnen heben es auf.', sign: 'nonPositive' },
 };

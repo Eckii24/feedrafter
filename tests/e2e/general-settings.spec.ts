@@ -217,7 +217,7 @@ for (const fails of [false, true]) {
 }
 
 test('signal strengths: all eight load, a sign error stays local, a save sends them together', async ({ page }) => {
-  let weights = { target: 5, article: 3, summaryOpened: 0.5, contentOpened: 0.5, favorite: 1, karakeep: 1.5, mail: 1.5, skip: -1 };
+  let weights = { target: 5, article: 3, summaryOpened: 0.5, contentOpened: 0.5, favorite: 1, bookmark: 1.5, mail: 1.5, skip: -1 };
   const patches: unknown[] = [];
   await mockSettingsApi(page, async (route, path, method) => {
     if (path !== '/api/v1/settings/preferences') return false;
@@ -241,7 +241,7 @@ test('signal strengths: all eight load, a sign error stays local, a save sends t
   await form.getByRole('spinbutton', { name: 'Rohtext geöffnet', exact: true }).fill('0.25');
   await form.getByRole('button', { name: 'Stärken speichern' }).click();
   await expect(form.getByText('Stärken gespeichert.')).toBeVisible();
-  expect(patches).toEqual([{ weights: { target: 5, article: 3, summaryOpened: 0, contentOpened: 0.25, favorite: 1, karakeep: 1.5, mail: 1.5, skip: -2 } }]);
+  expect(patches).toEqual([{ weights: { target: 5, article: 3, summaryOpened: 0, contentOpened: 0.25, favorite: 1, bookmark: 1.5, mail: 1.5, skip: -2 } }]);
   await expect(form.getByRole('spinbutton', { name: 'Gelesen ohne Öffnen' })).toHaveValue('-2');
 });
 

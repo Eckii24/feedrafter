@@ -55,10 +55,10 @@ test.describe('row actions', () => {
     await expect(second.getByTitle('Versendet', { exact: true })).toBeVisible();
     await expect(second.getByRole('button', { name: 'Für Mail' })).toHaveCount(0);
     await expect(second.getByRole('button', { name: 'Favorit', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    // Tab order inside a row: read first, then the meta line and the title, then favorite, mail, more actions.
+    // Tab order inside a row: read first, then the meta line and the title, then favorite, mail, bookmark, more actions.
     await expect(first.getByRole('button').first()).toHaveAccessibleName('Als gelesen markieren');
     await rowButton(page, /Erster Artikel/).focus();
-    for (const name of ['Favorit', 'Für Mail', 'Weitere Aktionen']) {
+    for (const name of ['Favorit', 'Für Mail', 'Zur Leseliste hinzufügen', 'Weitere Aktionen']) {
       await page.keyboard.press('Tab');
       await expect(first.locator(':focus')).toHaveAccessibleName(name);
     }

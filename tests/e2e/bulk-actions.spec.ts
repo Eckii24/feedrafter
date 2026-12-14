@@ -55,9 +55,9 @@ test('the selection mode shows checkboxes and the bulk bar; read, favorite and m
   await expect(rows(page).first().getByRole('button', { name: 'Als gelesen markieren' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('bulk summary asks first and skips articles that already have one; bulk Karakeep marks read', async ({ page }) => {
+test('bulk summary asks first and skips articles that already have one; bulk bookmarks leave articles unread', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
-  const state = await open(page, state => { state.karakeepAvailable = true; });
+  const state = await open(page);
   await startSelecting(page);
   await bar(page).getByRole('button', { name: 'Alle auswählen' }).click();
   const summarize = bar(page).getByRole('button', { name: 'Zusammenfassen (3)' });
@@ -67,22 +67,21 @@ test('bulk summary asks first and skips articles that already have one; bulk Kar
   expect(state.calls.filter(call => call.startsWith('POST') && call.endsWith('/summary'))).toHaveLength(3);
 
   await bar(page).getByRole('button', { name: 'Alle auswählen' }).click();
-  // Article 4 has no URL, so three can go to Karakeep.
-  await bar(page).getByRole('button', { name: 'Zur Leseliste (3)' }).click();
-  await expect(page.getByRole('status').filter({ hasText: '3 Artikel an Karakeep übergeben und als gelesen markiert.' })).toBeVisible();
-  expect(state.articles.map(item => item.isRead)).toEqual([true, true, true, false]);
+  // Bookmarks need no URL, so all four are saved.
+  await bar(page).getByRole('button', { name: 'Zur Leseliste (4)' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '4 Artikel in der Leseliste gespeichert.' })).toBeVisible();
+  expect(state.articles.map(item => item.isRead)).toEqual([false, false, false, false]);
   await page.getByRole('button', { name: 'Fertig' }).click();
   await expect(rows(page).first().getByRole('img', { name: 'In der Leseliste gespeichert' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('the row bookmark saves one article to Karakeep and marks it read', async ({ page }) => {
-  const state = await open(page, state => { state.karakeepAvailable = true; });
+test('the row bookmark saves one article without marking it read, also without a URL', async ({ page }) => {
+  const state = await open(page);
   const row = rows(page).filter({ hasText: 'Artikel 1' });
   await row.getByRole('button', { name: 'Zur Leseliste hinzufügen' }).click();
-  await expect(row.getByRole('img', { name: 'In der Leseliste gespeichert' })).toBeVisible();
-  await expect(row.getByRole('button', { name: 'Als gelesen markieren' })).toHaveAttribute('aria-pressed', 'true');
-  expect(state.articles[0]!.isRead).toBe(true);
-  // No URL: the action is offered but disabled.
-  await expect(rows(page).filter({ hasText: 'Artikel 4' }).getByRole('button', { name: 'Zur Leseliste hinzufügen' })).toBeDisabled();
+  await expect(row.getByRole('button', { name: 'Aus der Leseliste entfernen' })).toBeVisible();
+  await expect(row.getByRole('button', { name: 'Als gelesen markieren' })).toHaveAttribute('aria-pressed', 'false');
+  expect(state.articles[0]!.isRead).toBe(false);
+  await expect(rows(page).filter({ hasText: 'Artikel 4' }).getByRole('button', { name: 'Zur Leseliste hinzufügen' })).toBeEnabled();
 });

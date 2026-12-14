@@ -42,7 +42,7 @@ export function ExpandedArticle({ article, online, token, actions, scores, score
   // Bumped when the category or tags were edited, so the chips show the new assignment.
   const [catalogVersion, setCatalogVersion] = useState(0);
   const state = readingList.stateOf(article);
-  const statusText = readingList.backend === 'native' ? (state === 'saved' ? 'In der Leseliste gespeichert.' : '') : karakeepStatus(state, readingList.entries[article.id]);
+  const statusText = state === 'saved' ? `In der Leseliste gespeichert. ${karakeepStatus(article.karakeepState)}`.trim() : '';
   const link = safeLink(article.url);
   const section = 'py-3';
 

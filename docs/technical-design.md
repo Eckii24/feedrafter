@@ -100,7 +100,7 @@ Basis `/api/v1`, JSON mit Laufzeitvalidierung, OpenAPI aus Schemas. Asynchrone A
 | `PUT/DELETE /articles/:id/vote` | Artikel-👍/👎 setzen oder entfernen. |
 | `POST /articles/:id/opened`, `POST /articles/:id/summary-opened`, `POST /articles/:id/content-opened` | Erstes Aufklappen von Artikel, Zusammenfassung bzw. Rohtext als implizites Signal; idempotent. |
 | `POST /articles/:id/reevaluations`, `POST /articles/:id/summaries`, `POST /articles/:id/content-retries` | Aktive Scores neu berechnen, Zusammenfassung erzeugen oder fehlgeschlagene Aufbereitung wiederholen. |
-| `POST /articles/:id/karakeep` | Bewusst Original-URL speichern; Ergebnis/Fehler über Auftrag abrufbar. |
+| `POST/DELETE /articles/:id/reading-list` | Lesezeichen setzen oder entfernen (nativ); bei aktiver Spiegelung zusätzlich Original-URL in Karakeep anlegen, Ergebnis über Auftrag abrufbar. |
 | `PUT /articles/:id/mail-selection` | Nur vorgemerkt/nicht vorgesehen setzen; gesendete Artikel nicht stillschweigend zurücksetzen. |
 | `GET /mail-queue`, `POST /mail-queue/acknowledgements` | Vorgemerkte Artikel mit stabilen IDs/Inhalten abrufen; explizite IDs als gesendet bestätigen. Wiederholung bereits gesendeter IDs ist idempotent. |
 | `POST /pipeline/runs`, `GET /pipeline/runs/:id` | Manuell starten/existierenden Lauf liefern, Fortschritt abrufen. |

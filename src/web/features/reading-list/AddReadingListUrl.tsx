@@ -3,7 +3,7 @@ import type { ReadingListApi } from './useReadingList';
 
 export function AddReadingListUrl({ online, readingList, onSaved }: {
   online: boolean;
-  readingList: Pick<ReadingListApi, 'available' | 'addUrl'>;
+  readingList: Pick<ReadingListApi, 'addUrl'>;
   onSaved: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -11,7 +11,7 @@ export function AddReadingListUrl({ online, readingList, onSaved }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
-  const enabled = online && readingList.available;
+  const enabled = online;
 
   return <div className="space-y-2">
     <button type="button" className="min-h-11 rounded-lg border border-slate-300 bg-surface px-3 font-medium disabled:opacity-50"
@@ -23,9 +23,9 @@ export function AddReadingListUrl({ online, readingList, onSaved }: {
       if (!enabled || busy || !url.trim()) return;
       setBusy(true); setError(''); setStatus('');
       try {
-        const backend = await readingList.addUrl(url.trim());
+        await readingList.addUrl(url.trim());
         setUrl('');
-        setStatus(backend === 'native' ? 'Link in der Leseliste gespeichert.' : 'Link aufgenommen. Speichern in Karakeep beauftragt.');
+        setStatus('Link in der Leseliste gespeichert.');
         onSaved();
       } catch (error) {
         setError(error instanceof Error ? error.message : 'Speichern nicht bestätigt.');

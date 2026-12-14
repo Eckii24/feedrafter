@@ -1,3 +1,4 @@
+import type { ReadingListState } from '../../shared/reading-list';
 export type KarakeepState = 'none' | 'pending' | 'saved' | 'uncertain';
 export interface Article {
   id: string; sourceId: string | null; title: string | null; url: string | null;
@@ -6,11 +7,11 @@ export interface Article {
   /** A saved summary exists, including limited or outdated versions. */
   hasSummary: boolean;
   hasFeedback: boolean;
-  /** Karakeep request of the article; older servers omit it (treated as none). */
+  /** Karakeep mirror request of the article; older servers omit it (treated as none). */
   karakeepState?: KarakeepState;
-  /** State in the selected backend when this article was fetched. */
   origin?: 'freshrss' | 'manual';
-  readingListState?: KarakeepState;
+  /** Bookmarked when this article was fetched. */
+  readingListState?: ReadingListState;
   /** Present on list items only. */
   category?: { id: string; label: string } | null;
 }

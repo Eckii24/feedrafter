@@ -232,6 +232,20 @@
       "when": 1797068101357,
       "tag": "0032_summary_prompt_multiple_diagrams",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797277799823,
+      "tag": "0033_bookmark_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797277809050,
+      "tag": "0034_drop_reading_list_backend",
+      "breakpoints": true
     }
   ]
 }

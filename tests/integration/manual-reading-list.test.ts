@@ -41,8 +41,7 @@ it('saves one manual article, membership and prepare intent even for concurrent 
     const app = await buildHttpApp({ ...database, origin: 'http://localhost:3000', trustedProxies: [] });
     const headers = { host: 'localhost:3000' };
     try {
-      await app.inject({ method: 'PUT', url: '/api/v1/reading-list', headers, payload: { backend: 'native' } });
-      const save = (url: unknown) => app.inject({ method: 'POST', url: '/api/v1/reading-list/urls', headers, payload: { url, backend: 'native' } });
+      const save = (url: unknown) => app.inject({ method: 'POST', url: '/api/v1/reading-list/urls', headers, payload: { url } });
       for (const invalid of ['http://127.1', 'https://@example.org/a', 'https:example.org', ['https://example.org/a']]) {
         expect((await save(invalid)).statusCode).toBe(400);
       }
@@ -83,42 +82,42 @@ it('saves one manual article, membership and prepare intent even for concurrent 
   } finally { await boss.stop().catch(() => {}); await rm(folder, { recursive: true, force: true }); await database.dispose(); }
 }, 90000);
 
-it('queues Karakeep atomically without native mirroring or marking a new manual article read', async () => {
+it('bookmarks a new manual article and queues its Karakeep mirror atomically without marking it read', async () => {
   const database = await createUsageDatabase();
   const boss = new PgBoss({ connectionString: database.pool.options.connectionString! });
   boss.on('error', () => {});
   try {
     await migrateDatabase(database.pool);
     await boss.start();
-    const app = await buildHttpApp({ ...database, origin: 'http://localhost:3000', trustedProxies: [], karakeep: new KarakeepJobs(database.db, boss) });
+    const app = await buildHttpApp({ ...database, origin: 'http://localhost:3000', trustedProxies: [], karakeep: new KarakeepJobs(boss) });
     const headers = { host: 'localhost:3000' };
     const url = 'https://example.org/karakeep';
     const req = (method: 'GET' | 'PUT' | 'POST', url: string, payload?: object) => app.inject({ method, url, headers, ...(payload ? { payload } : {}) });
-    const save = (backend: 'native' | 'karakeep') => req('POST', '/api/v1/reading-list/urls', { url, backend });
+    const save = () => req('POST', '/api/v1/reading-list/urls', { url });
     try {
-      expect((await save('native')).statusCode).toBe(409);
-      // Karakeep dispatch cannot be accepted without its queue; no partial intake should commit.
-      expect((await save('karakeep')).statusCode).toBe(500);
+      expect((await req('POST', '/api/v1/reading-list/urls', { url, backend: 'native' })).statusCode).toBe(400);
+      await req('PUT', '/api/v1/reading-list', { karakeepMirror: true });
+      // The mirror cannot be queued without its queue; no partial intake should commit.
+      expect((await save()).statusCode).toBe(500);
       expect((await database.pool.query("select * from import_contexts where kind='manual'")).rows).toEqual([]);
       expect((await database.pool.query('select * from articles')).rows).toEqual([]);
-      await provisionReadingListQueues(boss);
-      const results = await Promise.all([save('karakeep'), save('karakeep'), save('karakeep')]);
-      expect(results.map(r => r.statusCode)).toEqual([202, 202, 202]);
-      const items = results.map(r => r.json());
-      const { articleId, taskId } = items[0];
-      expect(items.every(item => item.articleId === articleId && item.taskId === taskId)).toBe(true);
-      expect(items.filter(item => !item.reused)).toHaveLength(1);
-      expect((await req('GET', '/api/v1/articles')).json().items).toMatchObject([{ id: articleId, isRead: false, readingListState: 'pending' }]);
       expect((await database.pool.query('select * from reading_list_items')).rows).toEqual([]);
+      await provisionReadingListQueues(boss);
+      const results = await Promise.all([save(), save(), save()]);
+      expect(results.map(r => r.statusCode)).toEqual([200, 200, 200]);
+      const items = results.map(r => r.json());
+      const { articleId, karakeepTaskId: taskId } = items[0];
+      expect(typeof taskId).toBe('string');
+      expect(items.every(item => item.articleId === articleId && item.karakeepTaskId === taskId)).toBe(true);
+      expect(items.filter(item => !item.reused)).toHaveLength(1);
+      expect((await req('GET', '/api/v1/articles')).json().items).toMatchObject([{ id: articleId, isRead: false, readingListState: 'saved', karakeepState: 'pending' }]);
+      expect((await database.pool.query('select article_id, added_via from reading_list_items')).rows).toEqual([{ article_id: articleId, added_via: 'url' }]);
       expect((await database.pool.query("select data from pgboss.job where name='karakeep'")).rows).toEqual([{ data: { taskId } }]);
       const create = vi.fn(async () => ({ kind: 'created' as const, bookmark: { id: 'fake-bookmark', url } }));
       await runKarakeep(database.db, { create, checkUrl: vi.fn() }, taskId);
       expect(create).toHaveBeenCalledExactlyOnceWith(url, undefined);
-      expect((await req('GET', `/api/v1/articles/${articleId}`)).json()).toMatchObject({ isRead: false, karakeepState: 'saved' });
-      await req('PUT', '/api/v1/reading-list', { backend: 'native' });
-      expect((await save('native')).json()).toEqual({ backend: 'native', reused: false, articleId });
-      expect((await req('POST', `/api/v1/articles/${articleId}/reading-list`, { backend: 'native' })).json()).toEqual({ backend: 'native', reused: true });
-      expect((await database.pool.query('select article_id, added_via from reading_list_items')).rows).toEqual([{ article_id: articleId, added_via: 'url' }]);
+      expect((await req('GET', `/api/v1/articles/${articleId}`)).json()).toMatchObject({ isRead: false, karakeepState: 'saved', readingListState: 'saved' });
+      expect((await req('POST', `/api/v1/articles/${articleId}/reading-list`, {})).json()).toEqual({ reused: true, karakeepTaskId: taskId });
       expect((await database.pool.query('select action, state from processing_tasks order by action')).rows).toEqual([
         { action: 'karakeep', state: 'succeeded' }, { action: 'prepare', state: 'queued' },
       ]);
@@ -176,8 +175,7 @@ it('uses the offline worker and real usage admission for preparation, category, 
     };
     web = await buildApplication({ ...config, karakeepEnabled: false, localProcessingEnabled: true });
     await web.attached;
-    await web.app.inject({ method: 'PUT', url: '/api/v1/reading-list', headers, payload: { backend: 'native' } });
-    const save = (url: string) => web!.app.inject({ method: 'POST', url: '/api/v1/reading-list/urls', headers, payload: { url, backend: 'native' } });
+    const save = (url: string) => web!.app.inject({ method: 'POST', url: '/api/v1/reading-list/urls', headers, payload: { url } });
     const response = await save('https://example.org/offline');
     expect(response.statusCode).toBe(200);
     const id = response.json().articleId as string;

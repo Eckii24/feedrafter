@@ -58,11 +58,11 @@ docker compose --env-file .env.local -f compose.local.yaml -f compose.local.fres
 
 Enabling FreshRSS can immediately scan the entire unread backlog. Read marking in FreshRSS stays off until switched on in the settings. To disable scheduled imports before enabling FreshRSS, run the PATCH command in [the manual-scan instructions](#optional-connect-freshrss-for-metadata-import) against the already-running local Compose app, then stop it with `docker compose --env-file .env.local -f compose.local.yaml stop app worker` before starting with the override. Do not use a real account for tests.
 
-The bookmark action adds articles to the selected reading list. Choose **Einstellungen → Allgemein → Leseliste → Nativ (Feedrafter)** to use it without Karakeep. The **Leseliste** button then opens your saved articles, including read ones. Native saves and removals leave read status and favourites alone. Switching backends does not copy or delete anything.
+The bookmark action adds articles to the reading list in Feedrafter. The **Leseliste** button opens your saved articles, including read ones. Saving and removing leave read status and favourites alone, so a watched video can be marked read and stays bookmarked. **Einstellungen → Allgemein → Leseliste → Lesezeichen zusätzlich in Karakeep speichern** also creates each new bookmark in Karakeep (one-way; removing deletes nothing there).
 
-Use **Link zur Leseliste hinzufügen** to save a public HTTP(S) URL. Manually added links also appear in the reader under **Manuell hinzugefügt**. The worker fetches and prepares them; sorting into categories, tagging, scoring, and automatic summaries depend on the configured models and budgets. With Karakeep selected, the link is also sent to that service.
+Use **Link zur Leseliste hinzufügen** to save a public HTTP(S) URL; it is bookmarked right away. Manually added links also appear in the reader under **Manuell hinzugefügt**. The worker fetches and prepares them; sorting into categories, tagging, scoring, and automatic summaries depend on the configured models and budgets. With the Karakeep mirror on, the link is also sent to that service.
 
-The backend initially defaults to Karakeep, which is disabled unless configured. To use the Karakeep backend, create an **untracked, private** `compose.local.karakeep.yaml` override:
+Karakeep is disabled unless configured. To use the mirror, create an **untracked, private** `compose.local.karakeep.yaml` override:
 
 ```yaml
 services:

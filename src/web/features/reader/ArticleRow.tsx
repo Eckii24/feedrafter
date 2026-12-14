@@ -110,17 +110,12 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
           <SendIcon />
         </button>}
     {readingList && (readingList.state === 'none'
-      ? <button type="button" aria-label={readingListTitle.none} aria-describedby={titleId} disabled={disabled || readingList.busy || !readingList.canSave} onClick={() => readingList.onSave(article)}
-          title={readingList.hint ?? readingListTitle.none} className={`${quiet} text-slate-500`}>
+      ? <button type="button" aria-label={readingListTitle.none} aria-describedby={titleId} disabled={disabled || readingList.busy} onClick={() => readingList.onSave(article)}
+          title={readingListTitle.none} className={`${quiet} text-slate-500`}>
           <BookmarkIcon />
         </button>
-      : readingList.onRemove
-        ? <button type="button" aria-label={removeReadingListTitle} title={removeReadingListTitle} aria-describedby={titleId} disabled={disabled || readingList.busy}
-            onClick={() => readingList.onRemove?.(article)} className={`${quiet} text-brand-700`}><BookmarkIcon filled /></button>
-        : <span role="img" aria-label={readingListTitle[readingList.state]} title={readingListTitle[readingList.state]}
-            className={`${action} ${readingList.state === 'saved' ? 'text-brand-700' : readingList.state === 'pending' ? 'animate-pulse text-brand-600' : 'text-amber-600'}`}>
-            <BookmarkIcon filled={readingList.state !== 'uncertain'} />
-          </span>)}
+      : <button type="button" aria-label={removeReadingListTitle} title={removeReadingListTitle} aria-describedby={titleId} disabled={disabled || readingList.busy}
+          onClick={() => readingList.onRemove(article)} className={`${quiet} text-brand-700`}><BookmarkIcon filled /></button>)}
   </>;
   return <li className={`border-b border-l-4 border-b-slate-200 last:border-b-0 ${expanded ? 'border-l-brand-600 bg-brand-50/40' : selected ? 'border-l-brand-300 bg-brand-50/60' : 'border-l-transparent bg-surface'}`} ref={item} data-article-id={article.id}>
     <div ref={header} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start sm:items-center">
@@ -151,7 +146,7 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
             {article.isFavorite && <Status label="Favorit" tone="text-amber-600"><StarIcon filled /></Status>}
             {article.mailState === 'selected' && <Status label="Für Mail vorgemerkt" tone="text-brand-700"><SendIcon /></Status>}
             {article.mailState === 'sent' && <Status label="Versendet" tone="text-slate-500"><MailCheckIcon /></Status>}
-            {readingList && readingList.state !== 'none' && <Status label={readingListTitle[readingList.state]} tone={readingList.state === 'uncertain' ? 'text-amber-600' : 'text-brand-700'}><BookmarkIcon filled={readingList.state !== 'uncertain'} /></Status>}
+            {readingList && readingList.state !== 'none' && <Status label={readingListTitle[readingList.state]} tone="text-brand-700"><BookmarkIcon filled /></Status>}
           </span>
         </div>}
         <button type="button" {...selecting ? { 'aria-pressed': selected } : { 'aria-expanded': expanded, 'aria-controls': panelId }} onClick={() => selecting ? onSelect(article, !selected) : onToggle(article.id)}

@@ -3,10 +3,8 @@ import { and, eq, sql } from 'drizzle-orm';
 import { fromDrizzle, type PgBoss } from 'pg-boss';
 import { validOriginalUrl } from './karakeep/schemas.js';
 import type { KarakeepPort } from '../application/karakeep.js';
-import type { ReadingList, SaveArticleResult } from '../application/reading-list.js';
 import type { Database, DatabaseTransaction } from '../../../kernel/db/client.js';
 import { articles, processingTasks } from '../../../kernel/db/schema/index.js';
-import { readStateValues } from '../../reader/index.js';
 
 export const KARAKEEP_QUEUE = 'karakeep';
 
@@ -15,38 +13,19 @@ export async function provisionReadingListQueues(boss: PgBoss): Promise<void> {
 }
 const action = 'karakeep';
 
-/**
- * No second create is authorized by a repeated request, including after uncertainty.
- * Saving to Karakeep moves the article to the read-later archive, so the request also marks it read locally
- * (FreshRSS is not acknowledged). `markedRead` reports whether that changed anything.
- */
-export class KarakeepJobs implements ReadingList {
-  readonly backend = 'karakeep';
-  constructor(private readonly db: Database, private readonly boss: PgBoss) {}
+/** Mirrors bookmarks to Karakeep. No second create is authorized by a repeated request, including after uncertainty. */
+export class KarakeepJobs {
+  constructor(private readonly boss: PgBoss) {}
 
-  async saveArticle(id: string): Promise<SaveArticleResult> {
-    const result = await this.start(id);
-    return result.kind === 'task' ? { kind: 'queued', taskId: result.task.id, state: result.task.state, reused: result.reused, markedRead: result.markedRead } : result;
-  }
-
-  async start(articleId: string) {
-    return this.db.transaction(tx => this.startInTransaction(tx, articleId));
-  }
-
-  /** URL intake must commit with the queue intent, and leaves the new reader article unread. */
-  async startInTransaction(tx: DatabaseTransaction, articleId: string, markReadOnSave = true) {
-    const [article] = await tx.select({ id: articles.id, url: articles.url, isRead: articles.isRead }).from(articles)
+  /** Commits with the bookmark. An article without a suitable original URL is not mirrored. */
+  async startInTransaction(tx: DatabaseTransaction, articleId: string) {
+    const [article] = await tx.select({ id: articles.id, url: articles.url }).from(articles)
       .where(eq(articles.id, articleId)).for('update');
     if (!article) return { kind: 'not_found' as const };
-    const markRead = async () => {
-      if (!markReadOnSave || article.isRead) return false;
-      await tx.update(articles).set(readStateValues(true)).where(eq(articles.id, articleId));
-      return true;
-    };
     const [existing] = await tx.select().from(processingTasks).where(and(
       eq(processingTasks.articleId, articleId), eq(processingTasks.action, action),
     )).orderBy(processingTasks.createdAt, processingTasks.id).limit(1);
-    if (existing) return { kind: 'task' as const, task: existing, reused: true, markedRead: await markRead() };
+    if (existing) return { kind: 'task' as const, task: existing, reused: true };
     if (!article.url || article.url.length > 4000 || !validOriginalUrl(article.url)) return { kind: 'invalid_url' as const };
     const now = new Date();
     const [task] = await tx.insert(processingTasks).values({ articleId, action, state: 'queued', createdAt: now,
@@ -56,7 +35,7 @@ export class KarakeepJobs implements ReadingList {
     });
     if (!jobId) throw new Error('Karakeep job was not enqueued');
     const [saved] = await tx.update(processingTasks).set({ jobId }).where(eq(processingTasks.id, task!.id)).returning();
-    return { kind: 'task' as const, task: saved!, reused: false, markedRead: await markRead() };
+    return { kind: 'task' as const, task: saved!, reused: false };
   }
 }
 

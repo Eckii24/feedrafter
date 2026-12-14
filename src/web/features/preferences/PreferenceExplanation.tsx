@@ -6,7 +6,7 @@ import type { PreferenceKind } from './preferences';
 
 const labels: Record<PreferenceSignal, string> = {
   target: 'Stimme für diesen Eintrag', article: 'Artikelstimme', summaryOpened: 'Zusammenfassung geöffnet',
-  contentOpened: 'Rohtext geöffnet', favorite: 'Favorit', karakeep: 'In Karakeep gespeichert',
+  contentOpened: 'Rohtext geöffnet', favorite: 'Favorit', bookmark: 'Lesezeichen',
   mail: 'Für Mail ausgewählt', skip: 'Ungelesen übersprungen', neutral: 'Gelesen ohne weiteres Signal',
 };
 const number = new Intl.NumberFormat('de-DE', { maximumSignificantDigits: 4 });

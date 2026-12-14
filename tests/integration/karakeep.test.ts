@@ -30,6 +30,8 @@ async function eventually(check: () => Promise<boolean>) {
   for (let i = 0; i < 200; i++) { if (await check()) return; await delay(100); }
   throw new Error('Timed out');
 }
+const start = (jobs: KarakeepJobs, id: string) => db.db.transaction(tx => jobs.startInTransaction(tx, id));
+const mirror = (enabled: boolean) => db.pool.query('insert into app_settings(id, karakeep_mirror) values (1, $1) on conflict (id) do update set karakeep_mirror = $1', [enabled]);
 async function article(url: string | null) {
   const store = new ImportStore(db.db);
   const context = await store.ensureContext(randomUUID(), 'account');
@@ -71,11 +73,11 @@ afterAll(async () => {
 describe('durable Karakeep action', () => {
   it('rolls back enqueue failure, serializes concurrent starts, and persists a single successful original-URL dispatch', async () => {
     const id = await article(originalUrl);
-    const jobs = new KarakeepJobs(db.db, boss);
-    await expect(jobs.start(id)).rejects.toThrow();
+    const jobs = new KarakeepJobs(boss);
+    await expect(start(jobs, id)).rejects.toThrow();
     expect((await db.pool.query('select count(*)::int n from processing_tasks where article_id=$1', [id])).rows[0].n).toBe(0);
     await boss.createQueue(KARAKEEP_QUEUE);
-    const starts = await Promise.all(Array.from({ length: 10 }, () => jobs.start(id)));
+    const starts = await Promise.all(Array.from({ length: 10 }, () => start(jobs, id)));
     const tasks = starts.filter(item => item.kind === 'task');
     expect(new Set(tasks.map(item => item.task.id)).size).toBe(1);
     expect(tasks.filter(item => !item.reused)).toHaveLength(1);
@@ -86,93 +88,76 @@ describe('durable Karakeep action', () => {
     expect(received).toEqual([{ method: 'POST', path: '/api/v1/bookmarks', body: { type: 'link', url: originalUrl }, authorization: 'Bearer fixture-token' }]);
     const saved = (await db.pool.query('select state, result, attempt_count from processing_tasks where id=$1', [task.id])).rows[0];
     expect(saved).toMatchObject({ state: 'succeeded', attempt_count: 1, result: { outcome: 'created', bookmarkId: 'bookmark-1', originalUrl } });
-    expect(await jobs.start(id)).toMatchObject({ reused: true, task: { id: task.id, state: 'succeeded' } });
+    expect(await start(jobs, id)).toMatchObject({ reused: true, task: { id: task.id, state: 'succeeded' } });
   });
 
-  it('marks the article read on request and reports its Karakeep state in the article views', async () => {
+  it('mirrors new bookmarks only when enabled, leaves them unread and reports the mirror state', async () => {
     const id = await article('https://example.com/read-later');
-    const jobs = new KarakeepJobs(db.db, boss);
-    const app = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [], karakeep: jobs });
-    const get = async () => (await app.inject({ url: `/api/v1/articles/${id}`, headers: { host: 'localhost:3000' } })).json() as { isRead: boolean; karakeepState: string };
-    const listed = async () => ((await app.inject({ url: '/api/v1/articles?read=all&limit=100', headers: { host: 'localhost:3000' } })).json() as { items: { id: string; karakeepState: string }[] }).items.find(item => item.id === id)?.karakeepState;
-    try {
-      expect(await get()).toMatchObject({ isRead: false, karakeepState: 'none' });
-      expect(await listed()).toBe('none');
-      const first = await app.inject({ method: 'POST', url: `/api/v1/articles/${id}/karakeep`, headers: { host: 'localhost:3000' }, payload: {} });
-      expect(first.statusCode).toBe(202);
-      expect(await get()).toMatchObject({ isRead: true, karakeepState: 'pending' });
-      expect(await listed()).toBe('pending');
-      const readAt = async () => (await db.pool.query<{ read_at: Date | null }>('select read_at from articles where id=$1', [id])).rows[0]!.read_at;
-      expect(await readAt()).toBeInstanceOf(Date);
-      // Marked unread again, a repeated request reuses the task and marks it read again.
-      await app.inject({ method: 'PATCH', url: `/api/v1/articles/${id}`, headers: { host: 'localhost:3000' }, payload: { isRead: false } });
-      expect(await readAt()).toBeNull();
-      const again = await app.inject({ method: 'POST', url: `/api/v1/articles/${id}/karakeep`, headers: { host: 'localhost:3000' }, payload: {} });
-      expect(again.json()).toMatchObject({ taskId: first.json().taskId, reused: true });
-      expect((await get()).isRead).toBe(true);
-      await db.pool.query("update processing_tasks set state = 'succeeded' where id = $1", [first.json().taskId]);
-      expect(await get()).toMatchObject({ karakeepState: 'saved' });
-      await db.pool.query("update processing_tasks set state = 'needs_input' where id = $1", [first.json().taskId]);
-      expect(await listed()).toBe('uncertain');
-    } finally { await app.close(); }
-  });
-
-  it('routes generic Karakeep saves to the legacy queue and keeps legacy requests independent of the setting', async () => {
-    const id = await article(originalUrl);
-    const jobs = new KarakeepJobs(db.db, boss);
+    const jobs = new KarakeepJobs(boss);
     const app = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [], karakeep: jobs });
     const headers = { host: 'localhost:3000' };
-    const generic = `/api/v1/articles/${id}/reading-list`;
-    const legacy = `/api/v1/articles/${id}/karakeep`;
-    const select = (backend: string) => app.inject({ method: 'PUT', url: '/api/v1/reading-list', headers, payload: { backend } });
+    const bookmark = `/api/v1/articles/${id}/reading-list`;
+    const get = async () => (await app.inject({ url: `/api/v1/articles/${id}`, headers })).json() as { isRead: boolean; karakeepState: string; readingListState: string };
+    const listed = async () => ((await app.inject({ url: '/api/v1/articles?read=all&limit=100', headers })).json() as { items: { id: string; karakeepState: string }[] }).items.find(item => item.id === id)?.karakeepState;
     try {
-      const first = await app.inject({ method: 'POST', url: generic, headers, payload: { backend: 'karakeep' } });
-      expect(first.statusCode).toBe(202);
-      const { taskId } = first.json() as { taskId: string };
-      expect(first.json()).toEqual({ backend: 'karakeep', taskId, state: 'queued', reused: false });
-      expect((await select('native')).json()).toEqual({ backend: 'native', karakeepAvailable: true });
-      expect((await app.inject({ method: 'POST', url: legacy, headers, payload: {} })).json()).toEqual({ taskId, state: 'queued', reused: true });
-      expect((await app.inject({ method: 'POST', url: generic, headers, payload: { backend: 'native' } })).json()).toEqual({ backend: 'native', reused: false });
-      await select('karakeep');
-      expect((await app.inject({ method: 'POST', url: generic, headers, payload: {} })).json()).toEqual({ backend: 'karakeep', taskId, state: 'queued', reused: true });
-      expect((await db.pool.query("select id, state from processing_tasks where article_id = $1", [id])).rows).toEqual([{ id: taskId, state: 'queued' }]);
-      expect((await db.pool.query('select article_id, archived_at from reading_list_items where article_id = $1', [id])).rows).toEqual([{ article_id: id, archived_at: null }]);
+      await mirror(false);
+      expect((await app.inject({ url: '/api/v1/reading-list', headers })).json()).toEqual({ karakeepMirror: false, karakeepAvailable: true });
+      expect((await app.inject({ method: 'POST', url: bookmark, headers, payload: {} })).json()).toEqual({ reused: false, karakeepTaskId: null });
+      expect(await get()).toMatchObject({ isRead: false, karakeepState: 'none', readingListState: 'saved' });
+      expect((await app.inject({ method: 'PUT', url: '/api/v1/reading-list', headers, payload: { karakeepMirror: true } })).json()).toEqual({ karakeepMirror: true, karakeepAvailable: true });
+      expect((await app.inject({ method: 'DELETE', url: bookmark, headers, payload: {} })).json()).toEqual({ ok: true });
+      const first = await app.inject({ method: 'POST', url: bookmark, headers, payload: {} });
+      const { karakeepTaskId } = first.json() as { karakeepTaskId: string };
+      expect(first.json()).toEqual({ reused: false, karakeepTaskId: expect.any(String) });
+      expect(await get()).toMatchObject({ isRead: false, karakeepState: 'pending', readingListState: 'saved' });
+      expect(await listed()).toBe('pending');
+      // Removing and saving again reuses the one Karakeep request.
+      await app.inject({ method: 'DELETE', url: bookmark, headers, payload: {} });
+      expect((await app.inject({ method: 'POST', url: bookmark, headers, payload: {} })).json()).toEqual({ reused: false, karakeepTaskId });
+      expect((await db.pool.query('select count(*)::int n from processing_tasks where article_id = $1', [id])).rows[0].n).toBe(1);
+      await db.pool.query("update processing_tasks set state = 'succeeded' where id = $1", [karakeepTaskId]);
+      expect(await get()).toMatchObject({ karakeepState: 'saved' });
+      await db.pool.query("update processing_tasks set state = 'needs_input' where id = $1", [karakeepTaskId]);
+      expect(await listed()).toBe('uncertain');
+      // Without a suitable original URL the bookmark is still saved, just not mirrored.
+      const invalid = await article('javascript:alert(1)');
+      expect((await app.inject({ method: 'POST', url: `/api/v1/articles/${invalid}/reading-list`, headers, payload: {} })).json()).toEqual({ reused: false, karakeepTaskId: null });
+      // Configured off in this deployment: the setting stays, nothing is queued.
+      const unavailable = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [] });
+      try {
+        expect((await unavailable.inject({ url: '/api/v1/reading-list', headers })).json()).toEqual({ karakeepMirror: true, karakeepAvailable: false });
+        const other = await article(originalUrl);
+        expect((await unavailable.inject({ method: 'POST', url: `/api/v1/articles/${other}/reading-list`, headers, payload: {} })).json()).toEqual({ reused: false, karakeepTaskId: null });
+      } finally { await unavailable.close(); }
     } finally {
-      await select('karakeep');
-      // This test leaves its task queued; a later worker must not be able to claim it.
-      try { await db.pool.query('delete from processing_tasks where article_id = $1', [id]); }
+      await mirror(false);
+      // This test leaves its task unfinished; a later worker must not be able to claim it.
+      try { await db.pool.query("delete from processing_tasks where action = 'karakeep' and article_id = $1", [id]); }
       finally { await app.close(); }
     }
   });
 
   it('reports ambiguous responses without retry; API coalesces and exposes next step', async () => {
-    const id = await article(originalUrl); const jobs = new KarakeepJobs(db.db, boss);
+    const id = await article(originalUrl); const jobs = new KarakeepJobs(boss);
     const app = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [], karakeep: jobs });
+    await mirror(true);
     try {
-      expect((await app.inject({ url: '/api/v1/karakeep', headers: { host: 'localhost:3000' } })).json()).toEqual({ available: true });
-      const unavailable = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [] });
-      try {
-        expect((await unavailable.inject({ url: '/api/v1/karakeep', headers: { host: 'localhost:3000' } })).json()).toEqual({ available: false });
-        expect((await unavailable.inject({ method: 'POST', url: `/api/v1/articles/${id}/karakeep`, headers: { host: 'localhost:3000' }, payload: {} })).statusCode).toBe(503);
-      } finally { await unavailable.close(); }
-      const post = () => app.inject({ method: 'POST', url: `/api/v1/articles/${id}/karakeep`, headers: { host: 'localhost:3000' }, payload: {} });
-      const start = await post(); expect(start.statusCode).toBe(202);
-      const taskId = start.json().taskId as string;
+      const post = () => app.inject({ method: 'POST', url: `/api/v1/articles/${id}/reading-list`, headers: { host: 'localhost:3000' }, payload: {} });
+      const saved = await post(); expect(saved.statusCode).toBe(200);
+      const taskId = saved.json().karakeepTaskId as string;
       received = []; responseStatus = 404; responseBody = { error: 'not found' };
       await runKarakeep(db.db, new KarakeepClient({ baseUrl, token: 'fixture-token' }), taskId);
       const status = await app.inject({ url: `/api/v1/processing-tasks/${taskId}`, headers: { host: 'localhost:3000' } });
       expect(status.json()).toEqual({ id: taskId, articleId: id, action: 'karakeep', state: 'needs_input', outcome: 'uncertain', bookmarkId: null, nextStep: 'Check Karakeep manually before taking further action; this request will not be retried automatically.' });
-      expect((await post()).json()).toMatchObject({ taskId, reused: true, state: 'needs_input' });
+      expect((await post()).json()).toEqual({ karakeepTaskId: taskId, reused: true });
       await runKarakeep(db.db, new KarakeepClient({ baseUrl, token: 'fixture-token' }), taskId);
       expect(received).toHaveLength(1);
-      const invalid = await article('javascript:alert(1)');
-      expect((await app.inject({ method: 'POST', url: `/api/v1/articles/${invalid}/karakeep`, headers: { host: 'localhost:3000' }, payload: {} })).statusCode).toBe(422);
-    } finally { await app.close(); }
+    } finally { await mirror(false); await app.close(); }
   });
 
   it('keeps a committed create with lost response uncertain without another POST or mutation of an existing bookmark', async () => {
-    const id = await article(originalUrl); const jobs = new KarakeepJobs(db.db, boss);
-    const result = await jobs.start(id); if (result.kind !== 'task') throw new Error('Missing task');
+    const id = await article(originalUrl); const jobs = new KarakeepJobs(boss);
+    const result = await start(jobs, id); if (result.kind !== 'task') throw new Error('Missing task');
     const existing = { url: 'https://example.com/existing', favorite: true, tags: ['keep'], note: 'unchanged' };
     fixtureBookmarks = [structuredClone(existing)]; received = []; dropResponseAfterCommit = true;
     try {
@@ -181,7 +166,7 @@ describe('durable Karakeep action', () => {
       expect(fixtureBookmarks).toEqual([existing, { url: originalUrl, favorite: false, tags: [], note: '' }]);
       expect((await db.pool.query('select state, result, attempt_count from processing_tasks where id=$1', [result.task.id])).rows[0])
         .toMatchObject({ state: 'needs_input', result: { originalUrl, outcome: 'uncertain' }, attempt_count: 1 });
-      expect(await jobs.start(id)).toMatchObject({ reused: true, task: { id: result.task.id, state: 'needs_input' } });
+      expect(await start(jobs, id)).toMatchObject({ reused: true, task: { id: result.task.id, state: 'needs_input' } });
       await recoverKarakeep(db.db, boss);
       await runKarakeep(db.db, client, result.task.id);
       expect(received).toEqual([{ method: 'POST', path: '/api/v1/bookmarks', body: { type: 'link', url: originalUrl }, authorization: 'Bearer fixture-token' }]);
@@ -190,8 +175,8 @@ describe('durable Karakeep action', () => {
   });
 
   it('recovery fences a stale owner and never redispatches a possibly sent request', async () => {
-    const id = await article(originalUrl); const jobs = new KarakeepJobs(db.db, boss);
-    const result = await jobs.start(id); if (result.kind !== 'task') throw new Error('Missing task');
+    const id = await article(originalUrl); const jobs = new KarakeepJobs(boss);
+    const result = await start(jobs, id); if (result.kind !== 'task') throw new Error('Missing task');
     let entered!: () => void; let finish!: () => void;
     const started = new Promise<void>(resolve => { entered = resolve; });
     const gate = new Promise<void>(resolve => { finish = resolve; });
@@ -211,13 +196,14 @@ describe('durable Karakeep action', () => {
   it.each([401, 403])('pauses on %s and resumes only on restart with repaired credentials', async status => {
     received = []; responseStatus = status; responseBody = { error: 'unauthorized' };
     const config = { databaseUrl, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], karakeep: { baseUrl, token: 'bad-token' } };
+    await mirror(true);
     let application = await startRuntime(config);
     const state = async (id: string) => (await db.pool.query('select state, attempt_count, error_code from processing_tasks where id=$1', [id])).rows[0];
     const submit = async () => {
       const id = await article(originalUrl);
-      const response = await application.app.inject({ method: 'POST', url: `/api/v1/articles/${id}/karakeep`, headers: { host: 'localhost:3000' }, payload: {} });
-      expect(response.statusCode).toBe(202);
-      return response.json().taskId as string;
+      const response = await application.app.inject({ method: 'POST', url: `/api/v1/articles/${id}/reading-list`, headers: { host: 'localhost:3000' }, payload: {} });
+      expect(response.statusCode).toBe(200);
+      return response.json().karakeepTaskId as string;
     };
     try {
       const first = await submit();
@@ -236,7 +222,7 @@ describe('durable Karakeep action', () => {
       expect(received).toHaveLength(1);
       await application.close();
       // A lost running intent is ambiguous, even while other tasks are paused.
-      const orphan = await new KarakeepJobs(db.db, boss).start(await article(originalUrl));
+      const orphan = await start(new KarakeepJobs(boss), await article(originalUrl));
       if (orphan.kind !== 'task') throw new Error('Missing task');
       await db.pool.query("update processing_tasks set state='running' where id=$1", [orphan.task.id]);
       await db.pool.query('delete from pgboss.job where id=$1', [orphan.task.jobId]);
@@ -246,23 +232,25 @@ describe('durable Karakeep action', () => {
       expect(received).toHaveLength(3);
       expect(received.slice(1).every(request => request.authorization === 'Bearer repaired-token')).toBe(true);
       expect(await state(orphan.task.id)).toMatchObject({ state: 'needs_input', error_code: 'karakeep_uncertain' });
-    } finally { await application.close(); }
+    } finally { await mirror(false); await application.close(); }
   }, 45000);
 
   it('runs the pg-boss worker without FreshRSS or mutating an existing bookmark', async () => {
     const existing = { url: originalUrl, favorite: true, tags: ['keep'], note: 'unchanged' };
     fixtureBookmarks = [structuredClone(existing)];
     received = []; responseStatus = 200; responseBody = { id: 'already-there', content: { type: 'link', url: originalUrl } };
+    await mirror(true);
     const application = await startRuntime({ databaseUrl, origin: 'http://localhost:3000', host: '127.0.0.1', port: 3000, trustedProxies: [], karakeep: { baseUrl, token: 'fixture-token' } });
     try {
       const id = await article(originalUrl);
-      const response = await application.app.inject({ method: 'POST', url: `/api/v1/articles/${id}/karakeep`, headers: { host: 'localhost:3000' }, payload: {} });
-      expect(response.statusCode).toBe(202);
-      const taskId = response.json().taskId as string;
+      const response = await application.app.inject({ method: 'POST', url: `/api/v1/articles/${id}/reading-list`, headers: { host: 'localhost:3000' }, payload: {} });
+      expect(response.statusCode).toBe(200);
+      const taskId = response.json().karakeepTaskId as string;
       await eventually(async () => (await db.pool.query('select state from processing_tasks where id=$1', [taskId])).rows[0].state === 'succeeded');
       expect(received).toEqual([{ method: 'POST', path: '/api/v1/bookmarks', body: { type: 'link', url: originalUrl }, authorization: 'Bearer fixture-token' }]);
       expect(fixtureBookmarks).toEqual([existing]);
       expect((await db.pool.query('select result from processing_tasks where id=$1', [taskId])).rows[0].result.outcome).toBe('existing');
-    } finally { await application.close(); }
+      expect((await db.pool.query('select is_read from articles where id=$1', [id])).rows[0].is_read).toBe(false);
+    } finally { await mirror(false); await application.close(); }
   }, 30000);
 });

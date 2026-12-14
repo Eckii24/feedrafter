@@ -21,7 +21,7 @@ export function preferenceMeta(asOf: string): string {
       coalesce(s.signal_weight_target, ${w.target}::float8) as w_target, coalesce(s.signal_weight_article, ${w.article}::float8) as w_article,
       coalesce(s.signal_weight_summary_opened, ${w.summaryOpened}::float8) as w_summary,
       coalesce(s.signal_weight_content_opened, ${w.contentOpened}::float8) as w_content, coalesce(s.signal_weight_favorite, ${w.favorite}::float8) as w_favorite,
-      coalesce(s.signal_weight_karakeep, ${w.karakeep}::float8) as w_karakeep, coalesce(s.signal_weight_mail, ${w.mail}::float8) as w_mail,
+      coalesce(s.signal_weight_bookmark, ${w.bookmark}::float8) as w_bookmark, coalesce(s.signal_weight_mail, ${w.mail}::float8) as w_mail,
       coalesce(s.signal_weight_skip, ${w.skip}::float8) as w_skip
     from (select 1) one left join app_settings s on s.id = 1
   )`;
@@ -37,13 +37,13 @@ export const PREFERENCE_ARTICLES = `pref_articles as materialized (
     select a.id, a.is_read, a.read_at, a.opened_at, a.imported_at, av.value as av_value, av.voted_at as av_at, pos.c as pos_c, pos.t as pos_t, pos.signal as pos_signal
     from articles a cross join pref_meta m
     left join article_votes av on av.article_id = a.id
-    left join (select k.article_id, max(coalesce(k.ended_at, k.updated_at)) as at from processing_tasks k where k.action = 'karakeep' and k.state = 'succeeded' group by k.article_id) kk on kk.article_id = a.id
+    left join reading_list_items bm on bm.article_id = a.id and bm.archived_at is null
     left join lateral (
       select x.c, x.t, x.signal from (values
         (m.w_summary, a.summary_opened_at, 'summaryOpened', 1),
         (m.w_content, a.content_opened_at, 'contentOpened', 2),
         (m.w_favorite, a.favorited_at, 'favorite', 3),
-        (m.w_karakeep, kk.at, 'karakeep', 4),
+        (m.w_bookmark, bm.added_at, 'bookmark', 4),
         (m.w_mail, a.mail_selected_at, 'mail', 5)
       ) x(c, t, signal, priority) where x.t is not null order by x.c desc, x.t desc, x.priority limit 1
     ) pos on true
