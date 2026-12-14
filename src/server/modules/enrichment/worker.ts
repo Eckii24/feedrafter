@@ -44,8 +44,8 @@ const scorePolicy = sized(classifier, 90_000, 2048);
 const tagPolicy = sized(generator, 20_000, 4096);
 /** Summaries: complete stored text; output is bounded when stored, not by the provider. */
 const summaryPolicy = sized(generator, 600_000, 12_288);
-/** Formatting: one part of at most ~24k characters per call; the answer is about as long. */
-const formattingPolicy = sized(generator, 120_000, 16_384);
+/** Formatting: one part of at most 8,000 characters per call; the answer is about as long. */
+const formattingPolicy = sized(generator, 60_000, 8_192);
 /** Long-text score fallback: complete text, never truncated. */
 const longTextPolicy = sized(generator, 600_000, 12_288);
 

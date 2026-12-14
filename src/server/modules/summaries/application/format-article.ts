@@ -1,8 +1,11 @@
 import type { AiOutcome, AiPort, GenerationRequest } from '../../../kernel/ai/ai.js';
 import { measureRequest, modelLabel, validateRequestModel, type RequestModel } from '../../../kernel/ai/request-model.js';
 
-/** Input characters per model call. The answer is about as long as the input, so this also bounds the output. */
-export const FORMAT_CHUNK_CHARS = 24_000;
+/**
+ * Input characters per model call. The answer is about as long as the input, and the generator route stops an answer
+ * at about 4,000 tokens (the runtime sends maxTokens 4096; longer answers end as uncertain), so a part stays well below.
+ */
+export const FORMAT_CHUNK_CHARS = 8_000;
 export const MAX_FORMATTED_CHARS = 1_200_000;
 
 export type FormatCandidate = { text: string; model: string };

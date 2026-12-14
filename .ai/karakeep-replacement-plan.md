@@ -36,7 +36,7 @@ Stand 2026-12-14. Ziel: schmale Watch-List. Videos und Artikel für später spei
 5. **Aufbereiteter Text**
    - Extraktion liefert zusätzlich deterministisches Markdown aus Readability-HTML als Modelleingabe.
    - Tabelle `article_formatted_contents` (article_id, content_revision, markdown, model, prompt_version, limitation, completed_at).
-   - Aufgabe `format`: hängt von Extraktion ab, Budget-Admission, eigene Modellrolle, abschnittsweise, Treue-Prüfung (Längenverhältnis, Wortüberdeckung), Rückfall auf Rohtext. Auslöser: Lesezeichen gesetzt; neue Inhaltsrevision bei aktivem Lesezeichen.
+   - Aufgabe `format`: hängt von Extraktion ab, Budget-Admission, eigene Modellrolle, abschnittsweise (≤ 8.000 Zeichen je Aufruf), Treue-Prüfung (Längenverhältnis, Wortüberdeckung), Rückfall auf Rohtext. Auslöser: Lesezeichen gesetzt; neue Inhaltsrevision bei aktivem Lesezeichen.
    - Zusammenfassung: Eingabe aufbereiteter Text, sonst Rohtext.
    - UI: Reiter „Aufbereitet“ / „Rohtext“, Zusammenfassung getrennt.
 6. **Volltextsuche**: Postgres-`tsvector` über Titel, Rohtext, aufbereiteten Text, Zusammenfassung; Filter `q` ersetzt Titelsuche, auch im Editor.
