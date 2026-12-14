@@ -19,7 +19,7 @@ describe('published article content API', () => {
       await db.pool.query("insert into article_contents(article_id,revision,text,quality,limitation,captured_at,source_url) values ($1,1,'published transcript','usable','transcript; heuristic','2026-01-02T03:04:05Z','https://example.com/private?token=secret')", [article]);
       const content = await get(article);
       expect(content.headers['cache-control']).toBe('no-store');
-      expect(content.json()).toEqual({ status: 'available', text: 'published transcript', revision: 1, quality: 'usable', limitation: 'transcript; heuristic', capturedAt: '2026-01-02T03:04:05.000Z' });
+      expect(content.json()).toEqual({ status: 'available', text: 'published transcript', revision: 1, quality: 'usable', limitation: 'transcript; heuristic', capturedAt: '2026-01-02T03:04:05.000Z', formatted: null, formatting: null });
       await db.pool.query('update articles set content_revision=2 where id=$1', [article]);
       expect((await get(article)).json()).toMatchObject({ status: 'outdated', revision: 1 });
       expect((await get('invalid')).statusCode).toBe(400);
