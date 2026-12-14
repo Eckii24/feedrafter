@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { KarakeepClient } from '../../src/server/modules/reading-list/infra/karakeep/client.js';
+import { parseActivePage } from '../../src/server/modules/reading-list/infra/karakeep/schemas.js';
 
 const original = 'https://article.example/story?next=https%3A%2F%2Fevil.example%2F#part';
 const bookmark = { id: 'bookmark-1', content: { type: 'link', url: original } };
@@ -100,5 +101,39 @@ describe('Karakeep preparatory client', () => {
     }));
     const client = new KarakeepClient({ baseUrl, token: 'token', timeoutMs: 50 });
     expect(await client.create(original)).toEqual({ kind: 'uncertain' });
+  });
+});
+
+describe('Karakeep takeover list (read only)', () => {
+  const link = (id: string, extra: Record<string, unknown> = {}, content: Record<string, unknown> = {}) => ({
+    id, createdAt: '2026-12-01T10:00:00.000Z', archived: false, title: null, ...extra,
+    content: { type: 'link', url: `https://example.com/${id}`, title: `Title ${id}`, htmlContent: '<p>Text</p>', ...content },
+  });
+
+  it('reads one page of active link bookmarks and skips everything else', () => {
+    const page = parseActivePage({ nextCursor: 'next', bookmarks: [
+      link('a'), link('b', { title: ' Own title ' }, { htmlContent: null }),
+      link('archived', { archived: true }), link('text', {}, { type: 'text' }), link('bad-url', {}, { url: 'javascript:alert(1)' }), link('bad-date', { createdAt: 'never' }),
+    ] });
+    expect(page).toEqual({ nextCursor: 'next', skipped: 4, bookmarks: [
+      { id: 'a', url: 'https://example.com/a', title: 'Title a', createdAt: new Date('2026-12-01T10:00:00.000Z'), html: '<p>Text</p>' },
+      { id: 'b', url: 'https://example.com/b', title: 'Own title', createdAt: new Date('2026-12-01T10:00:00.000Z'), html: null },
+    ] });
+    expect(parseActivePage({ bookmarks: [], nextCursor: null })).toEqual({ bookmarks: [], skipped: 0, nextCursor: null });
+    for (const invalid of [null, [], { bookmarks: 'x' }, { bookmarks: [], nextCursor: 5 }]) expect(parseActivePage(invalid)).toBeUndefined();
+  });
+
+  it('asks only the fixed list path for active bookmarks with GET and fails closed', async () => {
+    const seen: { method: string; url: string; auth: string | null; body: unknown }[] = [];
+    const client = new KarakeepClient({ baseUrl: 'https://configured.test', token: 'token', transport: async (input, init) => {
+      seen.push({ method: init?.method ?? 'GET', url: String(input), auth: new Headers(init?.headers).get('authorization'), body: init?.body });
+      return Response.json({ bookmarks: [link('a')], nextCursor: null });
+    } });
+    expect((await client.listActive('cur sor')).bookmarks.map(item => item.id)).toEqual(['a']);
+    expect(seen).toEqual([{ method: 'GET', url: 'https://configured.test/api/v1/bookmarks?archived=false&includeContent=true&limit=10&cursor=cur+sor', auth: 'Bearer token', body: undefined }]);
+    const denied = new KarakeepClient({ baseUrl: 'https://configured.test', token: 'token', transport: async () => new Response(null, { status: 401 }) });
+    await expect(denied.listActive(null)).rejects.toThrow('Karakeep authentication failed');
+    const odd = new KarakeepClient({ baseUrl: 'https://configured.test', token: 'token', transport: async () => Response.json({ items: [] }) });
+    await expect(odd.listActive(null)).rejects.toThrow('Unexpected Karakeep bookmark list');
   });
 });

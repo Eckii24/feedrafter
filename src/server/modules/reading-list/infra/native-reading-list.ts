@@ -19,12 +19,14 @@ export class NativeReadingList {
     });
   }
 
-  async saveInTransaction(tx: DatabaseTransaction, id: string, addedVia: 'article' | 'url') {
-    const added = await tx.insert(readingListItems).values({ articleId: id, addedVia })
-      .onConflictDoUpdate({ target: readingListItems.articleId, set: { addedAt: sql`now()`, addedVia, archivedAt: null },
+  /** `addedAt` keeps an earlier save time (Karakeep takeover); `mirror: false` skips Karakeep for bookmarks that came from there. */
+  async saveInTransaction(tx: DatabaseTransaction, id: string, addedVia: 'article' | 'url' | 'karakeep', options: { addedAt?: Date; mirror?: boolean } = {}) {
+    const addedAt = options.addedAt ?? sql`now()`;
+    const added = await tx.insert(readingListItems).values({ articleId: id, addedVia, addedAt })
+      .onConflictDoUpdate({ target: readingListItems.articleId, set: { addedAt, addedVia, archivedAt: null },
         setWhere: isNotNull(readingListItems.archivedAt) }).returning({ id: readingListItems.articleId });
     let karakeepTaskId: string | null = null;
-    if (this.karakeep && await karakeepMirror(tx)) {
+    if (options.mirror !== false && this.karakeep && await karakeepMirror(tx)) {
       const mirrored = await this.karakeep.startInTransaction(tx, id);
       if (mirrored.kind === 'task') karakeepTaskId = mirrored.task.id;
     }

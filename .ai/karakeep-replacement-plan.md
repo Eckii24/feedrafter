@@ -42,5 +42,15 @@ Stand 2026-12-14. Ziel: schmale Watch-List. Videos und Artikel für später spei
 6. **Volltextsuche**: Postgres-`tsvector` über Titel, Rohtext, aufbereiteten Text, Zusammenfassung; Filter `q` ersetzt Titelsuche, auch im Editor.
 7. **Aufräumen**: Doku (`karakeep-client.md`, `api.md`, `operations.md`), E2E (`karakeep*.spec`, `reading-list.spec`, `bulk-actions.spec`).
 
+8. **Zeilen-Layout konfigurierbar** (eigener Change am Ende)
+   - Alle Infos (Titel, Quelle, Datum, Kategorie, Scores, Status-Marker …) und Aktionen (gelesen, Favorit, Mail, Lesezeichen, Zusammenfassung, Original, 👍/👎, Neuberechnungen …) frei platzierbar: Zeile 1/2/3 in Reihenfolge, Aktionen links/rechts vom Titel, im Menü (mit eigenen Trennern) oder ausgeblendet; getrennt für mobil und Desktop.
+   - Zentraler Standard in den allgemeinen Einstellungen; jede Ansicht nutzt den Standard oder ein eigenes vollständiges Layout (startet als Kopie).
+
+## Entscheidungen (2026-12-14, zweite Runde)
+- Aufbereitung: eigene Modellrolle „Aufbereitung“, leer → Zusammenfassungsmodell.
+- Zusammenfassung nach Aufbereitung: nur erzeugen, wenn noch keine existiert.
+- Layout-Überschreibung pro Ansicht: ganz oder gar nicht.
+- Mobile Seitenleiste: Drawer über Menü-Knopf.
+
 ## Offen
 - nichts

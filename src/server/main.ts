@@ -5,8 +5,9 @@ import { createDatabase } from './kernel/db/client.js';
 import { migrateDatabase } from './kernel/db/migrate.js';
 import { provisionQueues } from './queues.js';
 import { startWorker } from './worker.js';
+import { importActiveKarakeepBookmarks, KarakeepClient } from './modules/reading-list/index.js';
 
-const commands = ['serve', 'worker', 'migrate'] as const;
+const commands = ['serve', 'worker', 'migrate', 'import-karakeep'] as const;
 
 /**
  * Stops once on signal or on loss of the worker lock; a second signal is ignored while stopping.
@@ -39,6 +40,21 @@ async function main() {
       try { await lock.query('select pg_advisory_lock($1, $2)', [18420, 2]); await migrateDatabase(database.pool); await boss.start(); await provisionQueues(boss); }
       finally { try { await lock.query('select pg_advisory_unlock($1, $2)', [18420, 2]); } finally { lock.release(); } }
     } finally { await boss.stop().catch(() => {}); await database.close(); }
+    return;
+  }
+  if (command === 'import-karakeep') {
+    // One-time takeover of the active Karakeep bookmarks; uses the worker's Karakeep configuration.
+    const config = loadConfig(process.env);
+    if (!config.karakeep) throw new Error('Karakeep is not configured');
+    const database = createDatabase(config.databaseUrl);
+    try {
+      const report = await importActiveKarakeepBookmarks(database.db, new KarakeepClient(config.karakeep));
+      console.log(`Karakeep takeover: ${report.created} created, ${report.linked} linked to existing articles, ${report.alreadyImported} already taken over, ${report.skipped} skipped`);
+    } catch (error) {
+      // Own messages only (no response bodies or secrets); anything else stays generic.
+      console.error(error instanceof Error && /^(Karakeep|Unexpected Karakeep)/.test(error.message) ? error.message : 'Karakeep takeover failed');
+      process.exitCode = 1;
+    } finally { await database.close(); }
     return;
   }
   if (command === 'worker') {

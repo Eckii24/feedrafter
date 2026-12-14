@@ -5,7 +5,7 @@ export const MAX_FEED_TEXT = 200_000;
 const BLOCK = 'address, article, aside, blockquote, br, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, ol, p, pre, section, table, tr, ul';
 
 /**
- * Plain text of a feed body (FreshRSS `content`/`summary` HTML). Best effort:
+ * Plain text of an HTML fragment (a FreshRSS feed body or text saved in Karakeep). Best effort:
  * oversized or empty bodies yield null and never fail the import.
  * linkedom parses markup only; it does not run scripts or fetch resources.
  */

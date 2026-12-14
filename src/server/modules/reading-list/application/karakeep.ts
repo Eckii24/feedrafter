@@ -11,3 +11,7 @@ export interface KarakeepPort {
   create(originalUrl: string, signal?: AbortSignal): Promise<KarakeepCreateResult>;
   checkUrl(originalUrl: string, signal?: AbortSignal): Promise<KarakeepLookupResult>;
 }
+
+/** An active (not archived) link bookmark as needed for the one-time takeover. */
+export type KarakeepActiveBookmark = { id: string; url: string; title: string | null; createdAt: Date; html: string | null };
+export type KarakeepActivePage = { bookmarks: KarakeepActiveBookmark[]; skipped: number; nextCursor: string | null };

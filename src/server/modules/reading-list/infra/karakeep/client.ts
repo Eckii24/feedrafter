@@ -1,8 +1,11 @@
-import type { KarakeepCreateResult, KarakeepLookupResult, KarakeepPort } from '../../application/karakeep.js';
+import type { KarakeepActivePage, KarakeepCreateResult, KarakeepLookupResult, KarakeepPort } from '../../application/karakeep.js';
 import { karakeepOrigin } from '../../../../kernel/config/config.js';
-import { parseCreate, parseLookup, validOriginalUrl } from './schemas.js';
+import { parseActivePage, parseCreate, parseLookup, validOriginalUrl } from './schemas.js';
 
 const MAX_RESPONSE_BYTES = 1024 * 1024;
+/** A page of active bookmarks includes the saved HTML of each (up to about 100 KB seen per bookmark). */
+const LIST_PAGE_SIZE = 10;
+const MAX_LIST_BYTES = 16 * 1024 * 1024;
 const uncertain = { kind: 'uncertain' } as const;
 
 export interface KarakeepClientOptions {
@@ -29,15 +32,23 @@ export class KarakeepClient implements KarakeepPort {
     this.transport = options.transport ?? fetch;
   }
 
-  private async request(path: '/api/v1/bookmarks' | '/api/v1/bookmarks/check-url', originalUrl: string, signal?: AbortSignal): Promise<{ status: number; value: unknown } | undefined> {
-    if (!validOriginalUrl(originalUrl)) throw new Error('Invalid original URL');
+  private async request(path: '/api/v1/bookmarks' | '/api/v1/bookmarks/check-url', originalUrl: string, signal?: AbortSignal, list?: { cursor: string | null }): Promise<{ status: number; value: unknown } | undefined> {
     const url = new URL(path, this.origin);
-    if (path.endsWith('/check-url')) url.searchParams.set('url', originalUrl);
+    if (list) {
+      url.searchParams.set('archived', 'false');
+      url.searchParams.set('includeContent', 'true');
+      url.searchParams.set('limit', String(LIST_PAGE_SIZE));
+      if (list.cursor) url.searchParams.set('cursor', list.cursor);
+    } else {
+      if (!validOriginalUrl(originalUrl)) throw new Error('Invalid original URL');
+      if (path.endsWith('/check-url')) url.searchParams.set('url', originalUrl);
+    }
     if (url.origin !== this.origin) throw new Error('Invalid Karakeep request');
+    const maxBytes = list ? MAX_LIST_BYTES : MAX_RESPONSE_BYTES;
     const deadline = AbortSignal.timeout(this.timeoutMs);
     const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
     const headers = new Headers({ Authorization: `Bearer ${this.token}`, Accept: 'application/json' });
-    const create = path === '/api/v1/bookmarks';
+    const create = path === '/api/v1/bookmarks' && !list;
     if (create) headers.set('Content-Type', 'application/json');
     try {
       combined.throwIfAborted();
@@ -62,7 +73,7 @@ export class KarakeepClient implements KarakeepPort {
           const item = await reader.read();
           if (item.done) break;
           size += item.value.byteLength;
-          if (size > MAX_RESPONSE_BYTES) {
+          if (size > maxBytes) {
             await reader.cancel();
             return undefined;
           }
@@ -81,6 +92,15 @@ export class KarakeepClient implements KarakeepPort {
     const response = await this.request('/api/v1/bookmarks', originalUrl, signal);
     if (response?.status === 401 || response?.status === 403) return { kind: 'auth_error' };
     return response ? parseCreate(response.status, response.value, originalUrl) : uncertain;
+  }
+
+  /** One page of active link bookmarks, read only. Throws on authentication failure or an unexpected answer. */
+  async listActive(cursor: string | null, signal?: AbortSignal): Promise<KarakeepActivePage> {
+    const response = await this.request('/api/v1/bookmarks', '', signal, { cursor });
+    if (response?.status === 401 || response?.status === 403) throw new Error('Karakeep authentication failed');
+    const page = response?.status === 200 ? parseActivePage(response.value) : undefined;
+    if (!page) throw new Error('Unexpected Karakeep bookmark list');
+    return page;
   }
 
   async checkUrl(originalUrl: string, signal?: AbortSignal): Promise<KarakeepLookupResult> {

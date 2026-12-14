@@ -1,6 +1,6 @@
 import type { FeedEntry, FeedPage, FeedSource, FeedSubscription } from '../../application/feed-source.js';
 import { sendExactReadAcknowledgement } from './acknowledgement-protocol.js';
-import { feedHtmlToText } from './feed-text.js';
+import { feedHtmlToText } from '../../../../kernel/text/html-to-text.js';
 import { idForm, isValidContinuation, parseReadStates, parseSubscriptions } from './schemas.js';
 
 const MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
