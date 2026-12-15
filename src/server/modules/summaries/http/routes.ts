@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import type { Database } from '../../../kernel/db/client.js';
 import { SummarySettings, type SummaryRequests } from '../infra/summary-jobs.js';
 import { SummaryStore } from '../infra/summary-store.js';
+import { FormattingSettingsStore } from '../infra/formatting-jobs.js';
+import { MAX_FORMATTING_PROMPT } from '../../../../shared/formatting.js';
 import { MAX_SUMMARY_PROMPT } from '../../../../shared/summaries.js';
 import { notFound } from '../../../kernel/http/plumbing.js';
 import { commonResponses, idParams, nullableString, uuid } from '../../../kernel/http/schemas.js';
@@ -34,6 +36,22 @@ export function registerSummaryRoutes(app: FastifyInstance, deps: SummaryRouteDe
     return reply.code(202).send(result);
   });
   const summarySettingsSchema = { type: 'object', additionalProperties: false, required: ['prompt', 'defaultPrompt'], properties: { prompt: { type: 'string' }, defaultPrompt: { type: 'string' } } } as const;
+  // Formatting of bookmarked articles: editable instructions and faithfulness thresholds; the worker reads them per request.
+  const formattingSettings = new FormattingSettingsStore(deps.db);
+  const share = (min: number, max: number) => ({ type: 'number', minimum: min, maximum: max }) as const;
+  const thresholdProps = { kept: share(0.5, 1), keptTranscript: share(0.5, 1), added: share(0, 0.5) } as const;
+  const formattingSchema = { type: 'object', required: ['prompt', 'defaultPrompt', 'custom', 'kept', 'keptTranscript', 'added', 'defaults'], properties: {
+    prompt: { type: 'string' }, defaultPrompt: { type: 'string' }, custom: { type: 'boolean', description: 'false: the built-in instructions' }, ...thresholdProps,
+    defaults: { type: 'object', required: ['kept', 'keptTranscript', 'added'], properties: thresholdProps },
+  } } as const;
+  app.get('/api/v1/settings/formatting', { schema: { response: { 200: formattingSchema, ...commonResponses } } }, async () => formattingSettings.get());
+  app.put<{ Body: { prompt: string | null; kept: number; keptTranscript: number; added: number } }>('/api/v1/settings/formatting', { schema: {
+    body: { type: 'object', additionalProperties: false, required: ['prompt', 'kept', 'keptTranscript', 'added'], properties: { prompt: { anyOf: [{ type: 'null' }, { type: 'string', minLength: 1, maxLength: MAX_FORMATTING_PROMPT }] }, ...thresholdProps } },
+    response: { 200: formattingSchema, ...commonResponses },
+  } }, async (request, reply) => {
+    try { return await formattingSettings.set(request.body); }
+    catch (error) { if (error instanceof RangeError) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: error.message, requestId: request.id } }); throw error; }
+  });
   app.get('/api/v1/settings/summary', { schema: { response: { 200: summarySettingsSchema, ...commonResponses } } }, async () => summarySettings.get());
   app.put<{ Body: { prompt: string } }>('/api/v1/settings/summary', { schema: { body: { type: 'object', additionalProperties: false, required: ['prompt'], properties: { prompt: { type: 'string', minLength: 1, maxLength: MAX_SUMMARY_PROMPT } } }, response: { 200: summarySettingsSchema, ...commonResponses } } }, async (request, reply) => {
     try { return await summarySettings.set(request.body.prompt); }

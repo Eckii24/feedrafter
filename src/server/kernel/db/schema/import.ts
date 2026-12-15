@@ -134,6 +134,11 @@ export const appSettings = pgTable("app_settings", {
   signalWeightMail: doublePrecision("signal_weight_mail").notNull().default(1.5),
   signalWeightSkip: doublePrecision("signal_weight_skip").notNull().default(-1),
   summaryPrompt: text("summary_prompt").notNull().default(defaultSummaryPrompt),
+  /** Formatting of bookmarked articles: editable instructions (null: the built-in ones) and faithfulness thresholds. */
+  formattingPrompt: text("formatting_prompt"),
+  formatKept: doublePrecision("format_kept").notNull().default(0.9),
+  formatKeptTranscript: doublePrecision("format_kept_transcript").notNull().default(0.8),
+  formatAdded: doublePrecision("format_added").notNull().default(0.08),
   /** Reader defaults applied on app load. `default_score_id` is set exactly when the sort is `score`. */
   defaultReadFilter: text("default_read_filter").notNull().default("unread"),
   defaultSort: text("default_sort").notNull().default("date"),
@@ -155,6 +160,7 @@ export const appSettings = pgTable("app_settings", {
   check("settings_default_read_filter", sql`${t.defaultReadFilter} in ('unread', 'all', 'read', 'favorites')`),
   check("settings_default_sort", sql`${t.defaultSort} in ('date', 'title', 'score') and (${t.defaultSort} = 'score') = (${t.defaultScoreId} is not null)`),
   check("settings_default_direction", sql`${t.defaultDirection} in ('asc', 'desc')`),
+  check("settings_formatting", sql`(${t.formattingPrompt} is null or (length(trim(${t.formattingPrompt})) > 0 and length(${t.formattingPrompt}) <= 8000)) and ${t.formatKept} between 0.5 and 1 and ${t.formatKeptTranscript} between 0.5 and 1 and ${t.formatAdded} between 0 and 0.5`),
   check("settings_summary_prompt", sql`length(trim(${t.summaryPrompt})) > 0 and length(${t.summaryPrompt}) <= 8000`),
   check("settings_preference_half_life", sql`${t.preferenceHalfLifeDays} > 0 and ${t.preferenceHalfLifeDays} < 'Infinity'::float8`),
   check("settings_signal_weights", sql`${t.signalWeightTarget} > 0 and ${t.signalWeightTarget} < 'Infinity'::float8 and ${t.signalWeightArticle} > 0 and ${t.signalWeightArticle} < 'Infinity'::float8 and ${t.signalWeightSummaryOpened} >= 0 and ${t.signalWeightSummaryOpened} < 'Infinity'::float8 and ${t.signalWeightContentOpened} >= 0 and ${t.signalWeightContentOpened} < 'Infinity'::float8 and ${t.signalWeightFavorite} >= 0 and ${t.signalWeightFavorite} < 'Infinity'::float8 and ${t.signalWeightBookmark} >= 0 and ${t.signalWeightBookmark} < 'Infinity'::float8 and ${t.signalWeightMail} >= 0 and ${t.signalWeightMail} < 'Infinity'::float8 and ${t.signalWeightSkip} <= 0 and ${t.signalWeightSkip} > '-Infinity'::float8`),
@@ -180,3 +186,26 @@ export const manualPageMetadata = pgTable("manual_page_metadata", {
   checkedAt: time("checked_at").notNull(),
   outcome: text().notNull(),
 }, (t) => [check("manual_page_metadata_outcome", sql`length(${t.outcome}) between 1 and 100`)]);
+
+/**
+ * Integration access saved in the settings (singleton). Per integration `*_enabled` null leaves it to the environment,
+ * false turns it off, true uses the saved endpoint and secret. Secrets are written by the web process but only ever
+ * read by the worker; `revision` changes on every save, and both processes restart to pick it up.
+ */
+export const integrationSettings = pgTable("integration_settings", {
+  id: integer().primaryKey().default(1),
+  freshrssEnabled: boolean("freshrss_enabled"),
+  freshrssBaseUrl: text("freshrss_base_url"),
+  freshrssEmail: text("freshrss_email"),
+  freshrssPassword: text("freshrss_password"),
+  karakeepEnabled: boolean("karakeep_enabled"),
+  karakeepBaseUrl: text("karakeep_base_url"),
+  karakeepToken: text("karakeep_token"),
+  revision: integer().notNull().default(0),
+  updatedAt: time("updated_at").notNull().defaultNow(),
+}, (t) => [
+  check("integration_singleton", sql`${t.id} = 1`),
+  check("integration_freshrss_complete", sql`${t.freshrssEnabled} is not true or (${t.freshrssBaseUrl} is not null and ${t.freshrssEmail} is not null and ${t.freshrssPassword} is not null)`),
+  check("integration_karakeep_complete", sql`${t.karakeepEnabled} is not true or (${t.karakeepBaseUrl} is not null and ${t.karakeepToken} is not null)`),
+  check("integration_sizes", sql`coalesce(length(${t.freshrssBaseUrl}), 0) <= 2000 and coalesce(length(${t.freshrssEmail}), 0) <= 320 and coalesce(length(${t.freshrssPassword}), 0) <= 1000 and coalesce(length(${t.karakeepBaseUrl}), 0) <= 2000 and coalesce(length(${t.karakeepToken}), 0) <= 4000`),
+]);

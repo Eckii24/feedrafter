@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mockSettingsApi } from '../helpers/settings-api';
+import { integrationStatus, mockSettingsApi } from '../helpers/settings-api';
 
 const openGeneral = async (page: Page) => {
   await page.goto('/');
@@ -298,4 +298,50 @@ test('unsaved settings: leaving asks first (button, browser Back, closing); save
   await back.click();
   await expect(ask).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Einstellungen', exact: true })).toBeVisible();
+});
+
+test('Integrationen: an own Karakeep access sends the token once and never shows it again', async ({ page }) => {
+  const puts: unknown[] = [];
+  await mockSettingsApi(page, async (route, path, method) => {
+    if (path === '/api/v1/settings/integrations/karakeep' && method === 'PUT') {
+      const body = route.request().postDataJSON() as { mode: string; baseUrl: string };
+      puts.push(body);
+      await route.fulfill({ json: { ...integrationStatus, restarting: true, karakeep: { ...integrationStatus.karakeep, mode: body.mode, baseUrl: body.baseUrl, secretSaved: true } } });
+      return true;
+    }
+    return false;
+  });
+  await openGeneral(page);
+  const form = page.getByRole('form', { name: 'Karakeep' });
+  await expect(form.getByLabel('Zugang')).toHaveValue('environment');
+  await form.getByLabel('Zugang').selectOption('settings');
+  const save = form.getByRole('button', { name: 'Karakeep speichern' });
+  await form.getByLabel('Adresse').fill('https://kk.example');
+  await expect(save).toBeDisabled();
+  await form.getByLabel('API-Token').fill('geheim');
+  await save.click();
+  await expect(form).toContainText('Karakeep-Zugang gespeichert.');
+  expect(puts).toEqual([{ mode: 'settings', baseUrl: 'https://kk.example', token: 'geheim' }]);
+  await expect(form.getByLabel('API-Token')).toHaveValue('');
+  await expect(form.getByLabel('API-Token')).toHaveAttribute('placeholder', /gespeichert/);
+  await expect(page.getByRole('status').filter({ hasText: 'starten neu' })).toBeVisible();
+});
+
+test('Aufbereitung: thresholds are edited in percent and saved as shares', async ({ page }) => {
+  let saved: unknown;
+  await mockSettingsApi(page, async (route, path, method) => {
+    if (path === '/api/v1/settings/formatting' && method === 'PUT') {
+      saved = route.request().postDataJSON();
+      const body = saved as { prompt: string; kept: number; keptTranscript: number; added: number };
+      await route.fulfill({ json: { ...body, defaultPrompt: 'Formatiere.', custom: false, defaults: { kept: 0.9, keptTranscript: 0.8, added: 0.08 } } });
+      return true;
+    }
+    return false;
+  });
+  await page.goto('/#settings/scores');
+  const section = page.getByRole('region', { name: 'Aufbereitung' });
+  await section.getByLabel('Wörter behalten, mindestens (%)').fill('85');
+  await section.getByRole('button', { name: 'Speichern' }).click();
+  await expect(section).toContainText('Einstellungen der Aufbereitung gespeichert.');
+  expect(saved).toEqual({ prompt: 'Formatiere.', kept: 0.85, keptTranscript: 0.8, added: 0.08 });
 });

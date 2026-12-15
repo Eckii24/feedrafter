@@ -3,7 +3,8 @@ import type pg from 'pg';
 import { and, eq, sql } from 'drizzle-orm';
 import { servedModels } from '../../../../shared/model-settings.js';
 import type { Database } from '../../../kernel/db/client.js';
-import { articleContents, articleFormattedContents, articles, processingTasks } from '../../../kernel/db/schema/index.js';
+import { appSettings, articleContents, articleFormattedContents, articles, processingTasks } from '../../../kernel/db/schema/index.js';
+import { defaultFormattingPrompt, defaultFormattingThresholds, MAX_FORMATTING_PROMPT, validateFormattingThresholds, type FormattingSettings, type FormattingThresholds } from '../../../../shared/formatting.js';
 import { UsageAbortError, UsageAttemptError } from '../../../kernel/ai/usage-service.js';
 import type { RequestModel } from '../../../kernel/ai/request-model.js';
 import type { AiPort } from '../../../kernel/ai/ai.js';
@@ -61,6 +62,26 @@ export async function requestNextFormatting(db: Database, now = new Date()): Pro
   });
 }
 
+/** Editable formatting instructions and faithfulness thresholds (Einstellungen → Bewertungen & Zusammenfassung). */
+export class FormattingSettingsStore {
+  constructor(private readonly db: Database) {}
+  async get(): Promise<FormattingSettings & { defaultPrompt: string; defaults: FormattingThresholds; custom: boolean }> {
+    const [row] = await this.db.select({ prompt: appSettings.formattingPrompt, kept: appSettings.formatKept, keptTranscript: appSettings.formatKeptTranscript, added: appSettings.formatAdded })
+      .from(appSettings).where(eq(appSettings.id, 1));
+    const thresholds = row ? { kept: row.kept, keptTranscript: row.keptTranscript, added: row.added } : defaultFormattingThresholds;
+    return { prompt: row?.prompt ?? defaultFormattingPrompt, ...thresholds, defaultPrompt: defaultFormattingPrompt, defaults: defaultFormattingThresholds, custom: !!row?.prompt };
+  }
+  /** `prompt: null` returns to the built-in instructions. */
+  async set(value: { prompt: string | null } & FormattingThresholds) {
+    validateFormattingThresholds(value);
+    const prompt = value.prompt === null || value.prompt.trim() === defaultFormattingPrompt.trim() ? null : value.prompt.trim();
+    if (prompt !== null && (!prompt || prompt.length > MAX_FORMATTING_PROMPT)) throw new RangeError('Invalid formatting prompt');
+    const row = { formattingPrompt: prompt, formatKept: value.kept, formatKeptTranscript: value.keptTranscript, formatAdded: value.added };
+    await this.db.insert(appSettings).values({ id: 1, ...row }).onConflictDoUpdate({ target: appSettings.id, set: row });
+    return this.get();
+  }
+}
+
 /** Worker side: executes one queued formatting request and publishes it fenced against task ownership and revision. */
 export class FormattingJobs {
   private readonly controller = new AbortController();
@@ -84,7 +105,9 @@ export class FormattingJobs {
     const transcript = article.kind === 'video' || (content.text.length > 2000 && !/\n\s*\n/.test(content.text.slice(0, 20_000)));
     let outcome: Awaited<ReturnType<typeof formatArticle>>;
     try {
-      outcome = await formatArticle({ taskId, title: article.title, content: content.text, transcript, generator: this.generator(), bucket: 'automatic', signal: this.controller.signal }, this.ai);
+      const settings = await new FormattingSettingsStore(this.db).get();
+      outcome = await formatArticle({ taskId, title: article.title, content: content.text, transcript, generator: this.generator(), bucket: 'automatic', signal: this.controller.signal,
+        prompt: settings.prompt, thresholds: settings }, this.ai);
     } catch (error) {
       if (error instanceof UsageAbortError) return settle('failed', 'cancelled_before_dispatch');
       if (error instanceof UsageAttemptError) {

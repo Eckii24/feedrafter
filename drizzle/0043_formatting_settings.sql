@@ -1,0 +1,5 @@
+ALTER TABLE "app_settings" ADD COLUMN "formatting_prompt" text;--> statement-breakpoint
+ALTER TABLE "app_settings" ADD COLUMN "format_kept" double precision DEFAULT 0.9 NOT NULL;--> statement-breakpoint
+ALTER TABLE "app_settings" ADD COLUMN "format_kept_transcript" double precision DEFAULT 0.8 NOT NULL;--> statement-breakpoint
+ALTER TABLE "app_settings" ADD COLUMN "format_added" double precision DEFAULT 0.08 NOT NULL;--> statement-breakpoint
+ALTER TABLE "app_settings" ADD CONSTRAINT "settings_formatting" CHECK (("app_settings"."formatting_prompt" is null or (length(trim("app_settings"."formatting_prompt")) > 0 and length("app_settings"."formatting_prompt") <= 8000)) and "app_settings"."format_kept" between 0.5 and 1 and "app_settings"."format_kept_transcript" between 0.5 and 1 and "app_settings"."format_added" between 0 and 0.5);

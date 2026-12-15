@@ -41,6 +41,15 @@ describe('faithfulness check', () => {
     expect(faithfulFormatting(spoken, text, true)).toBe(true);
     expect(faithfulFormatting(spoken, text, false)).toBe(false);
   });
+  it('applies the thresholds from the settings', () => {
+    const distinct = Array.from({ length: 100 }, (_, i) => `wort${i}`);
+    const cut = distinct.slice(0, 87).join(' ');
+    expect(faithfulFormatting(distinct.join(' '), cut)).toBe(false);
+    expect(faithfulFormatting(distinct.join(' '), cut, false, { kept: 0.85, keptTranscript: 0.8, added: 0.08 })).toBe(true);
+    const extra = `${distinct.join(' ')} neu1 neu2`;
+    expect(faithfulFormatting(distinct.join(' '), extra)).toBe(true);
+    expect(faithfulFormatting(distinct.join(' '), extra, false, { kept: 0.9, keptTranscript: 0.8, added: 0 })).toBe(false);
+  });
 });
 
 describe('formatting generation', () => {
@@ -51,10 +60,18 @@ describe('formatting generation', () => {
     expect(generate.mock.calls.length).toBeGreaterThan(1);
     expect(generate.mock.calls.every(([request, options]) => request.role === 'formatting' && options.bucket === 'interactive' && options.taskId === 'task')).toBe(true);
     expect(generate.mock.calls[0]![0].system).toContain(`Teil 1 von ${generate.mock.calls.length}`);
+    expect(generate.mock.calls[0]![0].system).toContain('Behalte jeden inhaltlichen Satz');
     expect(JSON.parse(generate.mock.calls[0]![0].user)).toMatchObject({ title: 'Titel' });
     expect(JSON.parse(generate.mock.calls[1]![0].user)).not.toHaveProperty('title');
     expect(result).toMatchObject({ kind: 'completed', value: { model: 'fixture/fixture' } });
     if (result.kind === 'completed') expect(result.value.text.match(/## Teil/g)).toHaveLength(generate.mock.calls.length);
+  });
+
+  it('uses the instructions from the settings and keeps the fixed framing', async () => {
+    const generate = vi.fn<AiPort['generate']>(async request => ({ kind: 'completed', value: { text: (JSON.parse(request.user) as { text: string }).text, usage: null } }));
+    await formatArticle({ ...input(sentence(1)), prompt: 'Eigene Anweisung.' }, { generate });
+    expect(generate.mock.calls[0]![0].system).toMatch(/^Eigene Anweisung\.\nDer Text kommt als JSON-Objekt/);
+    expect(generate.mock.calls[0]![0].system).toMatch(/Antworte nur mit dem formatierten Text\.$/);
   });
 
   it('keeps nothing when a part is unfaithful or unsafe, and passes provider outcomes through', async () => {

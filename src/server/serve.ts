@@ -4,6 +4,7 @@ import { createDatabase } from './kernel/db/client.js';
 import { createEnrichmentCommands } from './modules/enrichment/index.js';
 import { ImportJobs, ImportStore, SourceIcons } from './modules/feeds/index.js';
 import { KarakeepJobs } from './modules/reading-list/index.js';
+import { readStoredIntegrations, serveWithStoredIntegrations, watchIntegrations } from './kernel/config/integrations.js';
 import { summaryModelEnabled, SummaryRequests } from './modules/summaries/index.js';
 import { buildHttpApp, type HttpDependencies } from './http/app.js';
 import { ceilingsByBucket, type ServeConfig } from './kernel/config/config.js';
@@ -38,16 +39,24 @@ const reason = (error: unknown) => { const code = (error as { code?: unknown } |
 
 /**
  * Web process: HTTP, SSE and enqueue-only job submission. It registers no queue worker,
- * schedules nothing, and holds no provider, FreshRSS or Karakeep secret.
+ * schedules nothing, and never reads a provider, FreshRSS or Karakeep secret (it only writes integration secrets saved
+ * in the settings, which the worker reads).
  * Maintenance and scheduling stay with the worker, so this instance runs neither.
  *
  * The app is returned before the queue is attached, so it listens against an unmigrated database.
  * Queue-dependent handlers are read per request from `deps`; they answer 503 until `attached` is filled in.
  */
-export async function buildApplication(config: ServeConfig) {
-  const database = createDatabase(config.databaseUrl);
+export async function buildApplication(environment: ServeConfig) {
+  const database = createDatabase(environment.databaseUrl);
+  // Integration endpoints saved in the settings win over the environment; secrets are not read here.
+  const stored = await readStoredIntegrations(database.pool, false).catch(() => null);
+  const config = serveWithStoredIntegrations(environment, stored);
+  let requestRestart!: () => void;
+  const restart = new Promise<void>(resolve => { requestRestart = resolve; });
+  const watcher = watchIntegrations(database.pool, stored?.revision ?? 0, () => { console.error('Integration settings changed; restarting'); requestRestart(); });
   // Icons need only the FreshRSS root URL (no secret); without FreshRSS the icon route answers 404.
-  const deps: HttpDependencies = { db: database.db, pool: database.pool, origin: config.origin, ...(config.extraOrigins?.length ? { extraOrigins: config.extraOrigins } : {}), trustedProxies: config.trustedProxies, localProcessingEnabled: config.localProcessingEnabled, ...(config.localCeilings ? { serverCeilings: ceilingsByBucket(config.localCeilings) } : {}), icons: new SourceIcons(database.pool, config.fresh?.baseUrl ?? null) };
+  const deps: HttpDependencies = { db: database.db, pool: database.pool, origin: config.origin,
+    integrations: { environment: { fresh: environment.fresh ?? null, karakeepEnabled: environment.karakeepEnabled, karakeepBaseUrl: environment.karakeepBaseUrl ?? null }, active: { fresh: config.fresh ?? null, karakeepEnabled: config.karakeepEnabled } }, integrationRevision: stored?.revision ?? 0, ...(config.extraOrigins?.length ? { extraOrigins: config.extraOrigins } : {}), trustedProxies: config.trustedProxies, localProcessingEnabled: config.localProcessingEnabled, ...(config.localCeilings ? { serverCeilings: ceilingsByBucket(config.localCeilings) } : {}), icons: new SourceIcons(database.pool, config.fresh?.baseUrl ?? null) };
   const app = await buildHttpApp(deps).catch(async (error: unknown) => { await database.close(); throw error; });
   let boss: PgBoss | undefined;
   let closing = false;
@@ -73,8 +82,11 @@ export async function buildApplication(config: ServeConfig) {
   return {
     app,
     attached,
+    /** Settles when saved integration access changed; the process should then stop so it restarts with it. */
+    restart,
     async close() {
       closing = true;
+      watcher.close();
       stopRetry.abort();
       await attached;
       try { await app.close(); }

@@ -2,6 +2,7 @@ import { PgBoss } from 'pg-boss';
 import type pg from 'pg';
 import { registerFeedWorker, startManualSourceWorker } from './modules/feeds/index.js';
 import { createPublicWeb } from './kernel/net/request.js';
+import { readStoredIntegrations, watchIntegrations, workerWithStoredIntegrations } from './kernel/config/integrations.js';
 import { registerReadingListWorker } from './modules/reading-list/index.js';
 import { createDatabase } from './kernel/db/client.js';
 import { startTagCleanup } from './modules/catalog/index.js';
@@ -22,6 +23,8 @@ export const WORKER_POOL_MAX = 20;
 export type WorkerHandle = {
   /** Resolves if the lock connection is lost; the lock is then no longer held and the worker must stop. */
   lost: Promise<void>;
+  /** Resolves when the saved integration access changed; the worker should stop so it restarts with it. */
+  restart: Promise<void>;
   close(): Promise<void>;
 };
 
@@ -29,8 +32,10 @@ export type WorkerHandle = {
  * The only process that claims or executes work: imports, Karakeep, local inference,
  * explicit preparation, summaries. It refuses to start while another worker holds the lock.
  */
-export async function startWorker(config: AppConfig, overrides?: LocalOverrides): Promise<WorkerHandle> {
-  const database = createDatabase(config.databaseUrl, WORKER_POOL_MAX);
+export async function startWorker(environment: AppConfig, overrides?: LocalOverrides): Promise<WorkerHandle> {
+  const database = createDatabase(environment.databaseUrl, WORKER_POOL_MAX);
+  let config = environment;
+  let integrations: { close(): void } | undefined;
   let lock: pg.PoolClient | undefined;
   let boss: PgBoss | undefined;
   let local: { close(): Promise<void> } | undefined;
@@ -40,6 +45,8 @@ export async function startWorker(config: AppConfig, overrides?: LocalOverrides)
   let tagCleanup: ReturnType<typeof startTagCleanup> | undefined;
   let markLost!: () => void;
   const lost = new Promise<void>(resolve => { markLost = resolve; });
+  let markRestart!: () => void;
+  const restart = new Promise<void>(resolve => { markRestart = resolve; });
   const unlock = async () => {
     if (!lock) return;
     try { await lock.query('select pg_advisory_unlock($1, $2)', WORKER_LOCK); lock.release(); }
@@ -64,14 +71,20 @@ export async function startWorker(config: AppConfig, overrides?: LocalOverrides)
         manualSources = startManualSourceWorker(database.pool, overrides?.web ?? createPublicWeb());
       } catch { console.error('Local processing disabled for this run; imports and Karakeep keep running. Fix the cause above and restart.'); }
     }
+    // Integration access saved in the settings (with secrets) wins over the environment; a change restarts the worker.
+    const stored = await readStoredIntegrations(database.pool, true);
+    config = workerWithStoredIntegrations(environment, stored);
+    integrations = watchIntegrations(database.pool, stored?.revision ?? 0, () => { console.error('Integration settings changed; restarting'); markRestart(); });
     heartbeat = await startWorkerHeartbeat(lock, processing, () => markLost());
     if (config.karakeep) readingList = await registerReadingListWorker(database.db, queue, config.karakeep);
     if (config.fresh) await registerFeedWorker({ db: database.db, pool: database.pool, boss: queue, config: config.fresh, automaticProcessing: Boolean(local) });
     tagCleanup = startTagCleanup(database.pool);
     return {
       lost,
+      restart,
       async close() {
         try {
+          integrations?.close();
           readingList?.close();
           await tagCleanup?.close();
           await manualSources?.close();
@@ -86,6 +99,7 @@ export async function startWorker(config: AppConfig, overrides?: LocalOverrides)
       },
     };
   } catch (error) {
+    integrations?.close();
     readingList?.close();
     heartbeat?.close();
     await tagCleanup?.close();

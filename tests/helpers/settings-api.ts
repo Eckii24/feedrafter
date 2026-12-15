@@ -6,6 +6,13 @@ import { createProcessingState, handleProcessing } from './processing-api';
  * Fake reader and settings API. `custom` runs first and returns true when it handled the request.
  * Returns the state behind the "Verarbeitung" endpoints (limits, usage, import) so a test can change or read it.
  */
+/** Integration access as GET /api/v1/settings/integrations reports it (nothing saved, nothing from the environment). */
+export const integrationStatus = {
+  freshrss: { mode: 'environment', baseUrl: null, email: null, secretSaved: false, active: false, environment: { configured: false, baseUrl: null, email: null } },
+  karakeep: { mode: 'environment', baseUrl: null, secretSaved: false, active: false, environment: { configured: false, baseUrl: null } },
+  restarting: false,
+};
+
 export async function mockSettingsApi(page: Page, custom: (route: Route, path: string, method: string) => Promise<boolean> | boolean = () => false) {
   const processing = createProcessingState();
   await page.route('**/api/v1/**', async route => {
@@ -30,6 +37,8 @@ export async function mockSettingsApi(page: Page, custom: (route: Route, path: s
       '/api/v1/settings/sources': { items: [] },
       '/api/v1/settings/source-permissions': { sources: [], hostRules: [] },
       '/api/v1/settings/summary': { prompt: 'Basis', defaultPrompt: 'Basis' },
+      '/api/v1/settings/formatting': { prompt: 'Formatiere.', defaultPrompt: 'Formatiere.', custom: false, kept: 0.9, keptTranscript: 0.8, added: 0.08, defaults: { kept: 0.9, keptTranscript: 0.8, added: 0.08 } },
+      '/api/v1/settings/integrations': integrationStatus,
     };
     if (method === 'GET' && path in fixed) return route.fulfill({ json: fixed[path] });
     return route.abort();

@@ -20276,6 +20276,470 @@
         }
       }
     },
+    "/api/v1/settings/formatting": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "added": {
+                      "maximum": 0.5,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "custom": {
+                      "description": "false: the built-in instructions",
+                      "type": "boolean"
+                    },
+                    "defaultPrompt": {
+                      "type": "string"
+                    },
+                    "defaults": {
+                      "properties": {
+                        "added": {
+                          "maximum": 0.5,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "kept": {
+                          "maximum": 1,
+                          "minimum": 0.5,
+                          "type": "number"
+                        },
+                        "keptTranscript": {
+                          "maximum": 1,
+                          "minimum": 0.5,
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "kept",
+                        "keptTranscript",
+                        "added"
+                      ],
+                      "type": "object"
+                    },
+                    "kept": {
+                      "maximum": 1,
+                      "minimum": 0.5,
+                      "type": "number"
+                    },
+                    "keptTranscript": {
+                      "maximum": 1,
+                      "minimum": 0.5,
+                      "type": "number"
+                    },
+                    "prompt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "prompt",
+                    "defaultPrompt",
+                    "custom",
+                    "kept",
+                    "keptTranscript",
+                    "added",
+                    "defaults"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      },
+      "put": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "added": {
+                    "maximum": 0.5,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "kept": {
+                    "maximum": 1,
+                    "minimum": 0.5,
+                    "type": "number"
+                  },
+                  "keptTranscript": {
+                    "maximum": 1,
+                    "minimum": 0.5,
+                    "type": "number"
+                  },
+                  "prompt": {
+                    "maxLength": 8000,
+                    "minLength": 1,
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "prompt",
+                  "kept",
+                  "keptTranscript",
+                  "added"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "added": {
+                      "maximum": 0.5,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "custom": {
+                      "description": "false: the built-in instructions",
+                      "type": "boolean"
+                    },
+                    "defaultPrompt": {
+                      "type": "string"
+                    },
+                    "defaults": {
+                      "properties": {
+                        "added": {
+                          "maximum": 0.5,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "kept": {
+                          "maximum": 1,
+                          "minimum": 0.5,
+                          "type": "number"
+                        },
+                        "keptTranscript": {
+                          "maximum": 1,
+                          "minimum": 0.5,
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "kept",
+                        "keptTranscript",
+                        "added"
+                      ],
+                      "type": "object"
+                    },
+                    "kept": {
+                      "maximum": 1,
+                      "minimum": 0.5,
+                      "type": "number"
+                    },
+                    "keptTranscript": {
+                      "maximum": 1,
+                      "minimum": 0.5,
+                      "type": "number"
+                    },
+                    "prompt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "prompt",
+                    "defaultPrompt",
+                    "custom",
+                    "kept",
+                    "keptTranscript",
+                    "added",
+                    "defaults"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/settings/import": {
       "get": {
         "responses": {

@@ -20,7 +20,7 @@ export function ceilingsByBucket(ceilings: LocalCeilings): { automatic: BucketCe
   };
 }
 /** Web configuration: no provider, FreshRSS or Karakeep secrets; enablement flags only. `localCeilings` is set when local processing is enabled (display only). */
-export interface ServeConfig extends Base { fresh?: { baseUrl: string; email: string }; karakeepEnabled: boolean; localProcessingEnabled: boolean; localCeilings?: LocalCeilings }
+export interface ServeConfig extends Base { fresh?: { baseUrl: string; email: string }; karakeepEnabled: boolean; /** Display only (not a secret). */ karakeepBaseUrl?: string; localProcessingEnabled: boolean; localCeilings?: LocalCeilings }
 
 function value(env: NodeJS.ProcessEnv, name: string, fallback?: string): string {
   const v = env[name] ?? fallback;
@@ -67,6 +67,13 @@ function parseBase(env: NodeJS.ProcessEnv): Base {
   }
   return { databaseUrl, origin, ...(extraOrigins.length ? { extraOrigins } : {}), host, port: Number(portText), trustedProxies };
 }
+/** A FreshRSS Google Reader API URL: http(s), no credentials, query or fragment, ending in /api/greader.php. */
+export function validFreshBaseUrl(baseUrl: string): boolean {
+  let url: URL;
+  try { url = new URL(baseUrl); } catch { return false; }
+  return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash && url.pathname.replace(/\/$/, '').endsWith('/api/greader.php');
+}
+
 /** Endpoint and account only; the password is a worker secret. */
 function parseFreshEndpoint(env: NodeJS.ProcessEnv): { baseUrl: string; email: string } | undefined {
   if (!flag(env, 'FRESHRSS_ENABLED')) {
@@ -74,8 +81,7 @@ function parseFreshEndpoint(env: NodeJS.ProcessEnv): { baseUrl: string; email: s
     return undefined;
   }
   const baseUrl = value(env, 'FRESHRSS_BASE_URL');
-  const url = new URL(baseUrl);
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || !url.pathname.replace(/\/$/, '').endsWith('/api/greader.php')) throw new Error('Invalid FRESHRSS_BASE_URL');
+  if (!validFreshBaseUrl(baseUrl)) throw new Error('Invalid FRESHRSS_BASE_URL');
   return { baseUrl, email: value(env, 'FRESHRSS_EMAIL') };
 }
 function readFreshPassword(env: NodeJS.ProcessEnv): string {
@@ -93,7 +99,8 @@ export function loadServeConfig(env: NodeJS.ProcessEnv): ServeConfig {
   const fresh = parseFreshEndpoint(env);
   const karakeepEnabled = flag(env, 'KARAKEEP_ENABLED');
   const localProcessingEnabled = flag(env, 'LOCAL_PROCESSING_ENABLED');
-  return { ...parseBase(env), ...(fresh ? { fresh } : {}), karakeepEnabled, localProcessingEnabled, ...(localProcessingEnabled ? { localCeilings: parseCeilings(env) } : {}) };
+  const karakeepBaseUrl = env.KARAKEEP_BASE_URL?.trim();
+  return { ...parseBase(env), ...(fresh ? { fresh } : {}), karakeepEnabled, ...(karakeepEnabled && karakeepBaseUrl ? { karakeepBaseUrl } : {}), localProcessingEnabled, ...(localProcessingEnabled ? { localCeilings: parseCeilings(env) } : {}) };
 }
 
 /**

@@ -1,4 +1,5 @@
 import { PgBoss } from 'pg-boss';
+import { readStoredIntegrations, workerWithStoredIntegrations } from './kernel/config/integrations.js';
 import { loadConfig, loadServeConfig } from './kernel/config/config.js';
 import { buildApplication } from './serve.js';
 import { createDatabase } from './kernel/db/client.js';
@@ -14,7 +15,7 @@ const commands = ['serve', 'worker', 'migrate', 'import-karakeep'] as const;
  * Stops once on signal or on loss of the worker lock; a second signal is ignored while stopping.
  * Loss of the lock is a failure (exit 1) so the container restart policy starts a fresh worker.
  */
-function onStop(close: () => Promise<void>, lost?: Promise<void>) {
+function onStop(close: () => Promise<void>, lost?: Promise<void>, restart?: Promise<void>) {
   let stopping = false;
   const stop = () => {
     if (stopping) return;
@@ -26,6 +27,8 @@ function onStop(close: () => Promise<void>, lost?: Promise<void>) {
   process.once('SIGINT', stop); process.once('SIGTERM', stop);
   // Loss during a normal shutdown (the unlock query can fail then) is not a failure.
   void lost?.then(() => { if (!stopping) process.exitCode = 1; stop(); });
+  // Saved integration access changed: a clean stop; the container restart policy starts the process with it.
+  void restart?.then(() => stop());
 }
 
 async function main() {
@@ -45,10 +48,11 @@ async function main() {
   }
   if (command === 'import-karakeep') {
     // One-time takeover of the active Karakeep bookmarks; uses the worker's Karakeep configuration.
-    const config = loadConfig(process.env);
-    if (!config.karakeep) throw new Error('Karakeep is not configured');
-    const database = createDatabase(config.databaseUrl);
+    const environment = loadConfig(process.env);
+    const database = createDatabase(environment.databaseUrl);
     try {
+      const config = workerWithStoredIntegrations(environment, await readStoredIntegrations(database.pool, true));
+      if (!config.karakeep) throw new Error('Karakeep is not configured');
       const report = await importActiveKarakeepBookmarks(database.db, new KarakeepClient(config.karakeep));
       // Like any new bookmark: ask for the text now; formatting and the summary follow in the worker.
       for (const articleId of report.articleIds) await prepareBookmarkedArticle({ db: database.db }, articleId);
@@ -62,13 +66,13 @@ async function main() {
   }
   if (command === 'worker') {
     const worker = await startWorker(loadConfig(process.env));
-    onStop(() => worker.close(), worker.lost);
+    onStop(() => worker.close(), worker.lost, worker.restart);
     return;
   }
   const config = loadServeConfig(process.env);
   const application = await buildApplication(config);
   try { await application.app.listen({ host: config.host, port: config.port }); }
   catch (error) { await application.close(); throw error; }
-  onStop(() => application.close());
+  onStop(() => application.close(), undefined, application.restart);
 }
 main().catch(() => { console.error('Application failed'); process.exitCode = 1; });

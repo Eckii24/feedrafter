@@ -7,6 +7,7 @@ import type pg from 'pg';
 import type { Database } from '../../../kernel/db/client.js';
 import { registerBudgetRoutes, type BucketCeilings } from './budgets.js';
 import { registerModelRoutes } from './models.js';
+import { registerIntegrationRoutes, type IntegrationStatus } from './integrations.js';
 import { notFound, type EventHub } from '../../../kernel/http/plumbing.js';
 import { commonResponses, idParams, nullableString, runDto, runSchema, uuid } from '../../../kernel/http/schemas.js';
 import { databaseReady, workerProcessing } from '../infra/health-store.js';
@@ -17,6 +18,8 @@ export type SystemRouteDependencies = {
   serverCeilings?: BucketCeilings;
   /** False when the worker runs without local processing; absent means true. */
   localProcessingEnabled?: boolean;
+  /** Integration access the processes started with (no secrets) and the saved revision at start; absent in tests. */
+  integrations?: IntegrationStatus; integrationRevision?: number;
 };
 
 /** OpenAPI document, health, budgets and model roles, worker activity, task status and the live event stream. */
@@ -29,6 +32,7 @@ export function registerSystemRoutes(app: FastifyInstance, deps: SystemRouteDepe
     try { if (await databaseReady(deps.pool, migrationVersion)) return { status: 'ok' }; } catch { /* reported as not ready */ }
     return reply.code(503).send({ error: { code: 'NOT_READY', message: 'Not ready', requestId: req.id } });
   });
+  if (deps.integrations) registerIntegrationRoutes(app, { pool: deps.pool, integrations: deps.integrations, startRevision: deps.integrationRevision ?? 0 }, () => broadcast('settings.changed', 'integrations'));
   registerBudgetRoutes(app, { usage: new UsageStore(deps.db), ...(deps.serverCeilings ? { ceilings: deps.serverCeilings } : {}), changed: id => broadcast('settings.changed', id) });
   registerModelRoutes(app, { catalog, runtime: async () => ({ workerRefused: await workerProcessing(deps.pool) === 'refused', summariesMissing: summariesMissing() }), ...(deps.localProcessingEnabled === undefined ? {} : { processingEnabled: deps.localProcessingEnabled }), changed: id => broadcast('settings.changed', id) });
   // Worker liveness, latest import run, task counts and the active/recently failed task list (max 50).
