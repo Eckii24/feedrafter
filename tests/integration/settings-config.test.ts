@@ -3,7 +3,8 @@ import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import { defaultFormattingPrompt } from '../../src/shared/formatting.js';
-import { readStoredIntegrations, workerWithStoredIntegrations, serveWithStoredIntegrations } from '../../src/server/kernel/config/integrations.js';
+import { generateKeyPairSync } from 'node:crypto';
+import { openStoredIntegrations, publishIntegrationKey, readStoredIntegrations, workerWithStoredIntegrations, serveWithStoredIntegrations } from '../../src/server/kernel/config/integrations.js';
 import type { AppConfig, ServeConfig } from '../../src/server/kernel/config/config.js';
 
 it('formatting instructions and thresholds are editable and resettable; invalid values are refused', async () => {
@@ -34,7 +35,12 @@ it('integration access: secrets are write-only and kept when left empty; the sav
     const req = (method: 'GET' | 'PUT', url: string, payload?: object) => app.inject({ method, url, headers: { host: 'localhost:3000' }, ...(payload ? { payload } : {}) });
     try {
       const initial = (await req('GET', '/api/v1/settings/integrations')).json();
-      expect(initial).toMatchObject({ restarting: false, freshrss: { mode: 'environment', secretSaved: false, active: true, environment: { configured: true, baseUrl: 'http://env/api/greader.php' } }, karakeep: { mode: 'environment', active: false } });
+      expect(initial).toMatchObject({ sealing: false, restarting: false, freshrss: { mode: 'environment', secretSaved: false, active: true, environment: { configured: true, baseUrl: 'http://env/api/greader.php' } }, karakeep: { mode: 'environment', active: false } });
+      // Without the worker's key no secret can be saved.
+      expect((await req('PUT', '/api/v1/settings/integrations/karakeep', { mode: 'settings', baseUrl: 'https://kk.example', token: 'secret-token' })).json().error.message).toMatch(/Schlüssel/);
+      const { privateKey } = generateKeyPairSync('x25519');
+      await publishIntegrationKey(pool, privateKey);
+      expect((await req('GET', '/api/v1/settings/integrations')).json()).toMatchObject({ sealing: true, restarting: false });
       // Own access needs a secret the first time and a valid format.
       expect((await req('PUT', '/api/v1/settings/integrations/karakeep', { mode: 'settings', baseUrl: 'https://kk.example' })).statusCode).toBe(400);
       expect((await req('PUT', '/api/v1/settings/integrations/karakeep', { mode: 'settings', baseUrl: 'https://kk.example/path', token: 'abc' })).statusCode).toBe(400);
@@ -47,7 +53,12 @@ it('integration access: secrets are write-only and kept when left empty; the sav
       expect((await req('PUT', '/api/v1/settings/integrations/karakeep', { mode: 'settings', baseUrl: 'https://kk2.example' })).statusCode).toBe(200);
       expect((await req('PUT', '/api/v1/settings/integrations/freshrss', { mode: 'off' })).statusCode).toBe(200);
 
-      const withSecrets = await readStoredIntegrations(pool, true);
+      const sealed = await readStoredIntegrations(pool, true);
+      // Only the sealed value reaches the database; the worker's key opens it, another key does not.
+      expect(sealed!.karakeep_token).toMatch(/^v1\./);
+      expect(JSON.stringify(sealed)).not.toContain('secret-token');
+      expect(openStoredIntegrations(sealed, generateKeyPairSync('x25519').privateKey)).toMatchObject({ karakeep_enabled: null, karakeep_token: null });
+      const withSecrets = openStoredIntegrations(sealed, privateKey);
       expect(withSecrets).toMatchObject({ karakeep_enabled: true, karakeep_base_url: 'https://kk2.example', karakeep_token: 'secret-token', freshrss_enabled: false, revision: 3 });
       expect(await readStoredIntegrations(pool, false)).not.toHaveProperty('karakeep_token');
       const worker = workerWithStoredIntegrations({ databaseUrl: 'x', fresh: { baseUrl: 'http://env/api/greader.php', email: 'env', password: 'p' } } as AppConfig, withSecrets);
@@ -56,9 +67,10 @@ it('integration access: secrets are write-only and kept when left empty; the sav
       const serve = serveWithStoredIntegrations({ databaseUrl: 'x', karakeepEnabled: false, fresh: { baseUrl: 'http://env/api/greader.php', email: 'env' } } as ServeConfig, withSecrets);
       expect(serve).toMatchObject({ karakeepEnabled: true, karakeepBaseUrl: 'https://kk2.example' });
       expect(serve.fresh).toBeUndefined();
-      // Back to the environment.
-      await req('PUT', '/api/v1/settings/integrations/karakeep', { mode: 'environment' });
-      expect(workerWithStoredIntegrations({ databaseUrl: 'x' } as AppConfig, await readStoredIntegrations(pool, true)).karakeep).toBeUndefined();
+      // A new worker key drops the secrets sealed to the old one; own access falls back to the environment.
+      await publishIntegrationKey(pool, generateKeyPairSync('x25519').privateKey);
+      expect(await readStoredIntegrations(pool, true)).toMatchObject({ karakeep_enabled: null, karakeep_token: null, freshrss_enabled: false, revision: 4 });
+      expect((await req('GET', '/api/v1/settings/integrations')).json()).toMatchObject({ karakeep: { mode: 'environment', secretSaved: false } });
     } finally { await app.close(); }
   } finally { await database.dispose(); }
 });

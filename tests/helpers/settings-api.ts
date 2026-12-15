@@ -10,6 +10,7 @@ import { createProcessingState, handleProcessing } from './processing-api';
 export const integrationStatus = {
   freshrss: { mode: 'environment', baseUrl: null, email: null, secretSaved: false, active: false, environment: { configured: false, baseUrl: null, email: null } },
   karakeep: { mode: 'environment', baseUrl: null, secretSaved: false, active: false, environment: { configured: false, baseUrl: null } },
+  sealing: true,
   restarting: false,
 };
 

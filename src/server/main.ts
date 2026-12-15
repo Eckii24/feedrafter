@@ -1,5 +1,7 @@
 import { PgBoss } from 'pg-boss';
-import { readStoredIntegrations, workerWithStoredIntegrations } from './kernel/config/integrations.js';
+import { existsSync } from 'node:fs';
+import { openStoredIntegrations, readStoredIntegrations, workerWithStoredIntegrations } from './kernel/config/integrations.js';
+import { loadOrCreateIntegrationKey } from './kernel/config/integration-crypto.js';
 import { loadConfig, loadServeConfig } from './kernel/config/config.js';
 import { buildApplication } from './serve.js';
 import { createDatabase } from './kernel/db/client.js';
@@ -51,7 +53,10 @@ async function main() {
     const environment = loadConfig(process.env);
     const database = createDatabase(environment.databaseUrl);
     try {
-      const config = workerWithStoredIntegrations(environment, await readStoredIntegrations(database.pool, true));
+      // Saved access only with the worker's existing key (never created here); else the environment.
+      let key;
+      try { key = environment.integrationKeyFile && existsSync(environment.integrationKeyFile) ? loadOrCreateIntegrationKey(environment.integrationKeyFile) : undefined; } catch { key = undefined; }
+      const config = workerWithStoredIntegrations(environment, openStoredIntegrations(await readStoredIntegrations(database.pool, true), key));
       if (!config.karakeep) throw new Error('Karakeep is not configured');
       const report = await importActiveKarakeepBookmarks(database.db, new KarakeepClient(config.karakeep));
       // Like any new bookmark: ask for the text now; formatting and the summary follow in the worker.

@@ -6,7 +6,9 @@ import type { BucketCeiling } from '../ai/usage.js';
 /** `extraOrigins`: further exact browser origins accepted besides `origin` (APP_EXTRA_ORIGINS), e.g. an SSH tunnel. */
 type Base = { databaseUrl: string; origin: string; extraOrigins?: string[]; host: string; port: number; trustedProxies: string[] };
 /** Worker configuration including secrets. Only the worker process loads this. */
-export interface AppConfig extends Base { fresh?: { baseUrl: string; email: string; password: string }; karakeep?: { baseUrl: string; token: string }; localProcessing?: LocalCeilings & { typesafeKey: string } }
+export interface AppConfig extends Base { fresh?: { baseUrl: string; email: string; password: string }; karakeep?: { baseUrl: string; token: string }; localProcessing?: LocalCeilings & { typesafeKey: string };
+  /** Private key that opens integration secrets saved in the settings (worker only); absent: saved secrets are not used. */
+  integrationKeyFile?: string }
 /**
  * Optional emergency ceilings from LOCAL_CLASSIFIER_CONCURRENCY, LOCAL_AUTOMATIC_DAILY and LOCAL_AUTOMATIC_CONCURRENCY.
  * Unset or empty means the server adds no ceiling and the budget saved in the settings UI alone applies.
@@ -149,5 +151,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     if (env.LOCAL_CLASSIFIER_DAILY?.trim()) console.error('LOCAL_CLASSIFIER_DAILY is no longer applied: TypeSafe/JEV has no daily request cap. Remove it from the environment.');
     localProcessing = { ...parseCeilings(env), typesafeKey };
   }
-  return { ...base, ...(fresh ? { fresh } : {}), ...(karakeep ? { karakeep } : {}), ...(localProcessing ? { localProcessing } : {}) };
+  // Private key for integration secrets saved in the settings; created on first worker start.
+  const integrationKeyFile = env.INTEGRATION_KEY_FILE?.trim() || '/data/integration-key.pem';
+  if (!isAbsolute(integrationKeyFile)) throw new Error('Invalid INTEGRATION_KEY_FILE');
+  return { ...base, ...(fresh ? { fresh } : {}), ...(karakeep ? { karakeep } : {}), ...(localProcessing ? { localProcessing } : {}), integrationKeyFile };
 }

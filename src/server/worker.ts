@@ -2,7 +2,8 @@ import { PgBoss } from 'pg-boss';
 import type pg from 'pg';
 import { registerFeedWorker, startManualSourceWorker } from './modules/feeds/index.js';
 import { createPublicWeb } from './kernel/net/request.js';
-import { readStoredIntegrations, watchIntegrations, workerWithStoredIntegrations } from './kernel/config/integrations.js';
+import { openStoredIntegrations, publishIntegrationKey, readStoredIntegrations, watchIntegrations, workerWithStoredIntegrations } from './kernel/config/integrations.js';
+import { loadOrCreateIntegrationKey } from './kernel/config/integration-crypto.js';
 import { registerReadingListWorker } from './modules/reading-list/index.js';
 import { createDatabase } from './kernel/db/client.js';
 import { startTagCleanup } from './modules/catalog/index.js';
@@ -72,8 +73,13 @@ export async function startWorker(environment: AppConfig, overrides?: LocalOverr
       } catch { console.error('Local processing disabled for this run; imports and Karakeep keep running. Fix the cause above and restart.'); }
     }
     // Integration access saved in the settings (with secrets) wins over the environment; a change restarts the worker.
+    let integrationKey;
+    if (environment.integrationKeyFile) {
+      try { integrationKey = loadOrCreateIntegrationKey(environment.integrationKeyFile); await publishIntegrationKey(database.pool, integrationKey); }
+      catch { console.error('Integration key unavailable: saved integration secrets are not used and new ones cannot be saved'); integrationKey = undefined; }
+    }
     const stored = await readStoredIntegrations(database.pool, true);
-    config = workerWithStoredIntegrations(environment, stored);
+    config = workerWithStoredIntegrations(environment, openStoredIntegrations(stored, integrationKey));
     integrations = watchIntegrations(database.pool, stored?.revision ?? 0, () => { console.error('Integration settings changed; restarting'); markRestart(); });
     heartbeat = await startWorkerHeartbeat(lock, processing, () => markLost());
     if (config.karakeep) readingList = await registerReadingListWorker(database.db, queue, config.karakeep);

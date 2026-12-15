@@ -6,7 +6,7 @@ import { NoteText, primary, secondary, type Note } from './settings-ui';
 type Mode = 'environment' | 'off' | 'settings';
 type Integration = { mode: Mode; baseUrl: string | null; email?: string | null; secretSaved: boolean; active: boolean;
   environment: { configured: boolean; baseUrl: string | null; email?: string | null } };
-type Status = { freshrss: Integration; karakeep: Integration; restarting: boolean };
+type Status = { freshrss: Integration; karakeep: Integration; sealing: boolean; restarting: boolean };
 type Draft = { mode: Mode; baseUrl: string; email: string; secret: string };
 type Kind = 'freshrss' | 'karakeep';
 
@@ -32,16 +32,17 @@ export function IntegrationSettings({ online }: { online: boolean }) {
   return <section aria-labelledby="integration-settings" className="space-y-4">
     <div>
       <h2 id="integration-settings" className="text-lg font-semibold">Integrationen</h2>
-      <p className="mt-1 text-sm text-slate-600">Zugänge zu FreshRSS und Karakeep. „Aus Installation“ nutzt die Umgebungsvariablen des Servers. Gespeicherte Passwörter und Tokens werden nie wieder angezeigt; nach dem Speichern starten App und Hintergrunddienst neu (wenige Sekunden).</p>
+      <p className="mt-1 text-sm text-slate-600">Zugänge zu FreshRSS und Karakeep. „Aus Installation“ nutzt die Umgebungsvariablen des Servers. Passwörter und Tokens werden verschlüsselt gespeichert, sodass nur der Hintergrunddienst sie lesen kann, und nie wieder angezeigt; nach dem Speichern starten App und Hintergrunddienst neu (wenige Sekunden).</p>
     </div>
     {!status && <p className="text-sm text-slate-600">{error ? 'Integrationen konnten nicht geladen werden.' : online ? 'Integrationen werden geladen…' : 'Offline nicht verfügbar.'}</p>}
     {error && <button type="button" disabled={!online} onClick={() => void load()} className={secondary}>Erneut laden</button>}
+    {status && !status.sealing && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Der Hintergrunddienst hat noch keinen Schlüssel bereitgestellt. Neue Passwörter und Tokens lassen sich erst speichern, wenn er läuft.</p>}
     {status?.restarting && <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Neue Zugänge gespeichert – App und Hintergrunddienst starten neu …</p>}
-    {status && (['freshrss', 'karakeep'] as const).map(kind => <IntegrationForm key={kind} kind={kind} value={status[kind]} online={online} onSaved={setStatus} />)}
+    {status && (['freshrss', 'karakeep'] as const).map(kind => <IntegrationForm key={kind} kind={kind} value={status[kind]} sealing={status.sealing} online={online} onSaved={setStatus} />)}
   </section>;
 }
 
-function IntegrationForm({ kind, value, online, onSaved }: { kind: Kind; value: Integration; online: boolean; onSaved(status: Status): void }) {
+function IntegrationForm({ kind, value, sealing, online, onSaved }: { kind: Kind; value: Integration; sealing: boolean; online: boolean; onSaved(status: Status): void }) {
   const [draft, setDraft] = useState<Draft>(() => toDraft(value));
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
@@ -51,7 +52,7 @@ function IntegrationForm({ kind, value, online, onSaved }: { kind: Kind; value: 
   const m = meta[kind];
   const id = (name: string) => `${kind}-${name}`;
   const own = draft.mode === 'settings';
-  const complete = !own || (draft.baseUrl.trim() !== '' && (kind === 'karakeep' || draft.email.trim() !== '') && (draft.secret !== '' || value.secretSaved));
+  const complete = !own || (draft.baseUrl.trim() !== '' && (kind === 'karakeep' || draft.email.trim() !== '') && (draft.secret !== '' ? sealing : value.secretSaved));
   async function save() {
     if (!online || saving || !changed || !complete) return;
     setSaving(true); setNote(null);

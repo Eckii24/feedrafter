@@ -189,8 +189,9 @@ export const manualPageMetadata = pgTable("manual_page_metadata", {
 
 /**
  * Integration access saved in the settings (singleton). Per integration `*_enabled` null leaves it to the environment,
- * false turns it off, true uses the saved endpoint and secret. Secrets are written by the web process but only ever
- * read by the worker; `revision` changes on every save, and both processes restart to pick it up.
+ * false turns it off, true uses the saved endpoint and secret. Secrets are sealed to `public_key` (the worker's X25519
+ * key, its private half only in the worker's data volume): the web process seals, only the worker can open.
+ * `revision` changes on every save, and both processes restart to pick it up.
  */
 export const integrationSettings = pgTable("integration_settings", {
   id: integer().primaryKey().default(1),
@@ -201,11 +202,13 @@ export const integrationSettings = pgTable("integration_settings", {
   karakeepEnabled: boolean("karakeep_enabled"),
   karakeepBaseUrl: text("karakeep_base_url"),
   karakeepToken: text("karakeep_token"),
+  publicKey: text("public_key"),
   revision: integer().notNull().default(0),
   updatedAt: time("updated_at").notNull().defaultNow(),
 }, (t) => [
   check("integration_singleton", sql`${t.id} = 1`),
   check("integration_freshrss_complete", sql`${t.freshrssEnabled} is not true or (${t.freshrssBaseUrl} is not null and ${t.freshrssEmail} is not null and ${t.freshrssPassword} is not null)`),
   check("integration_karakeep_complete", sql`${t.karakeepEnabled} is not true or (${t.karakeepBaseUrl} is not null and ${t.karakeepToken} is not null)`),
-  check("integration_sizes", sql`coalesce(length(${t.freshrssBaseUrl}), 0) <= 2000 and coalesce(length(${t.freshrssEmail}), 0) <= 320 and coalesce(length(${t.freshrssPassword}), 0) <= 1000 and coalesce(length(${t.karakeepBaseUrl}), 0) <= 2000 and coalesce(length(${t.karakeepToken}), 0) <= 4000`),
+  check("integration_sizes", sql`coalesce(length(${t.freshrssBaseUrl}), 0) <= 2000 and coalesce(length(${t.freshrssEmail}), 0) <= 320 and coalesce(length(${t.freshrssPassword}), 0) <= 2000 and coalesce(length(${t.karakeepBaseUrl}), 0) <= 2000 and coalesce(length(${t.karakeepToken}), 0) <= 6000 and coalesce(length(${t.publicKey}), 0) <= 1000`),
+  check("integration_sealed", sql`(${t.freshrssPassword} is null or ${t.freshrssPassword} like 'v1.%') and (${t.karakeepToken} is null or ${t.karakeepToken} like 'v1.%')`),
 ]);
