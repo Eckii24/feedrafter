@@ -32,7 +32,7 @@ export function sharedUrl(value: string | string[]): string {
   for (const text of Array.isArray(value) ? value : [value]) {
     const trimmed = text.trim();
     if (/^https?:\/\/\S+$/i.test(trimmed)) return trimmed;
-    const found = trimmed.match(/https?:\/\/[^\s<>"'\]\)]+/i)?.[0];
+    const found = trimmed.match(/https?:\/\/[^\s<>"'\])]+/i)?.[0];
     if (found) return found.replace(/[.,;:!?]+$/, '');
   }
   return Array.isArray(value) ? value[0] ?? '' : value;

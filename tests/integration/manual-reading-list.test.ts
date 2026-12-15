@@ -42,7 +42,7 @@ it('saves one manual article, membership and prepare intent even for concurrent 
     const headers = { host: 'localhost:3000' };
     try {
       const save = (url: unknown) => app.inject({ method: 'POST', url: '/api/v1/reading-list/urls', headers, payload: { url } });
-      for (const invalid of ['http://127.1', 'https://@example.org/a', 'https:example.org', ['https://example.org/a']]) {
+      for (const invalid of ['http://127.1', 'https://@example.org/a', 'https:example.org', ['kein link'], { href: 'https://example.org/a' }]) {
         expect((await save(invalid)).statusCode).toBe(400);
       }
       const results = await Promise.all(['HTTPS://EXAMPLE.ORG:443/a#one', 'https://example.org/a#two', 'https://example.org/a'].map(save));
