@@ -12,7 +12,7 @@ import { ExpandedArticle } from './features/reader/ExpandedArticle';
 import { BulkBar } from './features/reader/BulkBar';
 import { useGroupedList } from './features/reader/grouped';
 import { GroupedList, useCollapsedGroups } from './features/reader/GroupedList';
-import { ListChecksIcon, RefreshIcon } from './lib/icons';
+import { ListChecksIcon, RefreshIcon, SlidersIcon } from './lib/icons';
 import { pullThreshold, usePullToRefresh } from './features/reader/pull';
 import { ReaderHeader } from './features/reader/ReaderHeader';
 import { SettingsPage, settingsTabFromHash, type SettingsTab } from './features/settings/SettingsPage';
@@ -429,8 +429,6 @@ export default function App() {
     onSelect: selectView,
     onEdit: () => setEditRequest(current => ({ n: current.n + 1, focus: 'view-name' })),
     onNew: () => setEditRequest(current => ({ n: current.n + 1, focus: 'new-view-name' })),
-    onFilter: () => { if (filterOpen) setFilterOpen(false); else setEditRequest(current => ({ n: current.n + 1, focus: 'filter-sort' })); },
-    filterOpen, filterCount,
   };
   const pager = 'inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 bg-surface px-3 font-medium disabled:opacity-50';
   return <div className="min-h-screen bg-slate-100 text-slate-900">
@@ -459,10 +457,16 @@ export default function App() {
             {(listLoading || (online && !defaultsApplied)) && <span role="status" className="text-sm text-slate-500">Lädt…</span>}
             {grouping && visibleGroups.length > 1 && <button type="button" onClick={() => collapsedGroups.setAll(visibleGroups.map(group => group.key), !allCollapsed)}
               className="min-h-11 rounded-lg px-2 text-sm font-medium text-brand-800 hover:bg-brand-50 sm:min-h-8">{allCollapsed ? 'Alle ausklappen' : 'Alle einklappen'}</button>}
-            {shown.length > 0 && <button type="button" onClick={() => selecting ? stopSelecting() : startSelecting()}
+            <button type="button" id="list-filter" aria-label={filterCount ? `Filter ${filterCount}` : 'Filter'} aria-expanded={filterOpen} aria-controls="filter-panel"
+              title={`Filter, Sortierung und Gruppierung${filterCount ? ` (${filterCount} aktiv)` : ''}`}
+              onClick={() => { if (filterOpen) setFilterOpen(false); else setEditRequest(current => ({ n: current.n + 1, focus: 'filter-sort' })); }}
+              className={`relative grid size-11 place-items-center rounded-lg sm:size-9 ${filterOpen ? 'bg-brand-100 text-brand-900' : 'text-brand-800 hover:bg-brand-50'}`}>
+              <SlidersIcon />{filterCount > 0 && <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[0.65rem] font-semibold leading-4 text-white">{filterCount}</span>}
+            </button>
+            {shown.length > 0 && <button type="button" onClick={() => selecting ? stopSelecting() : startSelecting()} aria-label={selecting ? 'Fertig' : 'Auswählen'} aria-pressed={selecting}
               title={selecting ? 'Auswahlmodus beenden' : 'Mehrere Artikel auswählen'}
-              className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium sm:min-h-9 ${selecting ? 'bg-primary text-white hover:bg-primary-hover' : 'text-brand-800 hover:bg-brand-50'}`}>
-              <ListChecksIcon />{selecting ? 'Fertig' : 'Auswählen'}
+              className={`grid size-11 place-items-center rounded-lg sm:size-9 ${selecting ? 'bg-primary text-white hover:bg-primary-hover' : 'text-brand-800 hover:bg-brand-50'}`}>
+              <ListChecksIcon />
             </button>}
           </div>
         </div>

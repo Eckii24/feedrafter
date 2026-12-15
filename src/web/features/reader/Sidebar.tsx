@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { PencilIcon, SlidersIcon } from '../../lib/icons';
+import { PencilIcon } from '../../lib/icons';
 import type { ReaderView } from './filters';
 
 type Props = {
@@ -9,14 +9,12 @@ type Props = {
   onSelect(view: ReaderView): void;
   /** Opens the filter panel to edit the active view, or to save the current filters as a new view. */
   onEdit(): void; onNew(): void;
-  /** Opens or closes the filter panel (sorting, grouping, conditions); `filterCount` active filters. */
-  onFilter(): void; filterOpen: boolean; filterCount: number;
 };
 
 const count = (n: number | null | undefined) => n === null || n === undefined ? '' : n > 999 ? '999+' : String(n);
 
 /** Saved views as a list with article counts, the active one marked; "+ Hinzufügen" on top. */
-function SidebarContent({ views, activeId, counts, online, add, onSelect, onEdit, onNew, onFilter, filterOpen, filterCount }: Props) {
+function SidebarContent({ views, activeId, counts, online, add, onSelect, onEdit, onNew }: Props) {
   return <div className="space-y-4">
     {add}
     <section aria-labelledby="sidebar-views-heading" className="space-y-1">
@@ -25,10 +23,6 @@ function SidebarContent({ views, activeId, counts, online, add, onSelect, onEdit
         <button type="button" onClick={onNew} disabled={!online} title="Aktuelle Filter als neue Ansicht speichern"
           className="min-h-11 rounded-lg px-2 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50 sm:min-h-8">＋ Neu</button>
       </div>
-      <button type="button" id="sidebar-filter" aria-expanded={filterOpen} aria-controls="filter-panel" onClick={onFilter} title="Filter, Sortierung und Gruppierung"
-        className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm font-medium sm:min-h-9 ${filterOpen ? 'bg-brand-100 text-brand-900' : 'text-brand-800 hover:bg-slate-200/60'}`}>
-        <SlidersIcon />Filter{filterCount > 0 && <span className="ml-auto rounded-full bg-primary px-1.5 text-xs text-white">{filterCount}</span>}
-      </button>
       {views.length > 0 && <div role="group" aria-label="Ansichten" className="flex flex-col gap-0.5">
         {views.map(view => {
           const active = view.id === activeId;
@@ -94,7 +88,7 @@ export function SidebarDrawer({ open, drag, onClose, ...props }: Props & { open:
       <div className="mb-2 flex justify-end">
         <button type="button" aria-label="Listen schließen" onClick={onClose} className="grid size-11 place-items-center rounded-lg text-slate-600 hover:bg-slate-200"><span aria-hidden="true">×</span></button>
       </div>
-      <SidebarContent {...props} onSelect={view => { props.onSelect(view); onClose(); }} onEdit={() => { onClose(); props.onEdit(); }} onNew={() => { onClose(); props.onNew(); }} onFilter={() => { onClose(); props.onFilter(); }} />
+      <SidebarContent {...props} onSelect={view => { props.onSelect(view); onClose(); }} onEdit={() => { onClose(); props.onEdit(); }} onNew={() => { onClose(); props.onNew(); }} />
     </div>
   </div>;
 }

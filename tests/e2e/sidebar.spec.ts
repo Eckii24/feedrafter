@@ -39,14 +39,14 @@ test('phone: the lists drawer opens from the header, chooses a view, closes on E
   await drawer.getByRole('button', { name: 'Gelesen', exact: true }).click();
   await expect(drawer).toHaveCount(0);
   await expect(page.locator('li[data-article-id]')).toHaveCount(1);
-  // The list's toolbar keeps only the read toggle and the search; filters open from the drawer.
-  await expect(page.getByRole('button', { name: /^Filter/ })).toHaveCount(0);
-  await opener.click();
-  await drawer.getByRole('button', { name: /^Filter/ }).click();
-  await expect(drawer).toHaveCount(0);
+  // Filter and select are icon buttons above the list, on phones too.
+  const filter = page.getByRole('button', { name: /^Filter( \d+)?$/ });
+  await expect(filter).toHaveText('');
+  await expect(page.getByRole('button', { name: 'Auswählen', exact: true })).toHaveText('');
+  await filter.click();
   await expect(page.locator('#filter-panel').getByLabel('Sortierung')).toBeFocused();
   await page.locator('#filter-panel').getByRole('button', { name: 'Fertig' }).click();
-  await expect(opener).toBeFocused();
+  await expect(filter).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 

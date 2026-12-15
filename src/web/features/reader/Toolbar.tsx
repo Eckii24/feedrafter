@@ -132,9 +132,9 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
       </label>
       <FilterConditions filters={filters} sources={sources} tags={tags} categories={categories} scores={scores} onChange={onChange} />
       <div className="col-span-2 flex justify-end gap-2 sm:col-span-4">
-        <button type="button" aria-controls="filter-panel" onClick={() => { onChange(snapshot.current); onOpenChange(false); const filter = document.getElementById('sidebar-filter'); (filter?.getClientRects().length ? filter : document.getElementById('nav-lists'))?.focus({ preventScroll: true }); }}
+        <button type="button" aria-controls="filter-panel" onClick={() => { onChange(snapshot.current); onOpenChange(false); document.getElementById('list-filter')?.focus({ preventScroll: true }); }}
           className="min-h-11 rounded-lg border border-slate-300 bg-surface px-4 text-sm font-medium text-slate-800 hover:bg-slate-50 sm:min-h-9">Abbrechen</button>
-        <button type="button" aria-controls="filter-panel" onClick={() => { onOpenChange(false); const filter = document.getElementById('sidebar-filter'); (filter?.getClientRects().length ? filter : document.getElementById('nav-lists'))?.focus({ preventScroll: true }); }}
+        <button type="button" aria-controls="filter-panel" onClick={() => { onOpenChange(false); document.getElementById('list-filter')?.focus({ preventScroll: true }); }}
           className="min-h-11 rounded-lg bg-primary px-4 text-sm font-medium text-white hover:bg-primary-hover sm:min-h-9">Fertig</button>
       </div>
     </div>}
