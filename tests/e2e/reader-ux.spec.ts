@@ -939,8 +939,8 @@ test('one button at the start of the filter chips resets every active filter', a
   await page.goto(`/?read=all&kind=article&tag=${uuid(201)},${uuid(202)}&summary=with`);
   const chips = page.getByRole('list', { name: 'Aktive Filter' });
   const reset = page.getByRole('button', { name: 'Alle Filter zurücksetzen' });
-  // Status, kind, two tags and summary: no view matches, so the status has a chip too. The reset comes first.
-  await expect(chips.getByRole('button')).toHaveCount(5);
+  // Kind, two tags and summary (read/unread shows in the letter toggles). The reset comes first and also returns to unread.
+  await expect(chips.getByRole('button')).toHaveCount(4);
   expect(await reset.evaluate((node, list) => !!(node.compareDocumentPosition(list!) & Node.DOCUMENT_POSITION_FOLLOWING), await chips.elementHandle())).toBe(true);
   await reset.click();
   await expect(chips).toHaveCount(0);

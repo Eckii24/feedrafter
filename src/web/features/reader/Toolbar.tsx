@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { sameFilters, type Filters, type ReaderView, type ScoreOption, type Source } from './data';
+import { type Filters, type ReaderView, type ScoreOption, type Source } from './data';
 import { MailIcon, MailOpenIcon } from '../../lib/icons';
 import { FilterConditions, readText } from './FilterConditions';
 import { sinceText } from './filters';
@@ -58,15 +58,15 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
   }, [titleDraft]);
   const sortValue = filters.sort === 'score' ? `score:${filters.scoreId}` : filters.sort;
   const withState = { with: 'mit', without: 'ohne' } as const;
-  const activeView = views.find(view => sameFilters(view.filters, filters));
   const sourceLabel = (id: string) => sources.find(source => source.id === id)?.title?.trim() || 'Unbekannte Quelle';
   // One removable chip per active filter value; the order follows the filter panel.
   const sortName = filters.sort === 'score' ? `Bewertung ${scores.find(score => score.id === filters.scoreId)?.name ?? ''}`.trim() : filters.sort === 'title' ? 'Titel' : 'Datum';
   const chips: { key: string; name: string; value: string; clear: Partial<Filters> }[] = [
     // Status and sorting show in the view row; they need a chip only when no view matches.
-    ...(!activeView && filters.read !== 'unread' ? [{ key: 'read', name: 'Status', value: readText[filters.read], clear: { read: 'unread' as const } }] : []),
-    ...(!activeView && filters.bookmark ? [{ key: 'bookmark', name: 'Lesezeichen', value: withState[filters.bookmark], clear: { bookmark: '' as const } }] : []),
-    ...(!activeView && (filters.sort !== 'date' || filters.direction !== 'desc') ? [{ key: 'sort', name: 'Sortierung', value: `${sortName} ${filters.direction === 'asc' ? '↑' : '↓'}`, clear: { sort: 'date' as const, scoreId: '', direction: 'desc' as const } }] : []),
+    // Every active condition shows, whether a saved view matches or not; read/unread shows in the letter toggles.
+    ...(filters.read === 'favorites' ? [{ key: 'read', name: 'Status', value: readText[filters.read], clear: { read: 'unread' as const } }] : []),
+    ...(filters.bookmark ? [{ key: 'bookmark', name: 'Lesezeichen', value: withState[filters.bookmark], clear: { bookmark: '' as const } }] : []),
+    ...((filters.sort !== 'date' || filters.direction !== 'desc') ? [{ key: 'sort', name: 'Sortierung', value: `${sortName} ${filters.direction === 'asc' ? '↑' : '↓'}`, clear: { sort: 'date' as const, scoreId: '', direction: 'desc' as const } }] : []),
     ...filters.sources.map(id => ({ key: `source:${id}`, name: 'Quelle', value: sourceLabel(id), clear: { sources: filters.sources.filter(item => item !== id) } })),
     ...filters.tags.map(id => ({ key: `tag:${id}`, name: 'Schlagwort', value: tags.find(tag => tag.id === id)?.label || 'Unbekanntes Schlagwort', clear: { tags: filters.tags.filter(item => item !== id) } })),
     ...filters.categories.map(id => ({ key: `category:${id}`, name: 'Kategorie', value: categories.find(category => category.id === id)?.label || 'Unbekannte Kategorie', clear: { categories: filters.categories.filter(item => item !== id) } })),
@@ -80,7 +80,7 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
   const activeCount = chips.length;
   useEffect(() => { onActiveCount(activeCount); }, [activeCount]);
   // Every chip at once; the list filters are emptied instead of merging the per-ID clears.
-  const resetAll: Partial<Filters> = Object.assign({}, ...chips.map(chip => chip.clear), { sources: [], tags: [], categories: [] });
+  const resetAll: Partial<Filters> = Object.assign({}, ...chips.map(chip => chip.clear), { sources: [], tags: [], categories: [], read: 'unread' });
   return <section aria-label="Filter und Sortierung" className="space-y-2">
     <div className="flex items-center gap-2">
       {/* Like FreshRSS: show read articles (open letter) and/or unread ones (closed letter); at least one stays on. */}

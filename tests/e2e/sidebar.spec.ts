@@ -138,9 +138,24 @@ test('"Abbrechen" in the filter panel restores the filters from when it opened',
   const panel = page.locator('#filter-panel');
   await panel.getByLabel('Bedingung hinzufügen').selectOption({ label: 'Zeitraum' });
   await panel.getByLabel('Status').selectOption('all');
-  await expect(page.getByRole('button', { name: /^Filter 2$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Filter 1$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Gelesene anzeigen', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await panel.getByRole('button', { name: 'Abbrechen' }).click();
   await expect(panel).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Filter$/ })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Ungelesen', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the chips show every condition of the list, also when it is a saved view', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const state = await mockReader(page, [article(1)]);
+  state.views[0]!.filters = { ...state.views[0]!.filters, bookmark: 'without' } as never;
+  state.views[1]!.filters = { ...state.views[1]!.filters, kind: 'video' } as never;
+  await page.goto('/');
+  const chips = page.getByRole('list', { name: 'Aktive Filter' });
+  await expect(chips.getByRole('button')).toHaveText([/Lesezeichen: ohne/]);
+  await expect(page.getByRole('button', { name: /^Filter 1$/ })).toBeVisible();
+  await page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Alle', exact: true }).click();
+  await expect(chips.getByRole('button')).toHaveText([/Art: Video/]);
+  await expect(page.getByRole('button', { name: /^Filter 1$/ })).toBeVisible();
 });
