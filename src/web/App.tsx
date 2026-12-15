@@ -22,6 +22,7 @@ import { Toolbar } from './features/reader/Toolbar';
 import { defaultFilters, message, pageSize, sameFilters, toggleFilters, useArticleList, useCatalogOptions, useListLayout, useListScores, useReaderViews, useViewCounts, useScoreOptions, useScoreThresholds, useSources, type Filters, type OnFilter, type PagePosition, type ReaderView } from './features/reader/data';
 import { useLiveUpdates, useOnline, type Changes } from './lib/live';
 import { AddReadingListUrl } from './features/reading-list/AddReadingListUrl';
+import { LimitBanner } from './features/reader/LimitBanner';
 import { Sidebar, SidebarDrawer, useEdgeSwipe } from './features/reader/Sidebar';
 import { useWide } from './features/reader/media';
 import { useReadingList } from './features/reading-list/useReadingList';
@@ -449,6 +450,7 @@ export default function App() {
         <p className="min-w-0 flex-1 py-2">{error}</p>
         <button type="button" aria-label="Meldung schließen" title="Meldung schließen" onClick={() => setError('')} className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-red-100 sm:size-9"><span aria-hidden="true">×</span></button>
       </div>}
+      <LimitBanner online={online && reader} version={activity} />
       {<Toolbar filters={filters} views={views.views} viewId={viewId} online={online} editRequest={editRequest} defaultLayout={defaultLayout} open={filterOpen} onOpenChange={setFilterOpen} onActiveCount={setFilterCount} onViewsChanged={id => { views.reload(); setViewId(id); }} sources={sources} tags={catalog.tags} categories={catalog.categories} scores={scoreOptions.active} status={notice} onChange={changeFilters} />}
       <section aria-labelledby="list-heading" aria-busy={listLoading}>
         <div className="flex min-h-11 items-center justify-between gap-3">

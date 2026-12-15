@@ -39,7 +39,7 @@ test.describe('KI & Limits', () => {
 
     // Limits: one card per bucket with what runs in it.
     const automatic = card(page, 'Automatisch');
-    await expect(automatic).toContainText('Schlagwörter, Bewertungen und automatische Zusammenfassungen');
+    await expect(automatic).toContainText('Schlagwörter, Bewertungen, automatische Zusammenfassungen und die Aufbereitung von Lesezeichen');
     await expect(automatic.getByLabel('Tageslimit (Anfragen pro Tag)', { exact: true })).toHaveValue('250');
     await expect(automatic.getByLabel('Unbegrenzt', { exact: true })).not.toBeChecked();
     await expect(automatic.getByLabel('Gleichzeitige Anfragen', { exact: true })).toHaveValue('1');
@@ -106,7 +106,9 @@ test.describe('KI & Limits', () => {
     const automatic = card(page, 'Automatisch');
     const save = automatic.getByRole('button', { name: 'Speichern', exact: true });
     await expect(todayRow(page)).toContainText('6 / 250');
-    expect(usageReads(state)).toBe(1);
+    // The reader's limit warning reads today's usage too; count the settings' own reads from here.
+    const reads = usageReads(state) - 1;
+    expect(reads).toBeGreaterThanOrEqual(0);
     await automatic.getByLabel('Tageslimit (Anfragen pro Tag)', { exact: true }).fill('300');
     await expect(save).toBeEnabled();
     await save.click();
@@ -115,7 +117,7 @@ test.describe('KI & Limits', () => {
     await expect(automatic.getByLabel('Tageslimit (Anfragen pro Tag)', { exact: true })).toHaveValue('300');
     await expect(save).toBeDisabled();
     await expect(todayRow(page)).toContainText('6 / 300');
-    expect(usageReads(state)).toBe(2);
+    expect(usageReads(state) - reads).toBe(2);
     // Other buckets are untouched.
     await expect(card(page, 'Interaktiv').getByLabel('Tageslimit (Anfragen pro Tag)', { exact: true })).toHaveValue('50');
     expect(state.processing.budgets.map(budget => budget.dailyRequests)).toEqual([300, 50, null, null]);

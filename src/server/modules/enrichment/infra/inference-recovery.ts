@@ -72,8 +72,13 @@ export async function sweepInference(db: Database, boss: PgBoss, now = new Date(
   const paused = await db.select({ id: processingTasks.id, errorCode: processingTasks.errorCode, attemptCount: processingTasks.attemptCount, updatedAt: processingTasks.updatedAt })
     .from(processingTasks).where(and(eq(processingTasks.state, 'paused_budget'), sql`${processingTasks.action} in ('category','tags','scores')`,
       sql`${processingTasks.errorCode} in ('concurrency_limit','daily_limit','provider_rate_limited')`)).limit(200);
+  // Requests granted for today ("+N für heute") wake steps paused by the daily limit before the grant; a step of another
+  // bucket only meets its own limit again and pauses anew (an admission check, no provider call).
+  const granted = (await db.execute<{ at: Date | string | null }>(sql`select max(extra_granted_at) as at from budget_settings`)).rows[0]?.at;
+  const grantedAt = granted ? new Date(granted) : null;
   for (const task of paused) {
-    if (now.getTime() - task.updatedAt.getTime() < resumeDelayMs(task.errorCode ?? '', task.attemptCount, task.updatedAt)) continue;
+    const woken = task.errorCode === 'daily_limit' && grantedAt !== null && task.updatedAt < grantedAt;
+    if (!woken && now.getTime() - task.updatedAt.getTime() < resumeDelayMs(task.errorCode ?? '', task.attemptCount, task.updatedAt)) continue;
     const rows = await db.update(processingTasks).set({ state: 'retry_wait', executionToken: null, updatedAt: now })
       .where(and(eq(processingTasks.id, task.id), eq(processingTasks.state, 'paused_budget'))).returning({ id: processingTasks.id });
     result.resumed += rows.length;

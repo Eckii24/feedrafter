@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { maxBucketConcurrency, maxDailyRequests, type BudgetPatch } from '../../../shared/budgets';
 import type { UsageBucket } from '../../../shared/settings';
 import { mutation, request } from '../../lib/api';
+import { canGrantToday, grantTodayExtra, todayExtraStep } from './today-extra';
 import { bucketTexts, budgetChanged, budgetPatch, ceilingText, concurrencyField, dailyField, dailyText, effectiveText, type Budget, type BudgetDraft } from './processing-logic';
 import { field, input, NoteText, primary, secondary, SettingHelp, useFocusRestore, type Note } from './settings-ui';
 import { useUnsavedChanges } from '../../lib/unsaved';
@@ -57,6 +58,19 @@ export function LimitsSection({ online, onSaved }: { online: boolean; onSaved: (
     finally { saves.current++; setBusy(false); focus.finish(saveButtons.current.get(bucket) ?? null); }
   }
 
+  /** "+25 für heute": more requests for the current UTC day only. */
+  async function grantToday(bucket: UsageBucket) {
+    if (locked) return;
+    setBusy(true); setNotes(current => ({ ...current, [bucket]: undefined }));
+    try {
+      const stored = await grantTodayExtra(bucket);
+      setItems(current => current && current.map(item => item.bucket === bucket ? stored : item));
+      setNotes(current => ({ ...current, [bucket]: { tone: 'ok', text: `Heute +${stored.todayExtra} Anfragen freigeschaltet; gilt bis Mitternacht UTC.` } }));
+      onSaved();
+    } catch (e) { setNotes(current => ({ ...current, [bucket]: { tone: 'error', text: message(e) } })); }
+    finally { setBusy(false); }
+  }
+
   function submit(event: FormEvent<HTMLFormElement>, budget: Budget) {
     event.preventDefault();
     const result = budgetPatch(budget, drafts[budget.bucket]);
@@ -69,7 +83,7 @@ export function LimitsSection({ online, onSaved }: { online: boolean; onSaved: (
     <div className="space-y-2">
       <h2 id="limits-heading" className="text-lg font-semibold text-slate-900">Limits</h2>
       <p className="text-sm text-slate-600">Wie viele Anfragen an den KI-Anbieter pro Tag und gleichzeitig gestartet werden dürfen, getrennt nach Art der Arbeit. Eine Änderung gilt ab der nächsten Anfrage, ein Neustart ist nicht nötig.</p>
-      <p className="text-sm text-slate-600">Ein Tag endet um Mitternacht UTC (01:00 Uhr MEZ, 02:00 Uhr MESZ). Ist das Tageslimit erreicht, pausieren weitere Aufgaben und laufen nach dem Tageswechsel automatisch weiter. Ein höheres Limit weckt Aufgaben nicht sofort, die schon wegen des Tageslimits pausiert wurden: sie machen erst nach dem nächsten Tageswechsel weiter.</p>
+      <p className="text-sm text-slate-600">Ein Tag endet um Mitternacht UTC (01:00 Uhr MEZ, 02:00 Uhr MESZ). Ist das Tageslimit erreicht, pausieren weitere Aufgaben und laufen nach dem Tageswechsel automatisch weiter. „+25 für heute“ erhöht das Limit nur bis zum Tageswechsel und weckt pausierte Aufgaben gleich wieder auf.</p>
     </div>
     {error && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>
       {online && <button type="button" onClick={() => setRetry(r => r + 1)} className={secondary}>Erneut laden</button>}</div>}
@@ -79,7 +93,8 @@ export function LimitsSection({ online, onSaved }: { online: boolean; onSaved: (
         <BucketCard budget={budget} draft={drafts[budget.bucket]} note={notes[budget.bucket]} locked={locked}
           saveRef={node => { if (node) saveButtons.current.set(budget.bucket, node); else saveButtons.current.delete(budget.bucket); }}
           onDraft={change => setDraft(budget.bucket, change)} onSubmit={event => submit(event, budget)}
-          onClearDaily={container => void save(budget.bucket, { dailyRequests: null }, 'Altes Tageslimit entfernt. Gilt ab der nächsten Anfrage.', container)} />
+          onClearDaily={container => void save(budget.bucket, { dailyRequests: null }, 'Altes Tageslimit entfernt. Gilt ab der nächsten Anfrage.', container)}
+          onGrantToday={() => void grantToday(budget.bucket)} />
       </li>)}
     </ul>}
   </section>;
@@ -91,9 +106,10 @@ type CardProps = {
   onDraft: (change: BudgetDraft) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onClearDaily: (container: HTMLElement | null) => void;
+  onGrantToday: () => void;
 };
 
-function BucketCard({ budget, draft, note, locked, saveRef, onDraft, onSubmit, onClearDaily }: CardProps) {
+function BucketCard({ budget, draft, note, locked, saveRef, onDraft, onSubmit, onClearDaily, onGrantToday }: CardProps) {
   const id = useId();
   const texts = bucketTexts[budget.bucket];
   const daily = dailyField(budget, draft);
@@ -148,6 +164,9 @@ function BucketCard({ budget, draft, note, locked, saveRef, onDraft, onSubmit, o
     </div>}
     <div className="flex flex-wrap items-center gap-3">
       <button ref={saveRef} type="submit" disabled={locked || !budgetChanged(budget, draft)} className={primary}>Speichern</button>
+      {canGrantToday(budget) && <button type="button" disabled={locked} onClick={onGrantToday} className={secondary}
+        title="Erhöht das Tageslimit nur für heute (bis Mitternacht UTC); das gespeicherte Limit bleibt">+{todayExtraStep} für heute</button>}
+      {budget.todayExtra > 0 && <span className="text-sm text-slate-600">Heute +{budget.todayExtra} (wirksam: {budget.effective.dailyRequests ?? 'unbegrenzt'})</span>}
       <NoteText note={note} />
     </div>
   </form>;

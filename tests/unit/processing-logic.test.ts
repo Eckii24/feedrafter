@@ -4,7 +4,7 @@ import { budgetChanged, budgetPatch, ceilingText, concurrencyField, convertInter
 
 const budget = (overrides: Partial<Budget> = {}): Budget => ({
   bucket: 'automatic', dailyRequests: 250, concurrency: 1, dailyEditable: true, concurrencyEditable: true, inUse: true, serverCeiling: null,
-  effective: { dailyRequests: 250, concurrency: 1 }, ...overrides,
+  effective: { dailyRequests: 250, concurrency: 1 }, todayExtra: 0, ...overrides,
 });
 const classifier = (overrides: Partial<Budget> = {}) => budget({ bucket: 'classifier', dailyRequests: null, concurrency: 2, dailyEditable: false, effective: { dailyRequests: null, concurrency: 2 }, ...overrides });
 

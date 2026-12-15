@@ -69,6 +69,19 @@ describe('inference recovery', () => {
     for (const id of [due, rate, orphan]) expect(await liveJobs(id)).toBe(1);
   });
 
+  it('wakes steps paused by the daily limit once more requests were granted for today, not before', async () => {
+    const before = await task({ action: 'tags', state: 'paused_budget', errorCode: 'daily_limit', updatedAgoSeconds: 120 });
+    const after = await task({ action: 'scores', state: 'paused_budget', errorCode: 'daily_limit', updatedAgoSeconds: 5 });
+    await sweepInference(db.db, boss);
+    expect((await state(before)).state).toBe('paused_budget');
+    await db.pool.query("update budget_settings set extra_granted_at = now() - interval '60 seconds' where bucket = 'automatic'");
+    try {
+      await sweepInference(db.db, boss);
+      expect((await state(before)).state).not.toBe('paused_budget');
+      expect((await state(after)).state).toBe('paused_budget');
+    } finally { await db.pool.query("update budget_settings set extra_granted_at = null"); }
+  });
+
   it('retires waiting steps behind a prerequisite that can never hand off, keeps retryable chains', async () => {
     const chain = async (state: string, errorCode: string | null) => {
       const category = await task({ action: 'category', state, errorCode });

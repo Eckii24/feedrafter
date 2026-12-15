@@ -7,7 +7,7 @@ import { effectiveLimit, type BucketCeiling } from '../../../kernel/ai/usage.js'
 /** Emergency ceilings from the server environment per bucket; a bucket or dimension without one is not limited by the server. */
 export type BucketCeilings = Partial<Record<UsageBucket, BucketCeiling>>;
 export type BudgetRouteDependencies = {
-  usage: Pick<UsageStore, 'listBudgets' | 'patchBudget' | 'listCounters'>;
+  usage: Pick<UsageStore, 'listBudgets' | 'patchBudget' | 'listCounters' | 'addTodayExtra'>;
   ceilings?: BucketCeilings;
   /** UTC clock; the day boundary is UTC midnight, exactly as admission counts. */
   now?: () => Date;
@@ -21,7 +21,7 @@ const limits = { type: 'object', additionalProperties: false, required: ['dailyR
 const bucketName = { type: 'string', enum: [...usageBuckets] } as const;
 const budgetItem = {
   type: 'object', additionalProperties: false,
-  required: ['bucket', 'dailyRequests', 'concurrency', 'dailyEditable', 'concurrencyEditable', 'inUse', 'serverCeiling', 'effective'],
+  required: ['bucket', 'dailyRequests', 'concurrency', 'dailyEditable', 'concurrencyEditable', 'inUse', 'serverCeiling', 'effective', 'todayExtra'],
   properties: {
     bucket: bucketName,
     dailyRequests: { ...nullableInt, description: 'Saved daily request limit; null is unlimited.' },
@@ -30,7 +30,8 @@ const budgetItem = {
     concurrencyEditable: { type: 'boolean' },
     inUse: { type: 'boolean', description: 'false while no code path admits requests in this bucket.' },
     serverCeiling: { oneOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, required: ['daily', 'concurrency'], properties: { daily: nullableInt, concurrency: nullableInt } }], description: 'Optional environment ceiling, enforced by the worker on top of the saved limits.' },
-    effective: { ...limits, description: 'The stricter of the saved limit and the server ceiling; null is unlimited.' },
+    effective: { ...limits, description: 'The stricter of the saved limit (plus today\'s extra) and the server ceiling; null is unlimited.' },
+    todayExtra: { type: 'integer', minimum: 0, description: 'Requests added to the daily limit for the current UTC day only.' },
   },
 } as const;
 const usageDay = { type: 'object', additionalProperties: false, required: ['dayUtc', 'requests'], properties: { dayUtc: { type: 'string', format: 'date' }, requests: { type: 'integer' } } } as const;
@@ -53,12 +54,13 @@ export function registerBudgetRoutes(app: FastifyInstance, deps: BudgetRouteDepe
     return usageBuckets.map(bucket => {
       const row = saved.get(bucket);
       const dailyRequests = row?.dailyRequests ?? null;
+      const todayExtra = row && row.extraDayUtc === utcDays(now(), 1)[0] ? row.extraRequests : 0;
       const concurrency = row?.concurrency ?? null;
       const ceiling = deps.ceilings?.[bucket] ?? null;
       const serverCeiling = ceiling && (ceiling.daily !== null || ceiling.concurrency !== null) ? { daily: ceiling.daily, concurrency: ceiling.concurrency } : null;
       return {
-        bucket, dailyRequests, concurrency, ...bucketPolicies[bucket], serverCeiling,
-        effective: { dailyRequests: effectiveLimit(dailyRequests, serverCeiling?.daily ?? null), concurrency: effectiveLimit(concurrency, serverCeiling?.concurrency ?? null) },
+        bucket, dailyRequests, concurrency, ...bucketPolicies[bucket], serverCeiling, todayExtra,
+        effective: { dailyRequests: effectiveLimit(dailyRequests === null ? null : dailyRequests + todayExtra, serverCeiling?.daily ?? null), concurrency: effectiveLimit(concurrency, serverCeiling?.concurrency ?? null) },
       };
     });
   }
@@ -81,6 +83,22 @@ export function registerBudgetRoutes(app: FastifyInstance, deps: BudgetRouteDepe
     try { validateBudgetPatch(request.params.bucket, request.body); }
     catch (error) { if (error instanceof RangeError) return invalid(request, reply, error.message); throw error; }
     await deps.usage.patchBudget(request.params.bucket, request.body);
+    deps.changed?.('budgets');
+    reply.header('cache-control', 'no-store');
+    return (await describe()).find(item => item.bucket === request.params.bucket)!;
+  });
+
+  // "+N für heute": more requests in one bucket for the current UTC day only; the saved limit stays.
+  app.post<{ Params: { bucket: UsageBucket }; Body: { requests: number } }>('/api/v1/settings/budgets/:bucket/today-extra', {
+    schema: {
+      params: { type: 'object', additionalProperties: false, required: ['bucket'], properties: { bucket: bucketName } },
+      body: { type: 'object', additionalProperties: false, required: ['requests'], properties: { requests: { type: 'integer', minimum: 1, maximum: 1000 } } },
+      response: { 200: budgetItem, ...commonResponses },
+    },
+  }, async (request, reply) => {
+    const current = (await describe()).find(item => item.bucket === request.params.bucket)!;
+    if (current.dailyRequests === null || !current.dailyEditable) return invalid(request, reply, 'This bucket has no daily limit');
+    await deps.usage.addTodayExtra(request.params.bucket, request.body.requests, utcDays(now(), 1)[0]!, now());
     deps.changed?.('budgets');
     reply.header('cache-control', 'no-store');
     return (await describe()).find(item => item.bucket === request.params.bucket)!;

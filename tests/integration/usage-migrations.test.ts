@@ -59,7 +59,8 @@ describe('usage migration', () => {
         if (legacyReservation) { expect(settled_at).toBeInstanceOf(Date); expect(settled_at.getTime()).toBeGreaterThanOrEqual(started.getTime() - 1000); expect(settled_at.getTime()).toBeLessThanOrEqual(Date.now()); } else expect(settled_at).toBeNull();
       }
       // Only the seeded JEV daily cap (2000) is cleared by 0012; every other budget is preserved.
-      expect((await database.pool.query('select * from budget_settings order by bucket')).rows).toEqual(budgets.map(row => row.bucket === 'classifier' && row.daily_requests === 2000 ? { ...row, daily_requests: null } : row));
+      // 0041 adds an empty "today" extra to every bucket.
+      expect((await database.pool.query('select * from budget_settings order by bucket')).rows).toEqual(budgets.map(row => ({ ...(row.bucket === 'classifier' && row.daily_requests === 2000 ? { ...row, daily_requests: null } : row), extra_requests: 0, extra_day_utc: null, extra_granted_at: null })));
       // 0036 only adds the unset formatting role; every existing role is preserved.
       const formattingRole = { role: 'formatting', provider: null, model: null, fallback_provider: null, fallback_model: null };
       expect((await database.pool.query('select * from model_roles order by role')).rows).toEqual([...roles, formattingRole].sort((a, b) => a.role < b.role ? -1 : 1));
@@ -142,10 +143,10 @@ describe('usage migration', () => {
     const other = await createUsageDatabase();
     try {
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(41);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(42);
       expect((await other.pool.query("select column_name from information_schema.columns where table_name='usage_ledger' and column_name='owner_token'")).rowCount).toBe(1);
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(41);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(42);
     } finally { await other.dispose(); }
   }, 30000);
 });

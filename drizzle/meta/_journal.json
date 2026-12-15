@@ -288,6 +288,13 @@
       "when": 1797313612317,
       "tag": "0040_manual_page_metadata",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797317474258,
+      "tag": "0041_budget_today_extra",
+      "breakpoints": true
     }
   ]
 }

@@ -33,8 +33,10 @@ export async function formattingModelEnabled(pool: pg.Pool): Promise<boolean> {
 export async function requestNextFormatting(db: Database, now = new Date()): Promise<string | null> {
   return db.transaction(async tx => {
     // A used-up daily budget pauses the whole backlog until the next UTC day: one failed request, not one per article.
+    // More requests granted for today ("+N für heute") lift the pause.
     const exhausted = await tx.execute(sql`select 1 from processing_tasks where action = ${action} and state = 'failed' and error_code = 'budget_exhausted'
-      and ended_at >= date_trunc('day', ${now}::timestamptz at time zone 'UTC') at time zone 'UTC' limit 1`);
+      and ended_at >= date_trunc('day', ${now}::timestamptz at time zone 'UTC') at time zone 'UTC'
+      and ended_at > coalesce((select extra_granted_at from budget_settings where bucket = 'automatic'), '-infinity'::timestamptz) limit 1`);
     if (exhausted.rows.length) return null;
     const found = await tx.execute<{ id: string; revision: number; generation: number }>(sql`
       select a.id, a.content_revision as revision,
@@ -48,7 +50,8 @@ export async function requestNextFormatting(db: Database, now = new Date()): Pro
           and not (t.state = 'failed' and (
             (t.error_code in (${sql.join(retryableCodes.map(code => sql`${code}`), sql`, `)}) and t.ended_at < ${now}::timestamptz - make_interval(mins => ${RETRY_AFTER_MINUTES}))
             -- A used-up daily budget only returns with the next UTC day.
-            or (t.error_code = 'budget_exhausted' and t.ended_at < date_trunc('day', ${now}::timestamptz at time zone 'UTC') at time zone 'UTC'))))
+            or (t.error_code = 'budget_exhausted' and (t.ended_at < date_trunc('day', ${now}::timestamptz at time zone 'UTC') at time zone 'UTC'
+              or t.ended_at < (select extra_granted_at from budget_settings where bucket = 'automatic'))))))
       order by r.added_at, a.id limit 1 for update of a skip locked`);
     const next = found.rows[0];
     if (!next) return null;

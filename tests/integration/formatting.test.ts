@@ -64,6 +64,12 @@ it('formats bookmarked articles once per revision, retries only undispatched fai
     // The used-up budget pauses the whole backlog, not only this article.
     const waiting = await article('waiting');
     expect(await requestNextFormatting(db)).toBeNull();
+    // More requests granted for today ("+N für heute") lift the pause at once.
+    await pool.query("update budget_settings set extra_granted_at = now() + interval '1 second' where bucket = 'automatic'");
+    const resumed = await requestNextFormatting(db, new Date(Date.now() + 2000));
+    expect(resumed).toBeTruthy();
+    await pool.query('delete from processing_tasks where id = $1', [resumed]);
+    await pool.query("update budget_settings set extra_granted_at = null where bucket = 'automatic'");
     // A used-up budget waits for the next UTC day, not just for the pause.
     const endedAt = (await pool.query("select ended_at from processing_tasks where article_id = $1 and action = 'format'", [paused])).rows[0].ended_at as Date;
     const sameDay = new Date(Math.min(endedAt.getTime() + 16 * 60_000, Date.UTC(endedAt.getUTCFullYear(), endedAt.getUTCMonth(), endedAt.getUTCDate(), 23, 59)));

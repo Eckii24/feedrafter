@@ -19506,7 +19506,7 @@
                           },
                           "effective": {
                             "additionalProperties": false,
-                            "description": "The stricter of the saved limit and the server ceiling; null is unlimited.",
+                            "description": "The stricter of the saved limit (plus today's extra) and the server ceiling; null is unlimited.",
                             "properties": {
                               "concurrency": {
                                 "nullable": true,
@@ -19546,6 +19546,11 @@
                               "concurrency"
                             ],
                             "type": "object"
+                          },
+                          "todayExtra": {
+                            "description": "Requests added to the daily limit for the current UTC day only.",
+                            "minimum": 0,
+                            "type": "integer"
                           }
                         },
                         "required": [
@@ -19556,7 +19561,8 @@
                           "concurrencyEditable",
                           "inUse",
                           "serverCeiling",
-                          "effective"
+                          "effective",
+                          "todayExtra"
                         ],
                         "type": "object"
                       },
@@ -19790,7 +19796,7 @@
                     },
                     "effective": {
                       "additionalProperties": false,
-                      "description": "The stricter of the saved limit and the server ceiling; null is unlimited.",
+                      "description": "The stricter of the saved limit (plus today's extra) and the server ceiling; null is unlimited.",
                       "properties": {
                         "concurrency": {
                           "nullable": true,
@@ -19830,6 +19836,11 @@
                         "concurrency"
                       ],
                       "type": "object"
+                    },
+                    "todayExtra": {
+                      "description": "Requests added to the daily limit for the current UTC day only.",
+                      "minimum": 0,
+                      "type": "integer"
                     }
                   },
                   "required": [
@@ -19840,7 +19851,285 @@
                     "concurrencyEditable",
                     "inUse",
                     "serverCeiling",
-                    "effective"
+                    "effective",
+                    "todayExtra"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/settings/budgets/{bucket}/today-extra": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bucket",
+            "required": true,
+            "schema": {
+              "enum": [
+                "automatic",
+                "interactive",
+                "classifier",
+                "transcription"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "requests": {
+                    "maximum": 1000,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "requests"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "bucket": {
+                      "enum": [
+                        "automatic",
+                        "interactive",
+                        "classifier",
+                        "transcription"
+                      ],
+                      "type": "string"
+                    },
+                    "concurrency": {
+                      "description": "Saved number of requests allowed in flight at once; null is unlimited.",
+                      "nullable": true,
+                      "type": "integer"
+                    },
+                    "concurrencyEditable": {
+                      "type": "boolean"
+                    },
+                    "dailyEditable": {
+                      "description": "false for the classifier, which has no daily limit by product decision (only null can be saved).",
+                      "type": "boolean"
+                    },
+                    "dailyRequests": {
+                      "description": "Saved daily request limit; null is unlimited.",
+                      "nullable": true,
+                      "type": "integer"
+                    },
+                    "effective": {
+                      "additionalProperties": false,
+                      "description": "The stricter of the saved limit (plus today's extra) and the server ceiling; null is unlimited.",
+                      "properties": {
+                        "concurrency": {
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "dailyRequests": {
+                          "nullable": true,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "dailyRequests",
+                        "concurrency"
+                      ],
+                      "type": "object"
+                    },
+                    "inUse": {
+                      "description": "false while no code path admits requests in this bucket.",
+                      "type": "boolean"
+                    },
+                    "serverCeiling": {
+                      "additionalProperties": false,
+                      "description": "Optional environment ceiling, enforced by the worker on top of the saved limits.",
+                      "nullable": true,
+                      "properties": {
+                        "concurrency": {
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "daily": {
+                          "nullable": true,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "daily",
+                        "concurrency"
+                      ],
+                      "type": "object"
+                    },
+                    "todayExtra": {
+                      "description": "Requests added to the daily limit for the current UTC day only.",
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "bucket",
+                    "dailyRequests",
+                    "concurrency",
+                    "dailyEditable",
+                    "concurrencyEditable",
+                    "inUse",
+                    "serverCeiling",
+                    "effective",
+                    "todayExtra"
                   ],
                   "type": "object"
                 }

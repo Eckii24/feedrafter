@@ -36,7 +36,7 @@ const patch = (app: FastifyInstance, bucket: string, payload: unknown) => app.in
 beforeAll(async () => { db = await createUsageDatabase(); await migrateDatabase(db.pool); }, 30000);
 afterAll(async () => { await db?.dispose(); }, 30000);
 beforeEach(async () => {
-  await db.pool.query("delete from usage_ledger; delete from request_counters; update budget_settings set daily_requests=250, concurrency=1 where bucket='automatic'; update budget_settings set daily_requests=50, concurrency=1 where bucket='interactive'; update budget_settings set daily_requests=null, concurrency=2 where bucket='classifier'; update budget_settings set daily_requests=null, concurrency=null where bucket='transcription'");
+  await db.pool.query("delete from usage_ledger; delete from request_counters; update budget_settings set daily_requests=250, concurrency=1 where bucket='automatic'; update budget_settings set daily_requests=50, concurrency=1 where bucket='interactive'; update budget_settings set daily_requests=null, concurrency=2 where bucket='classifier'; update budget_settings set daily_requests=null, concurrency=null where bucket='transcription'; update budget_settings set extra_requests=0, extra_day_utc=null, extra_granted_at=null");
 });
 
 describe('budget settings API', () => {
@@ -47,10 +47,10 @@ describe('budget settings API', () => {
       expect(response.statusCode).toBe(200);
       expect(response.headers['cache-control']).toBe('no-store');
       expect(response.json().items).toEqual([
-        { bucket: 'automatic', dailyRequests: 250, concurrency: 1, dailyEditable: true, concurrencyEditable: true, inUse: true, serverCeiling: { daily: 100, concurrency: null }, effective: { dailyRequests: 100, concurrency: 1 } },
-        { bucket: 'interactive', dailyRequests: 50, concurrency: 1, dailyEditable: true, concurrencyEditable: true, inUse: true, serverCeiling: null, effective: { dailyRequests: 50, concurrency: 1 } },
-        { bucket: 'classifier', dailyRequests: null, concurrency: 2, dailyEditable: false, concurrencyEditable: true, inUse: true, serverCeiling: { daily: null, concurrency: 1 }, effective: { dailyRequests: null, concurrency: 1 } },
-        { bucket: 'transcription', dailyRequests: null, concurrency: null, dailyEditable: false, concurrencyEditable: false, inUse: false, serverCeiling: null, effective: { dailyRequests: null, concurrency: null } },
+        { bucket: 'automatic', dailyRequests: 250, concurrency: 1, dailyEditable: true, concurrencyEditable: true, inUse: true, serverCeiling: { daily: 100, concurrency: null }, effective: { dailyRequests: 100, concurrency: 1 }, todayExtra: 0 },
+        { bucket: 'interactive', dailyRequests: 50, concurrency: 1, dailyEditable: true, concurrencyEditable: true, inUse: true, serverCeiling: null, effective: { dailyRequests: 50, concurrency: 1 }, todayExtra: 0 },
+        { bucket: 'classifier', dailyRequests: null, concurrency: 2, dailyEditable: false, concurrencyEditable: true, inUse: true, serverCeiling: { daily: null, concurrency: 1 }, effective: { dailyRequests: null, concurrency: 1 }, todayExtra: 0 },
+        { bucket: 'transcription', dailyRequests: null, concurrency: null, dailyEditable: false, concurrencyEditable: false, inUse: false, serverCeiling: null, effective: { dailyRequests: null, concurrency: null }, todayExtra: 0 },
       ]);
     } finally { await app.close(); }
   });
@@ -220,5 +220,44 @@ describe('admission follows the saved limits', () => {
       release();
       expect((await Promise.all([first, second, third])).every(admitted)).toBe(true);
     } finally { release(); await app.close(); }
+  });
+});
+
+describe('more requests for today only', () => {
+  const grant = (app: FastifyInstance, bucket: string, requests: unknown) => app.inject({ method: 'POST', url: `/api/v1/settings/budgets/${bucket}/today-extra`, headers: json, payload: JSON.stringify({ requests }) });
+
+  it('adds to today\'s limit, accumulates within the day, ignores it on other days and keeps the saved limit', async () => {
+    const app = await routes();
+    try {
+      await db.pool.query("update budget_settings set daily_requests=2 where bucket='interactive'; update budget_settings set extra_requests=0, extra_day_utc=null, extra_granted_at=null");
+      const first = await grant(app, 'interactive', 25);
+      expect(first.statusCode).toBe(200);
+      expect(first.json()).toMatchObject({ bucket: 'interactive', dailyRequests: 2, todayExtra: 25, effective: { dailyRequests: 27 } });
+      expect((await grant(app, 'interactive', 25)).json()).toMatchObject({ todayExtra: 50, effective: { dailyRequests: 52 } });
+      // The usage table shows the raised limit for today.
+      expect((await app.inject({ url: '/api/v1/usage?days=1' })).json().items.find((item: { bucket: string }) => item.bucket === 'interactive')).toMatchObject({ dailyLimit: 52 });
+      // Admission: the extra counts today only.
+      await db.pool.query("insert into request_counters(day_utc, bucket, requests) values ('2026-03-10', 'interactive', 2)");
+      const invoke = async () => ({ kind: 'success' as const, value: 1, terminal: done });
+      const today = new UsageService(new PostgresUsageAdmissionStore(db.pool, clock));
+      expect(await today.executeAttempt(intent('interactive'), scope('interactive'), invoke)).toMatchObject({ kind: 'completed' });
+      await db.pool.query("update budget_settings set extra_day_utc='2026-03-09' where bucket='interactive'");
+      expect(await today.executeAttempt(intent('interactive'), scope('interactive'), invoke)).toEqual({ kind: 'paused_budget', reason: 'daily_limit' });
+      expect((await app.inject({ url: '/api/v1/settings/budgets' })).json().items.find((item: { bucket: string }) => item.bucket === 'interactive')).toMatchObject({ todayExtra: 0, effective: { dailyRequests: 2 } });
+      // A stale extra is replaced, not added to.
+      expect((await grant(app, 'interactive', 10)).json()).toMatchObject({ todayExtra: 10 });
+    } finally { await app.close(); }
+  });
+
+  it('refuses buckets without a daily limit and invalid amounts; the server ceiling still holds', async () => {
+    const app = await routes({ automatic: { daily: 100, concurrency: null } });
+    try {
+      await db.pool.query("update budget_settings set extra_requests=0, extra_day_utc=null where bucket='automatic'");
+      for (const [bucket, requests] of [['classifier', 25], ['interactive', 0], ['interactive', 1001], ['interactive', '25'], ['nope', 25]] as const) {
+        expect((await grant(app, bucket, requests)).statusCode, `${bucket} ${requests}`).toBe(400);
+      }
+      await db.pool.query("update budget_settings set daily_requests=90 where bucket='automatic'");
+      expect((await grant(app, 'automatic', 25)).json()).toMatchObject({ todayExtra: 25, effective: { dailyRequests: 100 } });
+    } finally { await app.close(); }
   });
 });

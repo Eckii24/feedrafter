@@ -203,7 +203,12 @@ export const budgetSettings = pgTable("budget_settings", {
   dailyRequests: integer("daily_requests"),
   concurrency: integer(),
   dailyAudioSeconds: doublePrecision("daily_audio_seconds"),
-}, (t) => [check("budget_bucket", sql`${t.bucket} in ('automatic', 'interactive', 'classifier', 'transcription')`), check("budget_limits", sql`(${t.dailyRequests} is null or ${t.dailyRequests} >= 0) and (${t.concurrency} is null or ${t.concurrency} >= 0) and (${t.dailyAudioSeconds} is null or (${t.dailyAudioSeconds} >= 0 and ${t.dailyAudioSeconds} < 'Infinity'::float8))`)]);
+  /** Requests added to the daily limit for one UTC day only ("+25 für heute"); ignored on any other day. */
+  extraRequests: integer("extra_requests").notNull().default(0),
+  extraDayUtc: date("extra_day_utc"),
+  /** When the extra was last granted: work paused by the used-up budget before that may resume. */
+  extraGrantedAt: timestamp("extra_granted_at", { withTimezone: true }),
+}, (t) => [check("budget_extra", sql`${t.extraRequests} between 0 and 100000`), check("budget_bucket", sql`${t.bucket} in ('automatic', 'interactive', 'classifier', 'transcription')`), check("budget_limits", sql`(${t.dailyRequests} is null or ${t.dailyRequests} >= 0) and (${t.concurrency} is null or ${t.concurrency} >= 0) and (${t.dailyAudioSeconds} is null or (${t.dailyAudioSeconds} >= 0 and ${t.dailyAudioSeconds} < 'Infinity'::float8))`)]);
 
 export const requestCounters = pgTable("request_counters", {
   dayUtc: date("day_utc").notNull(),

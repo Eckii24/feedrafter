@@ -11,6 +11,8 @@ export type Budget = {
   inUse: boolean;
   serverCeiling: { daily: number | null; concurrency: number | null } | null;
   effective: { dailyRequests: number | null; concurrency: number | null };
+  /** Requests added for the current UTC day only. */
+  todayExtra: number;
 };
 
 /** Unsaved edits of one bucket; a field is present only when the user changed it. */
@@ -23,7 +25,7 @@ export type ImportSettings = { importEnabled: boolean; importIntervalSeconds: nu
 
 /** German names and what runs in each bucket. `short` heads the usage table columns. */
 export const bucketTexts: Record<UsageBucket, { name: string; short: string; runs: string }> = {
-  automatic: { name: 'Automatisch', short: 'Automatisch', runs: 'Schlagwörter, Bewertungen und automatische Zusammenfassungen, die ohne dein Zutun beim Import entstehen.' },
+  automatic: { name: 'Automatisch', short: 'Automatisch', runs: 'Schlagwörter, Bewertungen, automatische Zusammenfassungen und die Aufbereitung von Lesezeichen: alles, was ohne ausdrückliche Anforderung entsteht.' },
   interactive: { name: 'Interaktiv', short: 'Interaktiv', runs: 'Zusammenfassungen, die du im Artikel ausdrücklich anforderst.' },
   classifier: { name: 'Qualität & Kategorie (JEV)', short: 'Qualität & Kategorie', runs: 'Qualitätsprüfung und Kategorie-Zuordnung durch den JEV-Klassifizierer.' },
   transcription: { name: 'Lokale Transkription', short: 'Transkription', runs: 'Audio und Video lokal in Text umwandeln.' },

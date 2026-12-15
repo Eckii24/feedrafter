@@ -7,7 +7,7 @@
  * pairs, only the summary unset) so a test fails when the page sends something the server would reject.
  */
 export type Bucket = 'automatic' | 'interactive' | 'classifier' | 'transcription';
-export type MockBudget = { bucket: Bucket; dailyRequests: number | null; concurrency: number | null; serverCeiling: { daily: number | null; concurrency: number | null } | null };
+export type MockBudget = { bucket: Bucket; dailyRequests: number | null; concurrency: number | null; serverCeiling: { daily: number | null; concurrency: number | null } | null; todayExtra?: number };
 
 export type ModelRole = 'quality' | 'category' | 'tags' | 'scores' | 'extraction_agent' | 'context_reduction' | 'summary' | 'chat' | 'transcription';
 export type MockModelRole = { role: ModelRole; provider: string | null; model: string | null; fallbackProvider: string | null; fallbackModel: string | null };
@@ -76,8 +76,8 @@ const described = (budget: MockBudget) => {
   return {
     bucket: budget.bucket, dailyRequests: budget.dailyRequests, concurrency: budget.concurrency,
     dailyEditable: budget.bucket !== 'classifier' && inUse(budget.bucket), concurrencyEditable: inUse(budget.bucket), inUse: inUse(budget.bucket),
-    serverCeiling: ceiling,
-    effective: { dailyRequests: stricter(budget.dailyRequests, ceiling?.daily ?? null), concurrency: stricter(budget.concurrency, ceiling?.concurrency ?? null) },
+    serverCeiling: ceiling, todayExtra: budget.todayExtra ?? 0,
+    effective: { dailyRequests: stricter(budget.dailyRequests === null ? null : budget.dailyRequests + (budget.todayExtra ?? 0), ceiling?.daily ?? null), concurrency: stricter(budget.concurrency, ceiling?.concurrency ?? null) },
   };
 };
 
@@ -100,6 +100,13 @@ export type ProcessingResponse = { status: number; body: unknown };
 /** Answers a request for one of the endpoints above, or returns null when the path belongs to another feature. */
 export function handleProcessing(state: ProcessingState, method: string, path: string, query: URLSearchParams, body: Record<string, unknown>): ProcessingResponse | null {
   if (method === 'GET' && path === '/api/v1/settings/budgets') return { status: 200, body: { items: state.budgets.map(described) } };
+  const extraMatch = /^\/api\/v1\/settings\/budgets\/([^/]+)\/today-extra$/.exec(path);
+  if (method === 'POST' && extraMatch) {
+    const budget = state.budgets.find(entry => entry.bucket === extraMatch[1]);
+    if (!budget || budget.dailyRequests === null) return { status: 400, body: { error: { code: 'INVALID_REQUEST', message: 'This bucket has no daily limit', requestId: 'r' } } };
+    budget.todayExtra = (budget.todayExtra ?? 0) + Number((body as { requests?: unknown }).requests);
+    return { status: 200, body: described(budget) };
+  }
   const bucketMatch = /^\/api\/v1\/settings\/budgets\/([^/]+)$/.exec(path);
   if (bucketMatch && method === 'PATCH') {
     const budget = state.budgets.find(entry => entry.bucket === bucketMatch[1]);

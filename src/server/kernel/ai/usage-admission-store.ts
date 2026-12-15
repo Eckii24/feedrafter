@@ -214,8 +214,8 @@ export class PostgresUsageAdmissionStore implements UsageAdmissionPort {
     try {
       transaction = true;
       await session.client.query('begin isolation level read committed');
-      const budget = (await session.client.query<{ daily_requests: number | null; concurrency: number | null }>(
-        'select daily_requests, concurrency from budget_settings where bucket=$1 for update', [intent.bucket],
+      const budget = (await session.client.query<{ daily_requests: number | null; concurrency: number | null; extra_requests: number; extra_day_utc: string | null }>(
+        "select daily_requests, concurrency, extra_requests, to_char(extra_day_utc, 'YYYY-MM-DD') as extra_day_utc from budget_settings where bucket=$1 for update", [intent.bucket],
       )).rows[0];
       if (!budget) throw new Error('Usage budget missing');
       check();
@@ -230,7 +230,9 @@ export class PostgresUsageAdmissionStore implements UsageAdmissionPort {
       check();
       // The budget row is read (and locked) on every reservation, so a limit saved in the settings UI applies to the next request.
       const cap = this.caps?.[intent.bucket];
-      const daily = effectiveLimit(budget.daily_requests, cap?.daily ?? null);
+      // "+N für heute" raises the saved limit for the current UTC day only; the server ceiling still applies.
+      const saved = budget.daily_requests === null ? null : budget.daily_requests + (budget.extra_day_utc === dayUtc ? budget.extra_requests : 0);
+      const daily = effectiveLimit(saved, cap?.daily ?? null);
       const concurrency = effectiveLimit(budget.concurrency, cap?.concurrency ?? null);
       const reason = daily !== null && counter >= daily ? 'daily_limit'
         : concurrency !== null && active >= concurrency ? 'concurrency_limit' : undefined;

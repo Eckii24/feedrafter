@@ -1,4 +1,4 @@
-import { and, eq, gte, lte } from "drizzle-orm";
+import { and, eq, gte, lte, sql } from "drizzle-orm";
 import { validateBudgetPatch, type BudgetPatch } from "../../../../shared/budgets.js";
 import { validateBudgetSettings, type BudgetSettings, type UsageBucket } from "../../../../shared/settings.js";
 import type { Database } from "../../../kernel/db/client.js";
@@ -21,6 +21,15 @@ export class UsageStore {
     if ("dailyRequests" in patch) set.dailyRequests = patch.dailyRequests ?? null;
     if ("concurrency" in patch) set.concurrency = patch.concurrency ?? null;
     const [row] = await this.db.insert(budgetSettings).values({ bucket, dailyRequests: set.dailyRequests ?? null, concurrency: set.concurrency ?? null }).onConflictDoUpdate({ target: budgetSettings.bucket, set }).returning();
+    return row!;
+  }
+  /** Adds `requests` to today's limit of a bucket (on top of an extra already granted today; a stale one is replaced). */
+  async addTodayExtra(bucket: UsageBucket, requests: number, dayUtc: string, at: Date) {
+    const [row] = await this.db.insert(budgetSettings).values({ bucket, extraRequests: requests, extraDayUtc: dayUtc, extraGrantedAt: at })
+      .onConflictDoUpdate({ target: budgetSettings.bucket, set: {
+        extraRequests: sql`case when ${budgetSettings.extraDayUtc} = ${dayUtc}::date then least(${budgetSettings.extraRequests} + ${requests}, 100000) else ${requests} end`,
+        extraDayUtc: dayUtc, extraGrantedAt: at,
+      } }).returning();
     return row!;
   }
   /** Request counters for the inclusive UTC day range (`YYYY-MM-DD`); days without requests have no row. */
