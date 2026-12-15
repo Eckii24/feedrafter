@@ -60,6 +60,9 @@ test('nested summary points start collapsed behind a chevron and open on click o
   await expect(summary.getByText('Detail:', { exact: true })).toBeHidden();
   // Only items with sub-items get a chevron.
   await expect(summary.locator('li details > summary span[aria-hidden="true"]')).toHaveCount(2);
+  await summary.screenshot({ path: 'test-results/summary-collapsed.png' });
+  const background = () => first.locator('> summary > span[aria-hidden="true"]').evaluate(element => getComputedStyle(element).backgroundColor);
+  const closed = await background();
   await first.locator('> summary').click();
   await expect(summary.getByText('Detail:', { exact: true })).toBeVisible();
   await expect(summary.getByText('Feinheit:', { exact: true })).toBeHidden();
@@ -68,6 +71,10 @@ test('nested summary points start collapsed behind a chevron and open on click o
   await page.keyboard.press('Enter');
   await expect(summary.getByText('Feinheit:', { exact: true })).toBeVisible();
   // The opened item's chevron turns; a closed one does not.
-  const chevron = first.locator('> summary > span[aria-hidden="true"]');
-  await expect.poll(() => chevron.evaluate(element => getComputedStyle(element).rotate)).toBe('90deg');
+  // The badge shows the number of sub-items; on an opened item it is filled and its chevron turns.
+  const badge = first.locator('> summary > span[aria-hidden="true"]');
+  await expect(badge).toHaveText('2');
+  await expect.poll(() => badge.locator('svg').evaluate(element => getComputedStyle(element).rotate)).toBe('90deg');
+  expect(await background()).not.toBe(closed);
+  await summary.screenshot({ path: 'test-results/summary-opened.png' });
 });

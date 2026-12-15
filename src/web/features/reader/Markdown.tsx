@@ -38,7 +38,10 @@ function ListView({ list, depth, collapsible }: { list: List; depth: number; col
         ? <details>
           <summary className="cursor-pointer list-none rounded hover:bg-brand-50 [&::-webkit-details-marker]:hidden">
             {inline(item.content)}
-            <span aria-hidden="true" className="ml-1 inline-block font-semibold text-primary transition-transform [details[open]>summary>&]:rotate-90">›</span>
+            <span aria-hidden="true" className="ml-1.5 inline-flex translate-y-[-1px] items-center gap-0.5 rounded-full bg-primary py-0.5 pr-2 pl-1 align-middle text-xs font-semibold leading-none text-white shadow-sm [details[open]>summary>&]:bg-brand-100 [details[open]>summary>&]:text-primary [details[open]>summary>&]:shadow-none">
+              <svg viewBox="0 0 16 16" className="size-3.5 transition-transform [details[open]>summary>span>&]:rotate-90" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
+              {item.children.items.length}
+            </span>
           </summary>
           <ListView list={item.children} depth={depth + 1} collapsible />
         </details>
