@@ -83,12 +83,20 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
   const resetAll: Partial<Filters> = Object.assign({}, ...chips.map(chip => chip.clear), { sources: [], tags: [], categories: [] });
   return <section aria-label="Filter und Sortierung" className="space-y-2">
     <div className="flex items-center gap-2">
-      {/* The one quick filter left in the list: unread or read (sorting, conditions and views live in the sidebar). */}
-      <button type="button" onClick={() => onChange({ read: filters.read === 'unread' ? 'read' : 'unread' })}
-        aria-label={filters.read === 'unread' ? 'Gelesene anzeigen' : 'Ungelesene anzeigen'} title={filters.read === 'unread' ? 'Zeigt gelesene statt ungelesener Artikel' : 'Zeigt ungelesene Artikel'}
-        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 sm:min-h-9">
-        {filters.read === 'unread' ? <MailIcon /> : <MailOpenIcon />}<span>{filters.read === 'unread' ? 'Ungelesen' : filters.read === 'read' ? 'Gelesen' : readText[filters.read]}</span>
-      </button>
+      {/* Like FreshRSS: show read articles (open letter) and/or unread ones (closed letter); at least one stays on. */}
+      <div role="group" aria-label="Lesestatus" className="flex shrink-0 gap-1">
+        {([['read', 'Gelesene anzeigen', <MailOpenIcon key="read" />], ['unread', 'Ungelesene anzeigen', <MailIcon key="unread" />]] as const).map(([kind, label, icon]) => {
+          const showRead = filters.read !== 'unread';
+          const showUnread = filters.read !== 'read';
+          const on = kind === 'read' ? showRead : showUnread;
+          const other = kind === 'read' ? showUnread : showRead;
+          const next = (read: boolean, unread: boolean): Filters['read'] => read && unread ? 'all' : read ? 'read' : 'unread';
+          return <button key={kind} type="button" aria-pressed={on} aria-label={label} disabled={on && !other}
+            title={on && !other ? `${label}: mindestens eine Art bleibt eingeblendet` : on ? `${label}: ausblenden` : `${label}: einblenden`}
+            onClick={() => onChange({ read: kind === 'read' ? next(!showRead, showUnread) : next(showRead, !showUnread) })}
+            className={`grid size-11 place-items-center rounded-lg border sm:size-9 ${on ? 'border-red-300 bg-red-50 text-red-600' : 'border-slate-300 bg-surface text-slate-500 hover:bg-slate-50'} disabled:cursor-default`}>{icon}</button>;
+        })}
+      </div>
       <input type="search" aria-label="Suchen" title="Sucht in Titel, Zusammenfassung und Text; -wort schließt aus" maxLength={200} value={titleDraft} onChange={event => setTitleDraft(event.target.value)} placeholder="Suchen…"
         className={`${field} flex-1`} />
     </div>
