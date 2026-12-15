@@ -17912,6 +17912,11 @@
                   "includeTitle": {
                     "type": "boolean"
                   },
+                  "invertColors": {
+                    "deprecated": true,
+                    "description": "Former name of lowerIsBetter",
+                    "type": "boolean"
+                  },
                   "lowerIsBetter": {
                     "type": "boolean"
                   },
@@ -18867,6 +18872,11 @@
                     "type": "boolean"
                   },
                   "includeTitle": {
+                    "type": "boolean"
+                  },
+                  "invertColors": {
+                    "deprecated": true,
+                    "description": "Former name of lowerIsBetter",
                     "type": "boolean"
                   },
                   "lowerIsBetter": {

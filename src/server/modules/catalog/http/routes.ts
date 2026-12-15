@@ -20,8 +20,15 @@ const catalogCreateBody = { type: 'object', additionalProperties: false, require
 const catalogPatchBody = { oneOf: [catalogCreateBody, { type: 'object', additionalProperties: false, required: ['archived'], properties: { archived: { const: true } } }] } as const;
 const scoreProperties = { name: { type: 'string', minLength: 1, maxLength: 200, pattern: '\\S' }, description: { type: 'string', minLength: 1, maxLength: 2000, pattern: '\\S' }, prompt: { type: 'string', minLength: 1, maxLength: 10000, pattern: '\\S' }, autoSummaryMinScore: { type: ['number', 'null'], minimum: 0, maximum: 100 }, weight: { type: 'number', minimum: 0, maximum: 5, description: 'Share in the total (Gesamtwert); 0 leaves it out' }, ...Object.fromEntries(scoreBooleanFields.map(key => [key, { type: 'boolean' }])) };
 // autoSummaryMinScore (null), includeCategoryWeight and lowerIsBetter (false) and weight (1) are optional on creation so clients written before them keep working.
-const scoreBody = { type: 'object', additionalProperties: false, required: Object.keys(scoreProperties).filter(key => !['autoSummaryMinScore', 'includeCategoryWeight', 'lowerIsBetter', 'weight'].includes(key)), properties: scoreProperties };
-const scorePatchBody = { type: 'object', additionalProperties: false, minProperties: 1, properties: scoreProperties };
+// `invertColors` is the former name of `lowerIsBetter`, still accepted so older clients (an open tab, an agent) keep working.
+const inputProperties = { ...scoreProperties, invertColors: { type: 'boolean', deprecated: true, description: 'Former name of lowerIsBetter' } };
+const scoreBody = { type: 'object', additionalProperties: false, required: Object.keys(scoreProperties).filter(key => !['autoSummaryMinScore', 'includeCategoryWeight', 'lowerIsBetter', 'weight'].includes(key)), properties: inputProperties };
+const scorePatchBody = { type: 'object', additionalProperties: false, minProperties: 1, properties: inputProperties };
+/** Maps the former `invertColors` onto `lowerIsBetter` (which wins when both are sent). */
+function scoreInput<T extends { lowerIsBetter?: boolean; invertColors?: boolean }>(body: T): Omit<T, 'invertColors'> {
+  const { invertColors, ...rest } = body;
+  return invertColors === undefined || rest.lowerIsBetter !== undefined ? rest : { ...rest, lowerIsBetter: invertColors };
+}
 const scoreRecord = { type: 'object', required: ['id', 'kind', ...Object.keys(scoreProperties), 'deletedAt'], properties: { id: uuid, kind: { enum: ['model', 'composite'], description: 'composite: the total (Gesamtwert), computed from the model scores; it has no prompt of its own' }, ...scoreProperties, name: { type: 'string' }, description: { type: 'string' }, prompt: { type: 'string' }, deletedAt: nullableString } };
 const catalogRecord = (kind: 'categories' | 'tags') => ({ type: 'object', required: kind === 'tags' ? ['id', 'label', 'key', 'archivedAt'] : ['id', 'label', 'archivedAt'], properties: { id: uuid, label: { type: 'string' }, ...(kind === 'tags' ? { key: { type: 'string' } } : {}), archivedAt: nullableString } });
 const catalogRefSchema = { type: 'object', required: ['id', 'label', 'archivedAt'], properties: { id: uuid, label: { type: 'string' }, archivedAt: nullableString } } as const;
@@ -73,14 +80,14 @@ export function registerCatalogRoutes(app: FastifyInstance, deps: CatalogRouteDe
     input: noInput, output: Type.Unsafe<{ items: Awaited<ReturnType<CatalogStore['listScoreDefinitions']>> }>({ type: 'object', required: ['items'], properties: { items: { type: 'array', items: scoreRecord } } }),
   }, async () => ({ items: await catalog.listScoreDefinitions() }));
   bindReadOperation(app, '/api/v1/scores', 'none', listScores, scoreErrors);
-  app.post<{ Body: Omit<ScoreDefinitionInput, 'autoSummaryMinScore' | 'includeCategoryWeight'> & { autoSummaryMinScore?: number | null; includeCategoryWeight?: boolean } }>('/api/v1/scores', { schema: { body: scoreBody, response: { 201: scoreRecord, ...scoreErrors } } }, async (request, reply) => reply.code(201).send(await catalog.createScoreDefinition({ ...request.body, autoSummaryMinScore: request.body.autoSummaryMinScore ?? null, includeCategoryWeight: request.body.includeCategoryWeight ?? false, lowerIsBetter: request.body.lowerIsBetter ?? false, weight: request.body.weight ?? 1 })));
+  app.post<{ Body: Omit<ScoreDefinitionInput, 'autoSummaryMinScore' | 'includeCategoryWeight'> & { autoSummaryMinScore?: number | null; includeCategoryWeight?: boolean; invertColors?: boolean } }>('/api/v1/scores', { schema: { body: scoreBody, response: { 201: scoreRecord, ...scoreErrors } } }, async (request, reply) => reply.code(201).send(await catalog.createScoreDefinition({ ...scoreInput(request.body), autoSummaryMinScore: request.body.autoSummaryMinScore ?? null, includeCategoryWeight: request.body.includeCategoryWeight ?? false, lowerIsBetter: scoreInput(request.body).lowerIsBetter ?? false, weight: request.body.weight ?? 1 })));
   // Static path before the :id routes. The display order of the scores that are not deleted.
   app.put<{ Body: { ids: string[] } }>('/api/v1/scores/order', { schema: { body: { type: 'object', additionalProperties: false, required: ['ids'], properties: { ids: { type: 'array', maxItems: 500, items: uuid } } }, response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: scoreRecord } } }, ...scoreErrors } } }, async (request, reply) => {
     const items = await catalog.reorderScoreDefinitions(request.body.ids);
     return items ? { items } : reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'The order must name every score that is not deleted exactly once', requestId: request.id } });
   });
-  app.patch<{ Params: { id: string }; Body: Partial<ScoreDefinitionInput> }>('/api/v1/scores/:id', { schema: { params: idParams, body: scorePatchBody, response: { 200: scoreRecord, ...scoreErrors } } }, async (request, reply) => {
-    const row = await catalog.updateScoreDefinition(request.params.id, request.body);
+  app.patch<{ Params: { id: string }; Body: Partial<ScoreDefinitionInput> & { invertColors?: boolean } }>('/api/v1/scores/:id', { schema: { params: idParams, body: scorePatchBody, response: { 200: scoreRecord, ...scoreErrors } } }, async (request, reply) => {
+    const row = await catalog.updateScoreDefinition(request.params.id, scoreInput(request.body));
     if (row === 'composite_fixed') return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'The total takes only name, description, active and autoSummaryMinScore', requestId: request.id } });
     if (row) return row;
     const existing = (await catalog.listScoreDefinitions()).find(item => item.id === request.params.id.toLowerCase());

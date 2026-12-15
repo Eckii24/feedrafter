@@ -70,11 +70,13 @@ export function ScoreSettings({ online }: { online: boolean }) {
   }
   /** Moves a score one place up or down; the list, its badges and the sort and group choices follow this order. */
   async function move(id: string, by: -1 | 1) {
-    const ids = items.filter(item => !item.deletedAt).map(item => item.id);
+    // The arrows order the model scores; the total keeps its place in front.
+    const ids = visible.map(item => item.id);
     const from = ids.indexOf(id);
     const to = from + by;
     if (!online || !navigator.onLine || busy || from < 0 || to < 0 || to >= ids.length) return;
     ids.splice(from, 1); ids.splice(to, 0, id);
+    if (composite) ids.unshift(composite.id);
     setBusy(true); setError(''); setStatus('');
     try {
       const result = await request<{ items: Score[] }>('/api/v1/scores/order', mutation('PUT', { ids }));
@@ -90,7 +92,8 @@ export function ScoreSettings({ online }: { online: boolean }) {
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
-  const visible = items.filter(item => !item.deletedAt);
+  const composite = items.find(item => item.kind === 'composite' && !item.deletedAt);
+  const visible = items.filter(item => !item.deletedAt && item.kind !== 'composite');
   const deleted = items.filter(item => item.deletedAt);
   return <section aria-labelledby="scores-heading" className="space-y-3">
     <SectionHeader id="scores-heading" title="Bewertungen" description="Öffne eine Bewertung für Prompt, Kontext und Kategorie-Prompts; „Bearbeiten“ ändert sie. Neu bewerten kannst du im Artikel. Der Gesamtwert (Σ) ist der gewichtete Mittelwert der übrigen Bewertungen."
@@ -104,6 +107,8 @@ export function ScoreSettings({ online }: { online: boolean }) {
         save={body => save(null, body).then(ok => { if (ok) setCreating(false); return ok; })} onCancel={() => setCreating(false)}
         register={() => {}} />
     </Modal>}
+    {composite && <CompositeCard total={composite} scores={visible} online={online} disabled={busy} onSaved={async message => { await load(); setStatus(message); }} />}
+    <h3 className="pt-2 text-base font-semibold text-slate-900">KI-Bewertungen</h3>
     {visible.length === 0 && <p className="text-sm text-slate-500">Noch keine Bewertungen.</p>}
     {visible.length > 1 && <p className="text-sm text-slate-500">In dieser Reihenfolge erscheinen die Bewertungen in der Liste und in der Auswahl für Sortierung und Gruppierung; die Pfeile verschieben sie.</p>}
     {visible.length > 0 && <ul aria-label="Bewertungen" className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-sm">{visible.map((item, index) => {
@@ -160,6 +165,86 @@ export function ScoreSettings({ online }: { online: boolean }) {
       </li>;
     })}</ul>}
     {deleted.map(item => <p key={item.id} className="text-sm text-slate-500">{item.name} (gelöscht)</p>)}
+  </section>;
+}
+
+type Direction = { weight: string; lowerIsBetter: boolean };
+const shareText = new Intl.NumberFormat('de-DE', { style: 'percent', maximumFractionDigits: 0 });
+
+/**
+ * The total (Gesamtwert): computed, never sent to a model. Shows how it is made up and edits it in one place: the weight
+ * and direction of every active score (saved together), the summary threshold and whether it is shown at all.
+ */
+function CompositeCard({ total, scores, online, disabled, onSaved }: { total: Score; scores: Score[]; online: boolean; disabled: boolean; onSaved(message: string): Promise<void> }) {
+  const active = scores.filter(score => score.active);
+  const start = () => Object.fromEntries(active.map(score => [score.id, { weight: String(score.weight ?? 1), lowerIsBetter: !!score.lowerIsBetter }])) as Record<string, Direction>;
+  const [draft, setDraft] = useState<Record<string, Direction>>(start);
+  const [threshold, setThreshold] = useState(total.autoSummaryMinScore === null ? '' : String(total.autoSummaryMinScore));
+  const [enabled, setEnabled] = useState(total.active);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const key = JSON.stringify([active.map(score => [score.id, score.weight, score.lowerIsBetter]), total.autoSummaryMinScore, total.active]);
+  const startKey = useRef(key);
+  // New data from the server (another tab, a save): start over from it.
+  useEffect(() => { if (startKey.current !== key) { startKey.current = key; setDraft(start()); setThreshold(total.autoSummaryMinScore === null ? '' : String(total.autoSummaryMinScore)); setEnabled(total.active); } });
+  const weightOf = (id: string) => Number(draft[id]?.weight);
+  const valid = active.every(score => { const w = weightOf(score.id); return draft[score.id]?.weight.trim() !== '' && Number.isFinite(w) && w >= 0 && w <= 5; })
+    && (threshold.trim() === '' || (Number(threshold) >= 0 && Number(threshold) <= 100));
+  const changedScores = active.filter(score => weightOf(score.id) !== (score.weight ?? 1) || draft[score.id]?.lowerIsBetter !== !!score.lowerIsBetter);
+  const nextThreshold = threshold.trim() === '' ? null : Number(threshold);
+  const totalChanged = nextThreshold !== total.autoSummaryMinScore || enabled !== total.active;
+  const changed = changedScores.length > 0 || totalChanged;
+  useUnsavedChanges(changed);
+  const sum = active.reduce((acc, score) => acc + (Number.isFinite(weightOf(score.id)) ? Math.max(0, weightOf(score.id)) : 0), 0);
+  async function save() {
+    if (!online || busy || !valid || !changed) return;
+    setBusy(true); setError('');
+    try {
+      for (const score of changedScores) await request(`/api/v1/scores/${encodeURIComponent(score.id)}`, mutation('PATCH', { weight: weightOf(score.id), lowerIsBetter: draft[score.id]!.lowerIsBetter }));
+      if (totalChanged) await request(`/api/v1/scores/${encodeURIComponent(total.id)}`, mutation('PATCH', { autoSummaryMinScore: nextThreshold, active: enabled }));
+      await onSaved('Gesamtwert gespeichert; alle Gesamtwerte sind neu berechnet.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Gesamtwert konnte nicht gespeichert werden.'); }
+    finally { setBusy(false); }
+  }
+  const locked = !online || disabled || busy;
+  return <section aria-labelledby="composite-heading" className="space-y-3 rounded-xl border-2 border-brand-200 bg-brand-50/40 p-4">
+    <div className="flex flex-wrap items-center gap-2">
+      <h3 id="composite-heading" className="text-base font-semibold text-slate-900"><span aria-hidden="true">Σ </span>{total.name}</h3>
+      <span className={`${badge} bg-brand-100 text-brand-900 ring-brand-300`}>Berechnet – keine KI-Anfrage</span>
+      {!total.active && <span className={`${badge} bg-slate-100 text-slate-600 ring-slate-200`}>Inaktiv</span>}
+    </div>
+    <p className="text-sm text-slate-700">Gewichteter Mittelwert der KI-Bewertungen unten: jede zählt mit ihrem Gewicht, „niedriger ist besser“ zählt als 100 − Wert. Er erscheint als „Σ“ zuerst in der Liste, „Σ ~“ solange eine Bewertung noch läuft. Änderungen berechnen alle Gesamtwerte sofort neu.</p>
+    <form onSubmit={e => { e.preventDefault(); void save(); }}>
+      <fieldset disabled={locked} className="min-w-0 space-y-3">
+        <legend className="sr-only">Gesamtwert einstellen</legend>
+        {active.length === 0 ? <p className="text-sm text-slate-500">Keine aktiven KI-Bewertungen.</p> :
+        <table className="w-full text-sm">
+          <thead><tr className="text-left text-xs text-slate-500"><th className="py-1 font-medium">Bewertung</th><th className="py-1 font-medium">Gewicht (0–5)</th><th className="py-1 font-medium">Niedriger ist besser</th><th className="py-1 text-right font-medium">Anteil</th></tr></thead>
+          <tbody>{active.map(score => {
+            const w = weightOf(score.id);
+            return <tr key={score.id} className="border-t border-brand-100">
+              <th scope="row" className="py-1.5 pr-2 text-left font-medium wrap-anywhere text-slate-900">{score.name}</th>
+              <td className="py-1.5 pr-2"><input type="number" min={0} max={5} step={0.5} inputMode="decimal" aria-label={`Gewicht: ${score.name}`} value={draft[score.id]?.weight ?? '1'}
+                onChange={e => setDraft({ ...draft, [score.id]: { ...draft[score.id]!, weight: e.target.value } })} className="min-h-11 w-20 rounded-lg border border-slate-300 bg-surface px-2 text-sm sm:min-h-9" /></td>
+              <td className="py-1.5 pr-2"><input type="checkbox" aria-label={`Niedriger ist besser: ${score.name}`} checked={!!draft[score.id]?.lowerIsBetter}
+                onChange={e => setDraft({ ...draft, [score.id]: { ...draft[score.id]!, lowerIsBetter: e.target.checked } })} className="size-5" /></td>
+              <td className="py-1.5 text-right tabular-nums text-slate-700">{sum > 0 && Number.isFinite(w) && w > 0 ? shareText.format(w / sum) : '–'}</td>
+            </tr>;
+          })}</tbody>
+        </table>}
+        <div className="flex flex-wrap items-end gap-4">
+          <label className={`${field} w-48`}>Automatisch zusammenfassen ab
+            <input type="number" min={0} max={100} step="any" inputMode="decimal" placeholder="aus" value={threshold} onChange={e => setThreshold(e.target.value)} className={input} /></label>
+          <label className="flex min-h-11 items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-5" checked={enabled} onChange={e => setEnabled(e.target.checked)} />Gesamtwert berechnen und anzeigen</label>
+        </div>
+        <p className="text-xs text-slate-500">Die Schwelle gilt zusätzlich zu den Schwellen der einzelnen Bewertungen und erst, wenn der Gesamtwert nicht mehr vorläufig ist. Leer: aus.</p>
+        {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="submit" disabled={!valid || !changed} className={primary}>Gesamtwert speichern</button>
+          {changed && <button type="button" onClick={() => { setDraft(start()); setThreshold(total.autoSummaryMinScore === null ? '' : String(total.autoSummaryMinScore)); setEnabled(total.active); setError(''); }} className={secondary}>Abbrechen</button>}
+        </div>
+      </fieldset>
+    </form>
   </section>;
 }
 

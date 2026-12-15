@@ -256,3 +256,45 @@ test('moves scores up and down; the stored order is the display order', async ({
   expect(items.map(item => item.name)).toEqual(['Relevanz', 'Signal', 'Fakten']);
   await expect(list.getByRole('listitem')).toHaveText([/^Relevanz/, /^Signal/, /^Fakten/]);
 });
+
+test('the total is its own card: computed, weights and direction of every score in one table, saved together', async ({ page }) => {
+  const id = (n: number) => `10000000-0000-4000-8000-00000000000${n}`;
+  const score = (n: number, name: string, extra: object = {}) => ({ id: id(n), kind: 'model', name, description: `${name} description`, prompt: 'p', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false, autoSummaryMinScore: null, lowerIsBetter: false, weight: 1, deletedAt: null, ...extra });
+  let items = [score(9, 'Gesamtwert', { kind: 'composite', autoSummaryMinScore: 80, weight: 0 }), score(1, 'Relevanz'), score(2, 'Hype', { lowerIsBetter: true })];
+  const patches: [string, unknown][] = [];
+  const orders: string[][] = [];
+  await mockSettingsApi(page, async (route, path, method) => {
+    if (path === '/api/v1/scores' && method === 'GET') { await route.fulfill({ json: { items } }); return true; }
+    const match = /^\/api\/v1\/scores\/([0-9a-f-]+)$/.exec(path);
+    if (match && method === 'PATCH') {
+      const body = route.request().postDataJSON() as object;
+      patches.push([match[1]!, body]);
+      items = items.map(item => item.id === match[1] ? { ...item, ...body } : item);
+      await route.fulfill({ json: items.find(item => item.id === match[1]) }); return true;
+    }
+    if (path === '/api/v1/scores/order' && method === 'PUT') {
+      const { ids } = route.request().postDataJSON() as { ids: string[] };
+      orders.push(ids); items = ids.map(i => items.find(item => item.id === i)!);
+      await route.fulfill({ json: { items } }); return true;
+    }
+    return false;
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  await page.getByRole('tab', { name: 'Bewertungen & Zusammenfassung' }).click();
+  const card = page.getByRole('region', { name: /Gesamtwert/ });
+  await expect(card).toContainText('Berechnet – keine KI-Anfrage');
+  // The model list no longer contains the total.
+  await expect(page.getByRole('list', { name: 'Bewertungen', exact: true }).getByRole('listitem')).toHaveText([/^Relevanz/, /^Hype/]);
+  await expect(card.getByRole('checkbox', { name: 'Niedriger ist besser: Hype' })).toBeChecked();
+  await expect(card.getByRole('row', { name: /Relevanz/ })).toContainText('50 %');
+  await card.getByRole('spinbutton', { name: 'Gewicht: Relevanz' }).fill('3');
+  await expect(card.getByRole('row', { name: /Relevanz/ })).toContainText('75 %');
+  await card.getByRole('spinbutton', { name: 'Automatisch zusammenfassen ab' }).fill('');
+  await card.getByRole('button', { name: 'Gesamtwert speichern' }).click();
+  await expect(page.getByText('Gesamtwert gespeichert; alle Gesamtwerte sind neu berechnet.')).toBeVisible();
+  expect(patches).toEqual([[id(1), { weight: 3, lowerIsBetter: false }], [id(9), { autoSummaryMinScore: null, active: true }]]);
+  // Reordering the model scores keeps the total in front.
+  await page.getByRole('button', { name: 'Nach oben: Hype' }).click();
+  await expect.poll(() => orders).toEqual([[id(9), id(2), id(1)]]);
+});

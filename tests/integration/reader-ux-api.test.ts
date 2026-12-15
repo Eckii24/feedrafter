@@ -352,6 +352,9 @@ describe('score colours', () => {
     const created = await inject('POST', '/api/v1/scores', { name: `inv-${randomUUID()}`, description: 'd', prompt: 'p', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false });
     expect(created.json()).toMatchObject({ lowerIsBetter: false, weight: 1, kind: 'model' });
     expect((await inject('PATCH', `/api/v1/scores/${created.json().id}`, { lowerIsBetter: true, weight: 2 })).json()).toMatchObject({ lowerIsBetter: true, weight: 2 });
+    // The former name still works (an open tab from before, an agent); lowerIsBetter wins when both are sent.
+    expect((await inject('PATCH', `/api/v1/scores/${created.json().id}`, { invertColors: false, autoSummaryMinScore: null })).json()).toMatchObject({ lowerIsBetter: false, autoSummaryMinScore: null });
+    expect((await inject('PATCH', `/api/v1/scores/${created.json().id}`, { invertColors: false, lowerIsBetter: true })).json()).toMatchObject({ lowerIsBetter: true });
   });
 
   it('stores five #rrggbb colours in lower case; without colours the stored ones stay', async () => {
