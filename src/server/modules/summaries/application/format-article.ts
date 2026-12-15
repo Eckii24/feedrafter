@@ -2,10 +2,10 @@ import type { AiOutcome, AiPort, GenerationRequest } from '../../../kernel/ai/ai
 import { measureRequest, modelLabel, validateRequestModel, type RequestModel } from '../../../kernel/ai/request-model.js';
 
 /**
- * Input characters per model call. The answer is about as long as the input, and the generator route stops an answer
- * at about 4,000 tokens (the runtime sends maxTokens 4096; longer answers end as uncertain), so a part stays well below.
+ * Input characters per model call. The answer is about as long as the input (~6,000 output tokens for 24,000
+ * characters, ~110 s at the measured ~55 tokens/s), which keeps a part well inside the 180 s generation timeout.
  */
-export const FORMAT_CHUNK_CHARS = 8_000;
+export const FORMAT_CHUNK_CHARS = 24_000;
 export const MAX_FORMATTED_CHARS = 1_200_000;
 
 export type FormatCandidate = { text: string; model: string };

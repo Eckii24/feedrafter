@@ -17104,9 +17104,24 @@
                 "additionalProperties": false,
                 "properties": {
                   "url": {
-                    "maxLength": 4000,
-                    "minLength": 1,
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "maxLength": 4000,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "maxLength": 4000,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "maxItems": 5,
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    ],
+                    "description": "The link; shared text that contains it (the first http(s) URL counts) or a list of such texts from a share sheet also work"
                   }
                 },
                 "required": [

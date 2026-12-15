@@ -174,7 +174,7 @@ describe('real Pi generation with a single verified TLS send', () => {
         res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(start + terminal() + (mode === 'overflow' || mode === 'timeout-no-sentinel' ? '' : done));
         if (mode === 'disconnect') setTimeout(() => res.destroy(), 30);
         if (mode === 'abort') setTimeout(() => controller.abort(), 30);
-        if (mode.startsWith('overflow')) res.end('x'.repeat(1024 * 1024 + 1));
+        if (mode.startsWith('overflow')) res.end('x'.repeat(16 * 1024 * 1024 + 1));
       }
       await rejection; expect((await ledger()).at(-1)).toMatchObject({ status: 'uncertain' }); expect(accepted - before).toBe(1);
     } finally { timeout?.mockRestore(); }
@@ -397,7 +397,7 @@ describe('unwired Responses input-token counter', () => {
       const capability = await counter(); const controller = new AbortController(); const before = accepted;
       const attempt = capability.count(request, { bucket: 'interactive', signal: controller.signal }); const rejected = expect(attempt).rejects.toMatchObject({ kind: 'uncertain' });
       const received = await next(); received.response.writeHead(200); received.response.write('{');
-      if (mode === 'overflow') received.response.end('x'.repeat(1024 * 1024 + 1));
+      if (mode === 'overflow') received.response.end('x'.repeat(16 * 1024 * 1024 + 1));
       if (mode === 'abort') controller.abort();
       await rejected; expect((await ledger()).at(-1)).toMatchObject({ status: 'uncertain', input_tokens: null, tokens_source: 'unknown' }); expect(accepted - before).toBe(1);
     } finally { timer?.mockRestore(); }

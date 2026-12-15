@@ -315,6 +315,11 @@ const inputTokensRoute = 'https://api.openai.com/v1/responses/input_tokens';
 // Long-text scoring sends complete articles (gpt-6-luna: 272k context per Pi registry).
 const maxInputBytes = 1024 * 1024;
 const maxResponseBytes = 1024 * 1024;
+/**
+ * A generation streams one SSE event per output token, about 280 bytes each (measured against Codex): 1 MiB stopped
+ * answers at ~3,700 tokens. 16 MiB leaves room for ~60,000 output tokens; the 180 s timeout still bounds the call.
+ */
+const maxGenerationStreamBytes = 16 * 1024 * 1024;
 const timeoutMs = 180000;
 const generationRecord = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 const count = (value: unknown): number | null => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 2147483647 ? value : null;
@@ -412,7 +417,7 @@ async function createGenerator(usage: UsageService, mappings: readonly ModelRole
         let outputTokens: number | null = null;
         let drain: Promise<void> | undefined;
         let errorText = '';
-        const send = createSingleSendFetch({ url: route, permit, signal, timeoutMs, maxResponseBytes });
+        const send = createSingleSendFetch({ url: route, permit, signal, timeoutMs, maxResponseBytes: maxGenerationStreamBytes });
         const fetch: typeof globalThis.fetch = async (url, init) => {
           // Pi/OpenAI aborts its private request signal when it stops parsing a
           // failed event. The attempt signal and transport timeout still govern

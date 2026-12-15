@@ -24,6 +24,20 @@ const saved = { type: 'object', required: ['reused', 'karakeepTaskId'], properti
   reused: { type: 'boolean' }, karakeepTaskId: { anyOf: [uuid, { type: 'null' }], description: 'Karakeep mirror request, if one exists' },
 } } as const;
 
+/**
+ * The link in what a share sheet sends: the value itself when it is a URL, else the first http(s) URL in the text
+ * (or in the first list entry that has one). Validation of the URL itself stays with the intake.
+ */
+export function sharedUrl(value: string | string[]): string {
+  for (const text of Array.isArray(value) ? value : [value]) {
+    const trimmed = text.trim();
+    if (/^https?:\/\/\S+$/i.test(trimmed)) return trimmed;
+    const found = trimmed.match(/https?:\/\/[^\s<>"'\]\)]+/i)?.[0];
+    if (found) return found.replace(/[.,;:!?]+$/, '');
+  }
+  return Array.isArray(value) ? value[0] ?? '' : value;
+}
+
 /** Bookmarks are native. Karakeep only mirrors new bookmarks when enabled and configured. */
 export function registerReadingListRoutes(app: FastifyInstance, deps: ReadingListRouteDependencies, events: EventHub) {
   const { broadcast } = events;
@@ -47,14 +61,17 @@ export function registerReadingListRoutes(app: FastifyInstance, deps: ReadingLis
     if (!result.reused) { broadcast('article.changed', request.params.id); await prepare(request.params.id); }
     return { reused: result.reused, karakeepTaskId: result.karakeepTaskId };
   });
-  app.post<{ Body: { url: string } }>('/api/v1/reading-list/urls', {
+  app.post<{ Body: { url: string | string[] } }>('/api/v1/reading-list/urls', {
     bodyLimit: 32_000,
     schema: {
-      body: { type: 'object', additionalProperties: false, required: ['url'], properties: { url: { type: 'string', minLength: 1, maxLength: maxManualUrlLength } } },
+      body: { type: 'object', additionalProperties: false, required: ['url'], properties: { url: { anyOf: [
+        { type: 'string', minLength: 1, maxLength: maxManualUrlLength },
+        { type: 'array', minItems: 1, maxItems: 5, items: { type: 'string', minLength: 1, maxLength: maxManualUrlLength } },
+      ], description: 'The link; shared text that contains it (the first http(s) URL counts) or a list of such texts from a share sheet also work' } } },
       response: { 200: { ...saved, required: [...saved.required, 'articleId'], properties: { ...saved.properties, articleId: uuid } }, ...commonResponses },
     },
   }, async request => {
-    const result = await saveManualUrl(deps.db, request.body.url, deps.karakeep);
+    const result = await saveManualUrl(deps.db, sharedUrl(request.body.url), deps.karakeep);
     if (result.kind === 'invalid_url') throw new InvalidRequest('Expected a public HTTP(S) URL');
     if (!result.reused) { broadcast('article.changed', result.articleId); await prepare(result.articleId); }
     return { articleId: result.articleId, reused: result.reused, karakeepTaskId: result.karakeepTaskId };

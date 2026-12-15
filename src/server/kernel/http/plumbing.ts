@@ -76,6 +76,17 @@ export function registerSecurityHooks(app: FastifyInstance, deps: { origin: stri
       if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? '')) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'JSON content type required', requestId: request.id } });
     }
   });
+  // Rejected and failed requests leave one line in the container log (method, path without query, status, error code),
+  // so a client such as a phone shortcut can be diagnosed. No bodies, queries or headers are logged.
+  app.addHook('onSend', async (request, reply, payload) => {
+    if (reply.statusCode >= 400 && request.url.startsWith('/api/')) {
+      let code: unknown;
+      try { code = typeof payload === 'string' ? (JSON.parse(payload) as { error?: { code?: unknown } }).error?.code : undefined; } catch { /* not JSON */ }
+      console.warn(JSON.stringify({ request: request.id, method: request.method, path: request.url.split('?')[0], status: reply.statusCode, ...(typeof code === 'string' ? { code } : {}),
+        ...(request.headers['content-type'] ? { contentType: String(request.headers['content-type']).slice(0, 80) } : {}) }));
+    }
+    return payload;
+  });
   // Types are checked by the (non-coercing) body schemas; these are the rules JSON Schema cannot express.
   app.addHook('preValidation', async (request, reply) => {
     if (!request.body || typeof request.body !== 'object' || Array.isArray(request.body)) return;
