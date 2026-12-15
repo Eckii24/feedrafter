@@ -25,7 +25,8 @@ it('gives manual articles their page title and a per-site (YouTube: per-channel)
     const web: PublicWeb = { async get(url) {
       calls.push(url);
       const ok = (body: string | Buffer, type: string, finalUrl = url) => ({ status: 200, finalUrl, headers: { 'content-type': type }, body: Buffer.isBuffer(body) ? body : Buffer.from(body) });
-      if (url.startsWith('https://www.blog.example/post')) return ok('<title>Blog Post</title><meta property="og:site_name" content="Example Blog"><link rel="icon" href="/i.png">', 'text/html; charset=utf-8');
+      if (url.startsWith('https://www.blog.example/post')) return ok('<title>Blog Post</title><meta property="og:site_name" content="Example Blog"><meta property="article:published_time" content="2025-06-01T08:00:00Z"><link rel="icon" href="/i.png">', 'text/html; charset=utf-8');
+      if (url === 'https://youtu.be/dQw4w9WgXcQ') return ok('<html><head><meta itemprop="datePublished" content="2009-10-25T06:57:33-07:00"></head></html>', 'text/html');
       if (url.startsWith('https://blog.example/other')) return ok('<title>Anderer Titel</title>', 'text/html');
       if (url === 'https://www.blog.example/i.png') return ok(png, 'image/png');
       if (url.startsWith('https://www.youtube.com/oembed')) return ok(JSON.stringify({ title: 'Ein Video', author_name: 'Kanal X', author_url: 'https://www.youtube.com/@kanalx' }), 'application/json');
@@ -35,12 +36,12 @@ it('gives manual articles their page title and a per-site (YouTube: per-channel)
     } };
     const signal = new AbortController().signal;
     while (await runNextManualSource(pool, web, signal)) { /* drain */ }
-    const rows = (await pool.query('select a.id, a.title, s.title as source, s.external_feed_id, s.icon_key is not null as icon from articles a join sources s on s.id = a.source_id order by a.freshrss_id')).rows;
+    const rows = (await pool.query('select a.id, a.title, s.title as source, s.external_feed_id, s.icon_key is not null as icon, a.published_at from articles a join sources s on s.id = a.source_id order by a.freshrss_id')).rows;
     expect(rows).toEqual([
-      { id: blog, title: 'Blog Post', source: 'Example Blog', external_feed_id: 'site:blog.example', icon: true },
-      { id: second, title: 'Titel aus Karakeep', source: 'Example Blog', external_feed_id: 'site:blog.example', icon: true },
-      { id: video, title: 'Ein Video', source: 'Kanal X', external_feed_id: 'site:youtube:https://www.youtube.com/@kanalx', icon: true },
-      { id: broken, title: 'https://down.example/x', source: 'Manuell hinzugefügt', external_feed_id: 'manual', icon: false },
+      { id: blog, title: 'Blog Post', source: 'Example Blog', external_feed_id: 'site:blog.example', icon: true, published_at: new Date('2025-06-01T08:00:00Z') },
+      { id: second, title: 'Titel aus Karakeep', source: 'Example Blog', external_feed_id: 'site:blog.example', icon: true, published_at: null },
+      { id: video, title: 'Ein Video', source: 'Kanal X', external_feed_id: 'site:youtube:https://www.youtube.com/@kanalx', icon: true, published_at: new Date('2009-10-25T13:57:33Z') },
+      { id: broken, title: 'https://down.example/x', source: 'Manuell hinzugefügt', external_feed_id: 'manual', icon: false, published_at: null },
     ]);
     expect((await pool.query('select outcome from manual_page_metadata order by outcome')).rows.map(row => row.outcome)).toEqual(['done', 'done', 'done', 'fetch_failed']);
     // Each article is looked up once; the site's icon was fetched once and is served without FreshRSS.

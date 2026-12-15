@@ -3,11 +3,11 @@ import type pg from 'pg';
 import type { PublicWeb } from '../../../kernel/net/public-web.js';
 import { publicUrl } from '../../../kernel/net/public-url.js';
 import { startPollLoop } from '../../../kernel/queue/poll-loop.js';
-import { parsePageMetadata, siteHost } from '../application/page-metadata.js';
+import { parsePageMetadata, plausibleDate, siteHost } from '../application/page-metadata.js';
 import { ICON_CONTENT_TYPES, ICON_MAX_BYTES, type FetchedIcon } from './freshrss/icons.js';
 
 const youtubeHosts = ['youtu.be', 'youtube.com', 'www.youtube.com', 'm.youtube.com'];
-type Found = { title: string | null; sourceKey: string; sourceTitle: string; iconUrls: string[] };
+type Found = { title: string | null; sourceKey: string; sourceTitle: string; iconUrls: string[]; publishedAt: Date | null };
 
 async function lookup(web: PublicWeb, url: string, signal: AbortSignal): Promise<Found> {
   const page = publicUrl(url);
@@ -21,15 +21,27 @@ async function lookup(web: PublicWeb, url: string, signal: AbortSignal): Promise
     const channel = typeof data.author_name === 'string' && data.author_name.trim() ? data.author_name.trim().slice(0, 120) : null;
     const channelUrl = typeof data.author_url === 'string' ? data.author_url.slice(0, 300) : channel;
     return { title: typeof data.title === 'string' && data.title.trim() ? data.title.trim().slice(0, 300) : null,
-      sourceKey: channel ? `site:youtube:${channelUrl}` : 'site:youtube.com', sourceTitle: channel ?? 'YouTube', iconUrls: ['https://www.youtube.com/favicon.ico'] };
+      sourceKey: channel ? `site:youtube:${channelUrl}` : 'site:youtube.com', sourceTitle: channel ?? 'YouTube', iconUrls: ['https://www.youtube.com/favicon.ico'],
+      publishedAt: await youtubeDate(web, page.href, signal) };
   }
   const response = await web.get(page.href, signal, { maxBytes: 2 * 1024 * 1024, timeoutMs: 15_000 });
   if (response.status < 200 || response.status >= 300) throw new Error('fetch_failed');
   const type = String(response.headers['content-type'] ?? '');
   const host = siteHost(response.finalUrl);
-  if (!/^\s*(text\/html|application\/xhtml\+xml)/i.test(type)) return { title: null, sourceKey: `site:${host}`, sourceTitle: host, iconUrls: [new URL('/favicon.ico', response.finalUrl).href] };
+  if (!/^\s*(text\/html|application\/xhtml\+xml)/i.test(type)) return { title: null, sourceKey: `site:${host}`, sourceTitle: host, iconUrls: [new URL('/favicon.ico', response.finalUrl).href], publishedAt: null };
   const meta = parsePageMetadata(response.body.toString('utf8'), response.finalUrl);
-  return { title: meta.title, sourceKey: `site:${host}`, sourceTitle: meta.siteName ?? host, iconUrls: meta.iconUrls };
+  return { title: meta.title, sourceKey: `site:${host}`, sourceTitle: meta.siteName ?? host, iconUrls: meta.iconUrls, publishedAt: meta.publishedAt };
+}
+
+/** The upload date from a video's watch page (oEmbed has none); null when the page cannot be read. */
+async function youtubeDate(web: PublicWeb, url: string, signal: AbortSignal): Promise<Date | null> {
+  try {
+    const response = await web.get(url, signal, { maxBytes: 4 * 1024 * 1024, timeoutMs: 15_000, maxRedirects: 3 });
+    if (response.status !== 200) return null;
+    const html = response.body.toString('utf8');
+    return plausibleDate(html.match(/itemprop="(?:datePublished|uploadDate)"\s+content="([^"]+)"/)?.[1]
+      ?? html.match(/"(?:publishDate|uploadDate)"\s*:\s*"([^"]{8,40})"/)?.[1]);
+  } catch { return null; }
 }
 
 async function fetchIcon(web: PublicWeb, urls: string[], signal: AbortSignal): Promise<FetchedIcon | null> {
@@ -77,7 +89,9 @@ export async function runNextManualSource(pool: pg.Pool, web: PublicWeb, signal:
         on conflict (source_id) do update set icon_key = excluded.icon_key, content_type = excluded.content_type, bytes = excluded.bytes, failed = false, fetched_at = excluded.fetched_at`, [source!.id, key, icon.contentType, icon.bytes]);
     }
     // The URL stood in for a title until now; a real title (e.g. from Karakeep) stays.
-    await client.query(`update articles set source_id = $2, title = case when (title is null or title = url) and $3::text is not null then $3 else title end where id = $1`, [next.id, source!.id, found.title]);
+    // The page's publication date where the article has none; the import time stays the fallback for sorting.
+    await client.query(`update articles set source_id = $2, title = case when (title is null or title = url) and $3::text is not null then $3 else title end,
+      published_at = coalesce(published_at, $4::timestamptz) where id = $1`, [next.id, source!.id, found.title, found.publishedAt]);
     await client.query('insert into manual_page_metadata (article_id, checked_at, outcome) values ($1, now(), $2) on conflict (article_id) do nothing', [next.id, 'done']);
     await client.query('commit');
   } catch (error) { await client.query('rollback').catch(() => undefined); throw error; } finally { client.release(); }
