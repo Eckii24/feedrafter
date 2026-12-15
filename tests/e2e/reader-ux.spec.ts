@@ -365,7 +365,7 @@ test.describe('saved views', () => {
     await expect(row(page, 1)).toBeVisible();
     await expect(row(page, 3)).toHaveCount(0);
     const views = page.getByRole('group', { name: 'Ansichten' });
-    await expect(views.getByRole('button')).toHaveText(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten']);
+    await expect(views.locator('button[aria-pressed]')).toHaveText(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten']);
     await expect(views.getByRole('button', { name: 'Ungelesen' })).toHaveAttribute('aria-pressed', 'true');
     await views.getByRole('button', { name: '★ Favoriten' }).click();
     await expect(views.getByRole('button', { name: '★ Favoriten' })).toHaveAttribute('aria-pressed', 'true');
@@ -414,16 +414,16 @@ test.describe('saved views', () => {
     const state = await mockReader(page, articles());
     await page.goto('/');
     const views = page.getByRole('group', { name: 'Ansichten' });
-    await expect(views.getByRole('button')).toHaveText(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten']);
+    await expect(views.locator('button[aria-pressed]')).toHaveText(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten']);
     const settings = page.getByRole('button', { name: 'Einstellungen', exact: true });
     await settings.click();
     state.views = [...state.views, { id: uuid(520), name: 'Neu', filters: viewFilters({ read: 'all' }) }];
     await page.getByRole('button', { name: '← Zurück zur Liste', exact: true }).click();
-    await expect(views.getByRole('button')).toHaveText(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten', 'Neu']);
+    await expect(views.locator('button[aria-pressed]')).toHaveText(['Ungelesen', 'Alle', 'Gelesen', '★ Favoriten', 'Neu']);
     await settings.click();
     state.views = state.views.filter(view => view.name !== 'Gelesen');
     await page.goBack();
-    await expect(views.getByRole('button')).toHaveText(['Ungelesen', 'Alle', '★ Favoriten', 'Neu']);
+    await expect(views.locator('button[aria-pressed]')).toHaveText(['Ungelesen', 'Alle', '★ Favoriten', 'Neu']);
   });
 
   test('a start view sorted by a score that is not active falls back to date with the notice', async ({ page }) => {
@@ -498,7 +498,7 @@ test.describe('saved views', () => {
 });
 
 test.describe('view settings in the filter panel', () => {
-  const viewNames = (page: Page) => page.getByRole('group', { name: 'Ansichten' }).getByRole('button');
+  const viewNames = (page: Page) => page.getByRole('group', { name: 'Ansichten' }).locator('button[aria-pressed]');
   const section = (page: Page) => page.locator('#filter-panel').getByRole('region', { name: 'Ansicht' });
 
   test('the pencil opens the panel at the view in use; it describes it and fits 390px', async ({ page }) => {

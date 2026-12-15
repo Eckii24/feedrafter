@@ -281,6 +281,13 @@
       "when": 1797282640321,
       "tag": "0039_list_layout",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797313612317,
+      "tag": "0040_manual_page_metadata",
+      "breakpoints": true
     }
   ]
 }

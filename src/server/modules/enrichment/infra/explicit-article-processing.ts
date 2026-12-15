@@ -107,6 +107,8 @@ export async function runNextExplicitPreparation(deps: Worker, signal?: AbortSig
           and (x.action <> 'prepare' or x.state in ('waiting_dependency','queued','running','retry_wait','paused_budget','paused_auth','needs_input'))) as conflict
       from processing_tasks t join articles a on a.id = t.article_id
       where t.action = 'prepare' and t.state = 'queued'
+        -- A manual article waits until its page title and source are set: both are part of every later step's input.
+        and not exists (select 1 from import_contexts mc where mc.id = a.context_id and mc.kind = 'manual' and not exists (select 1 from manual_page_metadata pm where pm.article_id = a.id))
         and (t.result->'explicitPreparation'->>'version' = '1' or t.result->'explicitPreparationRetry'->>'version' = '1')
       order by t.created_at, t.id limit 1 for update of t skip locked`);
     const row = found.rows[0];

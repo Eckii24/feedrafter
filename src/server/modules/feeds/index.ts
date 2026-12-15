@@ -6,3 +6,4 @@ export { provisionImportQueues as provisionFeedQueues } from './infra/import-run
 export { ImportStore } from './infra/import-store.js';
 export { SourceIcons } from './infra/source-icon-store.js';
 export { registerFeedWorker } from './worker.js';
+export { startManualSourceWorker } from './infra/manual-sources.js';

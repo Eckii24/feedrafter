@@ -22,17 +22,13 @@ function SidebarContent({ views, activeId, counts, online, add, onSelect, onEdit
     <section aria-labelledby="sidebar-views-heading" className="space-y-1">
       <div className="flex items-center justify-between px-2">
         <h2 id="sidebar-views-heading" className="text-xs font-semibold tracking-wide text-slate-500 uppercase">Listen</h2>
-        <span className="flex items-center">
-          {activeId && <button type="button" aria-label="Ansicht bearbeiten" title="Ansicht bearbeiten" onClick={onEdit}
-            className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-200/60 sm:size-8"><PencilIcon /></button>}
-          <button type="button" id="sidebar-filter" aria-expanded={filterOpen} aria-controls="filter-panel" onClick={onFilter} title="Filter, Sortierung und Gruppierung"
-            className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-medium text-brand-800 hover:bg-brand-50 sm:min-h-8">
-            <SlidersIcon />Filter{filterCount > 0 && <span className="rounded-full bg-primary px-1.5 text-xs text-white">{filterCount}</span>}
-          </button>
-          <button type="button" onClick={onNew} disabled={!online} title="Aktuelle Filter als neue Ansicht speichern"
-            className="min-h-11 rounded-lg px-2 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50 sm:min-h-8">＋ Neu</button>
-        </span>
+        <button type="button" onClick={onNew} disabled={!online} title="Aktuelle Filter als neue Ansicht speichern"
+          className="min-h-11 rounded-lg px-2 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50 sm:min-h-8">＋ Neu</button>
       </div>
+      <button type="button" id="sidebar-filter" aria-expanded={filterOpen} aria-controls="filter-panel" onClick={onFilter} title="Filter, Sortierung und Gruppierung"
+        className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm font-medium sm:min-h-9 ${filterOpen ? 'bg-brand-100 text-brand-900' : 'text-brand-800 hover:bg-slate-200/60'}`}>
+        <SlidersIcon />Filter{filterCount > 0 && <span className="ml-auto rounded-full bg-primary px-1.5 text-xs text-white">{filterCount}</span>}
+      </button>
       {views.length > 0 && <div role="group" aria-label="Ansichten" className="flex flex-col gap-0.5">
         {views.map(view => {
           const active = view.id === activeId;
@@ -42,7 +38,9 @@ function SidebarContent({ views, activeId, counts, online, add, onSelect, onEdit
               className={`flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 text-left text-sm sm:min-h-9 ${active ? 'font-semibold text-brand-900' : 'font-medium text-slate-700'}`}>
               <span className="min-w-0 flex-1 truncate">{view.name}</span>
             </button>
-            {n && <span id={`view-count-${view.id}`} className="shrink-0 px-2.5 text-xs tabular-nums text-slate-500"><span className="sr-only">Anzahl: </span>{n}</span>}
+            {n && <span id={`view-count-${view.id}`} className="shrink-0 px-2 text-xs tabular-nums text-slate-500"><span className="sr-only">Anzahl: </span>{n}</span>}
+            {active && <button type="button" aria-label="Ansicht bearbeiten" title="Ansicht bearbeiten" onClick={onEdit}
+              className="grid size-11 shrink-0 place-items-center rounded-lg text-brand-800 hover:bg-brand-200/60 sm:size-8"><PencilIcon /></button>}
           </div>;
         })}
       </div>}

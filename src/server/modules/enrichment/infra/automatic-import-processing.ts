@@ -92,6 +92,8 @@ export async function processAutomaticImportsOnce(deps: AutomaticDependencies, s
       join articles a on a.id=t.article_id where t.action='prepare'
       and ((${pausedId}::uuid is null and t.state='queued') or (t.id=${pausedId}::uuid and t.state in ('paused_budget','paused_auth','needs_input')))
       and t.result = '{"automaticImport":{"version":1}}'::jsonb
+      -- A manual article waits until its page title and source are set: both are part of every later step's input.
+      and not exists (select 1 from import_contexts mc where mc.id = a.context_id and mc.kind = 'manual' and not exists (select 1 from manual_page_metadata pm where pm.article_id = a.id))
       order by t.created_at, t.id limit 1 for update of a, t skip locked`);
     const row = result.rows[0];
     if (!row) return null;

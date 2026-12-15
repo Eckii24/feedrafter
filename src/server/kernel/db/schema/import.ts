@@ -173,3 +173,10 @@ export const articleKindCorrections = pgTable("article_kind_corrections", {
   correctedKind: text("corrected_kind").notNull(),
   correctedAt: time("corrected_at").notNull(),
 }, (t) => [check("article_kind_correction_values", sql`${t.previousKind} in ('article', 'video') and ${t.correctedKind} in ('article', 'video') and ${t.previousKind} <> ${t.correctedKind}`)]);
+
+/** One page-metadata lookup per manually added article (title, site and favicon); `outcome` is `done` or the failure. */
+export const manualPageMetadata = pgTable("manual_page_metadata", {
+  articleId: uuid("article_id").primaryKey().references(() => articles.id, { onDelete: "cascade" }),
+  checkedAt: time("checked_at").notNull(),
+  outcome: text().notNull(),
+}, (t) => [check("manual_page_metadata_outcome", sql`length(${t.outcome}) between 1 and 100`)]);

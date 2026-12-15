@@ -1,6 +1,7 @@
 import { PgBoss } from 'pg-boss';
 import type pg from 'pg';
-import { registerFeedWorker } from './modules/feeds/index.js';
+import { registerFeedWorker, startManualSourceWorker } from './modules/feeds/index.js';
+import { createPublicWeb } from './kernel/net/request.js';
 import { registerReadingListWorker } from './modules/reading-list/index.js';
 import { createDatabase } from './kernel/db/client.js';
 import { startTagCleanup } from './modules/catalog/index.js';
@@ -33,6 +34,7 @@ export async function startWorker(config: AppConfig, overrides?: LocalOverrides)
   let lock: pg.PoolClient | undefined;
   let boss: PgBoss | undefined;
   let local: { close(): Promise<void> } | undefined;
+  let manualSources: { close(): Promise<void> } | undefined;
   let heartbeat: { close(): void } | undefined;
   let readingList: { close(): void } | undefined;
   let tagCleanup: ReturnType<typeof startTagCleanup> | undefined;
@@ -58,6 +60,8 @@ export async function startWorker(config: AppConfig, overrides?: LocalOverrides)
       try {
         local = await registerEnrichmentWorker({ db: database.db, pool: database.pool, boss: queue, config: config.localProcessing, ...(overrides ? { overrides } : {}) });
         processing = 'enabled';
+        // Titles, sources and favicons of manually added articles; fetched like article pages, with the same public-web guard.
+        manualSources = startManualSourceWorker(database.pool, overrides?.web ?? createPublicWeb());
       } catch { console.error('Local processing disabled for this run; imports and Karakeep keep running. Fix the cause above and restart.'); }
     }
     heartbeat = await startWorkerHeartbeat(lock, processing, () => markLost());
@@ -70,6 +74,7 @@ export async function startWorker(config: AppConfig, overrides?: LocalOverrides)
         try {
           readingList?.close();
           await tagCleanup?.close();
+          await manualSources?.close();
           await local?.close();
         } finally {
           try { await boss?.stop({ timeout: 30000 }); }
@@ -84,6 +89,7 @@ export async function startWorker(config: AppConfig, overrides?: LocalOverrides)
     readingList?.close();
     heartbeat?.close();
     await tagCleanup?.close();
+    await manualSources?.close().catch(() => {});
     await local?.close().catch(() => {});
     if (boss) await boss.stop().catch(() => {});
     await unlock();

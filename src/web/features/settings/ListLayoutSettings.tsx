@@ -49,7 +49,7 @@ export function ListLayoutSettings({ online }: { online: boolean }) {
       <LayoutEditor value={value} onChange={next => { setDraft(next); setNote(null); }} disabled={!online || saving} />
       <div className="flex flex-wrap gap-2">
         <button type="button" className={primary} disabled={!online || saving || !changed} onClick={() => void save(draft)}>Zeilenaufbau speichern</button>
-        {changed && <button type="button" className={secondary} disabled={saving} onClick={() => { setDraft(null); setNote(null); }}>Änderungen verwerfen</button>}
+        {changed && <button type="button" className={secondary} disabled={saving} onClick={() => { setDraft(null); setNote(null); }}>Abbrechen</button>}
         {saved?.custom && <button type="button" className={secondary} disabled={!online || saving} onClick={() => void save(null)}>Eingebauten Aufbau wiederherstellen</button>}
       </div>
     </>}

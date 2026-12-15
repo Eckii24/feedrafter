@@ -247,6 +247,18 @@ export default function App() {
     setPaging(firstPage);
     setNotice('');
   };
+  /** The logo: the start view (the first saved view) from page one, freshly loaded, at the top. */
+  function goHome() {
+    const start = views.views[0];
+    setFilters(start?.filters ?? defaultFilters);
+    setViewId(start?.id ?? null);
+    setPaging(firstPage); setNotice(''); setError(''); setExpandedId(null); setFilterOpen(false); setDrawerOpen(false);
+    stopSelecting();
+    setListStale(false);
+    setReload(n => n + 1); setPulse(n => n + 1);
+    views.reload();
+    window.scrollTo({ top: 0 });
+  }
   function refreshList() {
     setPaging(firstPage);
     setNotice('');
@@ -423,7 +435,7 @@ export default function App() {
   return <div className="min-h-screen bg-slate-100 text-slate-900">
     <ReaderHeader summary={summary} activity={activity} activityFailed={activityFailed} online={online} importing={importing}
       listStale={listStale} refreshing={listLoading || !defaultsApplied} onRefresh={refreshList}
-      onImport={() => void startImport()} onSettings={openSettings} onLists={() => setDrawerOpen(true)} />
+      onImport={() => void startImport()} onSettings={openSettings} onLists={() => setDrawerOpen(true)} onHome={goHome} />
     <SidebarDrawer open={drawerOpen} drag={edgeDrag} onClose={() => setDrawerOpen(false)} {...sidebarProps} />
     {pull > 0 && <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 z-20 flex justify-center" style={{ top: `${3.5 + pull / 16}rem` }}>
       <span className={`grid size-10 place-items-center rounded-full bg-surface shadow-md ring-1 ring-slate-200 ${pull >= pullThreshold ? 'text-brand-700' : 'text-slate-400'}`}

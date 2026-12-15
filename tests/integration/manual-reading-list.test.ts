@@ -202,7 +202,9 @@ it('uses the offline worker and real usage admission for preparation, category, 
     await pool.query("update model_roles set provider='openai-codex',model='gpt-6-luna' where role='summary'");
     worker = await start();
     await eventually(async () => await taskState(id, 'summary') === 'succeeded' && await taskState(recoveredId, 'summary') === 'succeeded' && await taskState(recoveredId, 'scores') === 'succeeded');
-    expect(fetches).toEqual(['https://example.org/offline']);
+    // The page itself is fetched for its text once; the rest are the page-metadata lookups (title, site, favicon).
+    expect(fetches.filter(url => url === 'https://example.org/offline')).toHaveLength(2);
+    expect(fetches.every(url => url.startsWith('https://example.org/'))).toBe(true);
     expect((await save('https://example.org/offline#duplicate')).json()).toMatchObject({ articleId: id, reused: true });
     for (const article of [id, recoveredId]) {
       expect((await pool.query('select action, state from processing_tasks where article_id=$1 order by action', [article])).rows).toEqual(

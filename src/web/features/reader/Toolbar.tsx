@@ -31,6 +31,9 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
   const [titleDraft, setTitleDraft] = useState(filters.q);
   // Focused after the panel has rendered, also when it was closed before the request.
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
+  // The filters when the panel opened: "Abbrechen" returns to them (unsaved view edits are dropped with the panel).
+  const snapshot = useRef(filters);
+  useEffect(() => { if (open) snapshot.current = filters; }, [open]);
   // Only requests made while mounted count; a remount (back from the settings) must not replay an old one.
   const handled = useRef(editRequest.n);
   useEffect(() => {
@@ -117,7 +120,9 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
         </select>
       </label>
       <FilterConditions filters={filters} sources={sources} tags={tags} categories={categories} scores={scores} onChange={onChange} />
-      <div className="col-span-2 flex justify-end sm:col-span-4">
+      <div className="col-span-2 flex justify-end gap-2 sm:col-span-4">
+        <button type="button" aria-controls="filter-panel" onClick={() => { onChange(snapshot.current); onOpenChange(false); const filter = document.getElementById('sidebar-filter'); (filter?.getClientRects().length ? filter : document.getElementById('nav-lists'))?.focus({ preventScroll: true }); }}
+          className="min-h-11 rounded-lg border border-slate-300 bg-surface px-4 text-sm font-medium text-slate-800 hover:bg-slate-50 sm:min-h-9">Abbrechen</button>
         <button type="button" aria-controls="filter-panel" onClick={() => { onOpenChange(false); const filter = document.getElementById('sidebar-filter'); (filter?.getClientRects().length ? filter : document.getElementById('nav-lists'))?.focus({ preventScroll: true }); }}
           className="min-h-11 rounded-lg bg-primary px-4 text-sm font-medium text-white hover:bg-primary-hover sm:min-h-9">Fertig</button>
       </div>

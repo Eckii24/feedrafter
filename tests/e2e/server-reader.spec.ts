@@ -312,9 +312,12 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await expect(page.getByRole('alert')).toContainText('gültige öffentliche HTTP- oder HTTPS-Adresse');
     await expect(addressField).toHaveValue('http://127.0.0.1/');
     for (const url of ['HTTPS://EXAMPLE.ORG:443/manual-story#section', 'https://example.org/manual-story']) {
+      // A saved link closes the dialog; the next one opens it again.
+      if (!await addressField.isVisible()) await page.getByRole('button', { name: 'Link zur Leseliste hinzufügen', exact: true }).click();
       await addressField.fill(url);
       await page.getByRole('button', { name: 'Link speichern' }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Link in der Leseliste gespeichert.' })).toBeVisible();
+      await expect(addressField).toHaveCount(0);
     }
     const manualRow = page.locator('li[data-article-id]').filter({ hasText: 'https://example.org/manual-story' });
     // Manual links are bookmarked: "Ungelesen" leaves them out, "Später" lists them.
