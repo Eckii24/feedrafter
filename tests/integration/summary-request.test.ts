@@ -69,7 +69,7 @@ describe('explicit summary requests', () => {
       expect(JSON.parse(sent.user)).toEqual({ title: 'Title', content: 'Stored article text with concrete details.' });
       expect(scope.bucket).toBe('interactive');
       expect((await db.pool.query('select prompt, model from article_summaries where article_id=$1', [id])).rows).toEqual([{ prompt: 'Drei Stichpunkte, bitte.', model: 'openai-codex/gpt-6-luna' }]);
-      expect((await db.pool.query("select count(*)::int n from articles where mail_state <> 'not_selected'")).rows[0].n).toBe(0);
+      expect((await db.pool.query("select count(*)::int n from articles where outbox_state <> 'none'")).rows[0].n).toBe(0);
       // Content changes mark the saved summary outdated instead of discarding it.
       await db.pool.query('update articles set content_revision=2 where id=$1', [id]);
       expect(await read(id)).toMatchObject({ status: 'outdated', text: 'Kurze Zusammenfassung.' });

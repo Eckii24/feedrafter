@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { createPortal } from 'react-dom';
 import { MoreIcon } from './icons';
 
-/** A menu command. `pressed` makes it a checkbox item (favourite, mail). */
+/** A menu command. `pressed` makes it a checkbox item (favourite, outbox). */
 export type MenuItem = { label: string; onSelect(): void; disabled?: boolean; hint?: string; icon?: ReactNode; pressed?: boolean; tone?: string };
 /** One icon button of a row; the label is its accessible name and tooltip. */
 export type MenuRowItem = { label: string; icon: ReactNode; onSelect(): void; pressed?: boolean; disabled?: boolean; tone?: string };

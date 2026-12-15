@@ -7,7 +7,7 @@ import type { FastifyInstance } from 'fastify';
  */
 type Doc = readonly [operationId: string, tag: string, summary: string];
 const A = 'Articles', V = 'Reader views', L = 'Reading list', S = 'Summaries', SC = 'Scores', C = 'Catalog', SO = 'Sources',
-  P = 'Preferences', ST = 'Settings', I = 'Import', PR = 'Processing', M = 'Mail', SY = 'System';
+  P = 'Preferences', ST = 'Settings', I = 'Import', PR = 'Processing', O = 'Outbox', SY = 'System';
 
 export const operationDocs: Record<string, Doc> = {
   // Articles and reader state
@@ -25,7 +25,6 @@ export const operationDocs: Record<string, Doc> = {
   'DELETE /api/v1/articles/:id/feedback/:kind/:targetId': ['removeArticleFeedback', A, 'Remove a vote on a tag, the source or the category of an article.'],
   'PUT /api/v1/articles/:id/vote': ['voteArticle', A, 'Vote on the article itself (up or down).'],
   'DELETE /api/v1/articles/:id/vote': ['removeArticleVote', A, 'Remove the vote on the article itself.'],
-  'PUT /api/v1/articles/:id/mail-selection': ['setArticleMailSelection', M, 'Select or deselect an article for the mail queue.'],
   'GET /api/v1/articles/:id/catalog': ['getArticleCatalog', C, 'Get the category and tags assigned to an article.'],
   'PATCH /api/v1/articles/:id/category': ['setArticleCategory', C, 'Assign a category to an article.'],
   'PUT /api/v1/articles/:id/tags/:tagId': ['addArticleTag', C, 'Attach a tag to an article.'],
@@ -123,9 +122,10 @@ export const operationDocs: Record<string, Doc> = {
   'POST /api/v1/articles/:id/pipeline/retry': ['retryArticlePipeline', PR, 'Retry a failed pipeline step of an article.'],
   'POST /api/v1/articles/:id/reclassify': ['reclassifyArticle', PR, 'Recalculate category and/or tags of an article, then its scores.'],
   'GET /api/v1/processing-tasks/:id': ['getProcessingTask', PR, 'Get the state of one processing task.'],
-  // Mail
-  'GET /api/v1/mail-queue': ['listMailQueue', M, 'List the articles selected for mail (for an external sender).'],
-  'POST /api/v1/mail-queue/acknowledgements': ['acknowledgeMail', M, 'Confirm that articles were mailed.'],
+  // Outbox
+  'PUT /api/v1/articles/:id/outbox': ['setArticleOutbox', O, 'Mark an article for the outbox (Weitergeben) or unmark it; marking asks for its summary.'],
+  'GET /api/v1/outbox': ['listOutbox', O, 'Pick up the marked articles whose summary is ready (or can no longer come), with text and summary.'],
+  'POST /api/v1/outbox/acknowledgements': ['acknowledgeOutbox', O, 'Confirm that marked articles were picked up (state done; they can be marked again).'],
   // System
   'GET /api/v1/openapi.json': ['getOpenApi', SY, 'This OpenAPI document.'],
   'GET /api/v1/operations': ['listReadOperations', SY, 'Catalog of the read operations with their parameters.'],
@@ -151,7 +151,8 @@ Conventions:
   (the Host header must match it). Browser requests must come from the app's origin; tools without an Origin header are accepted.
 
 Typical agent tasks: change the summary prompt (GET then PUT /api/v1/settings/summary), manage lists
-(/api/v1/reader-views), bookmark links (POST /api/v1/reading-list/urls), tune scores (/api/v1/scores).`;
+(/api/v1/reader-views), bookmark links (POST /api/v1/reading-list/urls), tune scores (/api/v1/scores),
+pick up marked articles with their summary (GET /api/v1/outbox, then POST /api/v1/outbox/acknowledgements).`;
 
 /** Adds operationId, tag and summary to each documented /api route as it is registered. */
 export function documentRoutes(app: FastifyInstance) {

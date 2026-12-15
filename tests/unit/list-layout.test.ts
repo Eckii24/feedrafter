@@ -11,15 +11,15 @@ describe('list layout', () => {
   it('drops unknown and repeated items (the first place wins) and keeps the title', () => {
     const device = normalizeDeviceLayout({
       lines: [['source', 'nope', 'source'], ['date'], ['scores', 'title', 'read']],
-      left: ['read', 'title', 'favorite'], right: ['favorite', 'mail'], menu: ['|', 'mail', 'bookmark', '|', '|', 'summarize', '|'],
+      left: ['read', 'title', 'favorite'], right: ['favorite', 'outbox'], menu: ['|', 'outbox', 'bookmark', '|', '|', 'summarize', '|'],
     }, defaultListLayout.desktop);
-    expect(device).toEqual({ lines: [['source'], ['date'], ['scores', 'title']], left: ['read', 'favorite'], right: ['mail'], menu: ['bookmark', '|', 'summarize'] });
+    expect(device).toEqual({ lines: [['source'], ['date'], ['scores', 'title']], left: ['read', 'favorite'], right: ['outbox'], menu: ['bookmark', '|', 'summarize'] });
   });
 
   it('puts a missing title first in the second line and caps separators', () => {
-    const device = normalizeDeviceLayout({ lines: [[], [], []], left: [], right: [], menu: ['read', ...Array.from({ length: 20 }, (_, i) => i % 2 ? 'mail' : '|')] }, defaultListLayout.mobile);
+    const device = normalizeDeviceLayout({ lines: [[], [], []], left: [], right: [], menu: ['read', ...Array.from({ length: 20 }, (_, i) => i % 2 ? 'outbox' : '|')] }, defaultListLayout.mobile);
     expect(device.lines).toEqual([[], ['title'], []]);
-    expect(device.menu).toEqual(['read', '|', 'mail']);
+    expect(device.menu).toEqual(['read', '|', 'outbox']);
     expect(isNormalListLayout({ ...defaultListLayout, desktop: device })).toBe(true);
     expect(isNormalListLayout({ ...defaultListLayout, desktop: { ...device, lines: [[], [], []] } })).toBe(false);
   });

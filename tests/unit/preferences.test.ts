@@ -4,7 +4,7 @@ import { DEFAULT_SIGNAL_WEIGHTS, validateSignalWeight } from '../../src/shared/p
 
 const asOf = new Date('2026-07-01T00:00:00Z');
 const ago = (days: number) => new Date(asOf.getTime() - days * 86_400_000);
-const state = (extra: Partial<ArticleState> = {}): ArticleState => ({ attached: true, targetVote: null, articleVote: null, summaryOpenedAt: null, contentOpenedAt: null, favoritedAt: null, bookmarkedAt: null, mailAt: null, isRead: false, readAt: null, openedAt: null, importedAt: ago(10), ...extra });
+const state = (extra: Partial<ArticleState> = {}): ArticleState => ({ attached: true, targetVote: null, articleVote: null, summaryOpenedAt: null, contentOpenedAt: null, favoritedAt: null, bookmarkedAt: null, outboxAt: null, isRead: false, readAt: null, openedAt: null, importedAt: ago(10), ...extra });
 const w = DEFAULT_SIGNAL_WEIGHTS;
 
 describe('article contribution', () => {
@@ -29,7 +29,7 @@ describe('article contribution', () => {
   });
 
   it('uses the strongest positive signal, not the sum, and the most recent one on ties', () => {
-    expect(articleContribution(state({ summaryOpenedAt: ago(1), favoritedAt: ago(2), bookmarkedAt: ago(3), mailAt: ago(4) }))).toMatchObject({ stage: 3, value: 1.5, at: ago(3) });
+    expect(articleContribution(state({ summaryOpenedAt: ago(1), favoritedAt: ago(2), bookmarkedAt: ago(3), outboxAt: ago(4) }))).toMatchObject({ stage: 3, value: 1.5, at: ago(3) });
     expect(articleContribution(state({ summaryOpenedAt: ago(1), favoritedAt: ago(2) }))).toMatchObject({ value: 1, at: ago(2) });
     // Raw text opened is its own signal with its own strength.
     expect(articleContribution(state({ contentOpenedAt: ago(2) }))).toMatchObject({ stage: 3, value: DEFAULT_SIGNAL_WEIGHTS.contentOpened, at: ago(2) });
@@ -97,7 +97,7 @@ describe('settings validation', () => {
     expect(() => validateSignalWeight('target', 0)).toThrow();
     expect(() => validateSignalWeight('article', 0.1)).not.toThrow();
     expect(() => validateSignalWeight('favorite', 0)).not.toThrow();
-    expect(() => validateSignalWeight('mail', -0.1)).toThrow();
+    expect(() => validateSignalWeight('outbox', -0.1)).toThrow();
     expect(() => validateSignalWeight('skip', 0)).not.toThrow();
     expect(() => validateSignalWeight('skip', 0.1)).toThrow();
     expect(() => validateSignalWeight('bookmark', Infinity)).toThrow();

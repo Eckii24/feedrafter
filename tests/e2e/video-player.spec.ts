@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 
 const id = '00000000-0000-4000-8000-000000000001';
-const base = { id, sourceId: null, author: null, publishedAt: null, importedAt: '2026-01-01T00:00:00Z', isRead: false, mailState: 'not_selected' };
+const base = { id, sourceId: null, author: null, publishedAt: null, importedAt: '2026-01-01T00:00:00Z', isRead: false, outboxState: 'none' };
 
 async function open(page: Page, item: Record<string, unknown>) {
   await page.route('**/api/v1/**', route => {

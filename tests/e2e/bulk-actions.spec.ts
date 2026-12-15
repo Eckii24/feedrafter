@@ -8,7 +8,7 @@ const bar = (page: Page) => page.getByRole('region', { name: 'Aktionen für die 
 const startSelecting = (page: Page) => page.getByRole('button', { name: 'Auswählen', exact: true }).click();
 
 async function open(page: Page, configure?: (state: ReaderMock) => void) {
-  const state = await mockReader(page, [article(1), article(2), article(3, { mailState: 'sent' }), article(4, { url: null })]);
+  const state = await mockReader(page, [article(1), article(2), article(3, { outboxState: 'done' }), article(4, { url: null })]);
   state.summaries[uuid(2)] = { status: 'current', text: 'Vorhanden', contentRevision: 1, limitation: null, completedAt: '2026-12-05T10:00:00Z' };
   configure?.(state);
   await page.goto('/');
@@ -16,7 +16,7 @@ async function open(page: Page, configure?: (state: ReaderMock) => void) {
   return state;
 }
 
-test('the selection mode shows checkboxes and the bulk bar; read, favorite and mail apply to every selected article', async ({ page }) => {
+test('the selection mode shows checkboxes and the bulk bar; read, favorite and outbox apply to every selected article', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const state = await open(page);
   // No bar and no checkboxes outside the selection mode; the read toggle leads each row.
@@ -39,9 +39,9 @@ test('the selection mode shows checkboxes and the bulk bar; read, favorite and m
   await expect(bar(page)).toContainText('0 ausgewählt');
 
   await select(page, 'Artikel 1'); await select(page, 'Artikel 3');
-  await bar(page).getByRole('button', { name: 'Für Mail' }).click();
-  // Already sent mail is skipped.
-  expect(state.articles.map(item => item.mailState)).toEqual(['selected', 'not_selected', 'sent', 'not_selected']);
+  await bar(page).getByRole('button', { name: 'Weitergeben', exact: true }).click();
+  // A done article is marked again: a new round of passing it on.
+  await expect.poll(() => state.articles.map(item => item.outboxState)).toEqual(['marked', 'none', 'marked', 'none']);
 
   await bar(page).getByRole('button', { name: 'Alle auswählen' }).click();
   await expect(bar(page)).toContainText('4 ausgewählt');

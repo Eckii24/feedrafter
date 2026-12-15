@@ -3,7 +3,7 @@ import type { Article } from '../../lib/api';
 import { ArticleScores, type ListScoreResult } from './ArticleScores';
 import { dateText } from '../../lib/format';
 import type { Filters, OnFilter, ScoreOption } from './data';
-import { BookmarkIcon, ChevronIcon, MailCheckIcon, SendIcon, SparklesIcon, StarIcon } from '../../lib/icons';
+import { BookmarkIcon, ChevronIcon, OutboxDoneIcon, OutboxIcon, SparklesIcon, StarIcon } from '../../lib/icons';
 import { ArticleMenu, readingListTitle, useArticleActions, type ReadingListAction } from './ArticleMenu';
 import type { DeviceLayout, LayoutAction, LayoutInfo } from '../../../shared/list-layout';
 import { SourceIcon } from './SourceIcon';
@@ -15,7 +15,7 @@ type Props = {
   /** Prefix for element IDs when the same article is shown more than once (grouped by tag). */
   domId?: string; online: boolean; busy: boolean; sourceName: string; sourceIcon: string | null; filters: Filters; onFilter: OnFilter;
   scores: ListScoreResult[] | undefined; scoresFailed: boolean; definitions: ScoreOption[]; thresholds: ScoreThresholds;
-  onToggle(id: string): void; onRead(article: Article): void; onFavorite(article: Article): void; onMail(article: Article): void;
+  onToggle(id: string): void; onRead(article: Article): void; onFavorite(article: Article): void; onOutbox(article: Article): void;
   /** Selection mode: a checkbox replaces the read toggle and a click on the row selects it instead of opening it. */
   selecting: boolean; selected: boolean; onSelect(article: Article, selected: boolean): void;
   /** The article's vote or a summary request (from the action menu) changed what its detail shows. */
@@ -25,13 +25,13 @@ type Props = {
   layout: DeviceLayout;
   /** Forces the wide or narrow rendering (the layout preview); by default the screen width decides. */
   wide?: boolean;
-  /** The detail, rendered while expanded. It gets favourite, mail and bookmark buttons to show at its top when the row has none of them. */
+  /** The detail, rendered while expanded. It gets favourite, outbox and bookmark buttons to show at its top when the row has none of them. */
   children?: (actions: ReactNode) => ReactNode;
 };
 
 const quiet = 'inline-flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-slate-100 sm:size-9';
 /** Actions the expanded detail repeats at its top when the row does not show them. */
-const detailActions: LayoutAction[] = ['favorite', 'mail', 'bookmark'];
+const detailActions: LayoutAction[] = ['favorite', 'outbox', 'bookmark'];
 /** Plain text items that get a "·" between them. */
 const textInfos: LayoutInfo[] = ['source', 'date', 'category'];
 
@@ -76,7 +76,7 @@ function Status({ label, tone, children }: { label: string; tone: string; childr
  * compact plain meta line and score dots. When expanded, the detail follows below a divider; while it is scrolled past
  * its header, the row's actions float at the bottom edge of the screen.
  */
-export function ArticleRow({ article, domId = article.id, expanded, online, busy, sourceName, sourceIcon, filters, onFilter, scores, scoresFailed, definitions, thresholds, onToggle, onRead, onFavorite, onMail, selecting, selected, onSelect, onChanged, readingList, layout, wide: forcedWide, children }: Props) {
+export function ArticleRow({ article, domId = article.id, expanded, online, busy, sourceName, sourceIcon, filters, onFilter, scores, scoresFailed, definitions, thresholds, onToggle, onRead, onFavorite, onOutbox, selecting, selected, onSelect, onChanged, readingList, layout, wide: forcedWide, children }: Props) {
   const panelId = `article-panel-${domId}`;
   const titleId = `article-title-${domId}`;
   const title = article.title || 'Ohne Titel';
@@ -95,7 +95,7 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
     const timer = window.setTimeout(() => setNotice(''), 10000);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  const actions = useArticleActions({ article, online, busy, onRead, onFavorite, onMail, readingList, onNotice: setNotice, onChanged: () => onChanged(article) }, titleId);
+  const actions = useArticleActions({ article, online, busy, onRead, onFavorite, onOutbox, readingList, onNotice: setNotice, onChanged: () => onChanged(article) }, titleId);
   const inRow = [...layout.left, ...layout.right];
   // Thumbs in the row show the stored vote right away; in the menu it is read when the menu opens.
   useEffect(() => { if (inRow.includes('vote')) actions.loadVote(); }, [inRow.includes('vote'), article.id, online]);
@@ -138,8 +138,8 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
       case 'states': return <span key="states" className="ml-auto flex shrink-0 items-center gap-1 pl-1">
         {article.hasSummary && <Status label="Mit Zusammenfassung" tone="text-sky-700"><SparklesIcon /></Status>}
         {article.isFavorite && <Status label="Favorit" tone="text-amber-600"><StarIcon filled /></Status>}
-        {article.mailState === 'selected' && <Status label="Für Mail vorgemerkt" tone="text-brand-700"><SendIcon /></Status>}
-        {article.mailState === 'sent' && <Status label="Versendet" tone="text-slate-500"><MailCheckIcon /></Status>}
+        {article.outboxState === 'marked' && <Status label="Zum Weitergeben markiert" tone="text-brand-700"><OutboxIcon /></Status>}
+        {article.outboxState === 'done' && <Status label="Weitergegeben" tone="text-slate-500"><OutboxDoneIcon /></Status>}
         {readingList && readingList.state !== 'none' && <Status label={readingListTitle[readingList.state]} tone="text-brand-700"><BookmarkIcon filled /></Status>}
       </span>;
     }

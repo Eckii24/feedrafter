@@ -282,17 +282,16 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await expect(detachedChip).toHaveCount(0);
     expect((await database.pool.query('select value from tag_votes where article_id = $1 and tag_id = $2', [articleId, tag])).rows).toEqual([]);
     // The open article may be scrolled past its header, so its actions also float at the bottom: use the row's own.
-    const mail = realRow.getByRole('button', { name: 'Für Mail', exact: true }).first();
-    await mail.click();
-    await expect(mail).toHaveAttribute('aria-pressed', 'true');
-    await mail.click();
-    await expect(mail).toHaveAttribute('aria-pressed', 'false');
-    await mail.click();
-    await expect(mail).toHaveAttribute('aria-pressed', 'true');
-    const acknowledgement = await app.inject({ method: 'POST', url: '/api/v1/mail-queue/acknowledgements', headers: { host: `127.0.0.1:${port}` }, payload: { articleIds: [articleId] } });
+    const outbox = realRow.getByRole('button', { name: 'Weitergeben', exact: true }).first();
+    await outbox.click();
+    await expect(outbox).toHaveAttribute('aria-pressed', 'true');
+    await outbox.click();
+    await expect(outbox).toHaveAttribute('aria-pressed', 'false');
+    await outbox.click();
+    await expect(outbox).toHaveAttribute('aria-pressed', 'true');
+    const acknowledgement = await app.inject({ method: 'POST', url: '/api/v1/outbox/acknowledgements', headers: { host: `127.0.0.1:${port}` }, payload: { articleIds: [articleId] } });
     expect(acknowledgement.json().confirmed).toEqual([articleId]);
-    await expect(realRow.getByTitle('Versendet', { exact: true }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: /mail queue|Select for mail/ })).toHaveCount(0);
+    await expect(outbox).toHaveAttribute('title', 'Weitergegeben – erneut weitergeben');
     const read = realRow.getByRole('button', { name: 'Als gelesen markieren', exact: true }).first();
     await read.click();
     await expect(read).toHaveAttribute('aria-pressed', 'true');

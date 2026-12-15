@@ -11,7 +11,7 @@ import type { ScoreOption } from './data';
 type Device = 'mobile' | 'desktop';
 
 const sample: Article = { id: 'preview', sourceId: 'preview-source', title: 'Beispielartikel: Warum Sicherungen getestet werden müssen', url: 'https://example.com/beispiel', author: null,
-  publishedAt: new Date().toISOString(), importedAt: new Date().toISOString(), kind: 'article', isRead: false, isFavorite: true, mailState: 'selected', scoreValue: null,
+  publishedAt: new Date().toISOString(), importedAt: new Date().toISOString(), kind: 'article', isRead: false, isFavorite: true, outboxState: 'marked', scoreValue: null,
   hasSummary: true, hasFeedback: true, readingListState: 'saved', category: { id: 'preview-category', label: 'Technik' } };
 const sampleScores: ListScoreResult[] = [{ scoreTargetId: 'preview-score', value: 82, stale: false, latestTask: null }];
 const sampleDefinitions: ScoreOption[] = [{ id: 'preview-score', name: 'Relevanz', active: true, deletedAt: null }];
@@ -71,7 +71,7 @@ export function LayoutEditor({ value, onChange, disabled = false }: { value: Lis
       <ul inert className={`overflow-x-auto rounded-xl border border-slate-200 bg-surface ${device === 'mobile' ? 'max-w-sm' : ''}`}>
         <ArticleRow article={sample} expanded={false} online busy={false} sourceName="Beispielquelle" sourceIcon={null} filters={defaultFilters} onFilter={noop}
           scores={sampleScores} scoresFailed={false} definitions={sampleDefinitions} thresholds={defaultScoreThresholds}
-          onToggle={noop} onRead={noop} onFavorite={noop} onMail={noop} selecting={false} selected={false} onSelect={noop} onChanged={noop}
+          onToggle={noop} onRead={noop} onFavorite={noop} onOutbox={noop} selecting={false} selected={false} onSelect={noop} onChanged={noop}
           readingList={{ state: 'saved', busy: false, onSave: noop, onRemove: noop }} layout={layout} wide={device === 'desktop'} domId="layout-preview" />
       </ul>
     </section>

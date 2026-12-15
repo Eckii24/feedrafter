@@ -9,7 +9,8 @@ import { createDatabase } from './kernel/db/client.js';
 import { startTagCleanup } from './modules/catalog/index.js';
 import { startWorkerHeartbeat, type ProcessingState } from './kernel/queue/worker-heartbeat.js';
 import type { AppConfig } from './kernel/config/config.js';
-import { registerEnrichmentWorker, type LocalOverrides } from './modules/enrichment/index.js';
+import { prepareBookmarkedArticle, registerEnrichmentWorker, type LocalOverrides } from './modules/enrichment/index.js';
+import { startOutboxWorker } from './modules/outbox/index.js';
 
 /** Exclusive worker ownership: claims, inference recovery and the heartbeat assume a single writer. */
 export const WORKER_LOCK: number[] = [18420, 3];
@@ -41,6 +42,7 @@ export async function startWorker(environment: AppConfig, overrides?: LocalOverr
   let boss: PgBoss | undefined;
   let local: { close(): Promise<void> } | undefined;
   let manualSources: { close(): Promise<void> } | undefined;
+  let outbox: { close(): Promise<void> } | undefined;
   let heartbeat: { close(): void } | undefined;
   let readingList: { close(): void } | undefined;
   let tagCleanup: ReturnType<typeof startTagCleanup> | undefined;
@@ -70,6 +72,8 @@ export async function startWorker(environment: AppConfig, overrides?: LocalOverr
         processing = 'enabled';
         // Titles, sources and favicons of manually added articles; fetched like article pages, with the same public-web guard.
         manualSources = startManualSourceWorker(database.pool, overrides?.web ?? createPublicWeb());
+        // Marked outbox articles get their text and summary, so the external pick-up has them.
+        outbox = startOutboxWorker(database.db, database.pool, id => prepareBookmarkedArticle({ db: database.db }, id));
       } catch { console.error('Local processing disabled for this run; imports and Karakeep keep running. Fix the cause above and restart.'); }
     }
     // Integration access saved in the settings (with secrets) wins over the environment; a change restarts the worker.
@@ -94,6 +98,7 @@ export async function startWorker(environment: AppConfig, overrides?: LocalOverr
           readingList?.close();
           await tagCleanup?.close();
           await manualSources?.close();
+          await outbox?.close();
           await local?.close();
         } finally {
           try { await boss?.stop({ timeout: 30000 }); }
@@ -110,6 +115,7 @@ export async function startWorker(environment: AppConfig, overrides?: LocalOverr
     heartbeat?.close();
     await tagCleanup?.close();
     await manualSources?.close().catch(() => {});
+    await outbox?.close().catch(() => {});
     await local?.close().catch(() => {});
     if (boss) await boss.stop().catch(() => {});
     await unlock();

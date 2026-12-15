@@ -29,7 +29,7 @@ const disclosure = 'flex min-h-11 cursor-pointer list-none items-center gap-1.5 
 const linkButton = 'inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-brand-800 hover:bg-brand-50 sm:min-h-9';
 
 /**
- * Detail under a list row, in sections divided by lines: the actions (narrow screens: favourite, mail, reading list; always:
+ * Detail under a list row, in sections divided by lines: the actions (narrow screens: favourite, outbox, reading list; always:
  * the original and the reading list status), the video, the summary (or the button to request one), the metadata (scores on
  * narrow screens, the article vote, source, category and tags), then the raw text and the history (both collapsed).
  * The other actions live in the row's "Weitere Aktionen" menu.

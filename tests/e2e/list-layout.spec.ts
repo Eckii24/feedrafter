@@ -7,12 +7,12 @@ test('settings: move actions and information, add a menu separator, see the prev
   await page.goto('/#settings/general');
   const section = page.getByRole('region', { name: 'Listenansicht' });
   const right = section.getByRole('region', { name: 'Rechts vom Titel' });
-  await expect(right.getByRole('listitem')).toHaveText([/Favorit/, /Für Mail vormerken/, /Lesezeichen/]);
+  await expect(right.getByRole('listitem')).toHaveText([/Favorit/, /Weitergeben/, /Lesezeichen/]);
   await section.getByLabel('Platz: Favorit').selectOption({ label: 'Menü „Weitere Aktionen“' });
-  await expect(right.getByRole('listitem')).toHaveText([/Für Mail vormerken/, /Lesezeichen/]);
+  await expect(right.getByRole('listitem')).toHaveText([/Weitergeben/, /Lesezeichen/]);
   await section.getByLabel('Platz: Datum').selectOption({ label: 'Zeile 3' });
   await section.getByRole('button', { name: 'Lesezeichen nach oben' }).click();
-  await expect(right.getByRole('listitem')).toHaveText([/Lesezeichen/, /Für Mail vormerken/]);
+  await expect(right.getByRole('listitem')).toHaveText([/Lesezeichen/, /Weitergeben/]);
   await section.getByRole('button', { name: '＋ Trenner' }).click();
   await section.getByLabel('Platz: Gelesen/ungelesen').selectOption({ label: 'Menü „Weitere Aktionen“' });
   // The preview follows the draft: no read toggle left of the title, the bookmark first on the right.
@@ -21,7 +21,7 @@ test('settings: move actions and information, add a menu separator, see the prev
   await expect(preview.getByRole('button', { name: 'Aus der Leseliste entfernen' })).toBeVisible();
   await section.getByRole('button', { name: 'Zeilenaufbau speichern' }).click();
   await expect(section.getByText('Zeilenaufbau gespeichert.')).toBeVisible();
-  expect(state.listLayout!.desktop).toEqual({ lines: [['source', 'category', 'summaryChip', 'feedbackChip'], ['title', 'scores'], ['date']], left: [], right: ['bookmark', 'mail'],
+  expect(state.listLayout!.desktop).toEqual({ lines: [['source', 'category', 'summaryChip', 'feedbackChip'], ['title', 'scores'], ['date']], left: [], right: ['bookmark', 'outbox'],
     menu: ['summarize', 'original', 'vote', '|', 'reevaluate', 'recategorize', 'retag', 'favorite', '|', 'read'] });
   // The reader uses it: no read toggle and no star in the row, both in the menu.
   await page.getByRole('button', { name: 'Zurück zur Liste' }).click();
@@ -46,7 +46,7 @@ test('a view gets its own layout in the filter panel; the other views keep the d
   await panel.getByLabel('Platz: Favorit').selectOption({ label: 'Ausgeblendet' });
   await panel.getByRole('button', { name: 'Ansicht speichern', exact: true }).click();
   await expect(panel.getByText('Ansicht „Ungelesen“ gespeichert.')).toBeVisible();
-  expect((state.views[0] as { layout?: { desktop: { right: string[] } } }).layout!.desktop.right).toEqual(['mail', 'bookmark']);
+  expect((state.views[0] as { layout?: { desktop: { right: string[] } } }).layout!.desktop.right).toEqual(['outbox', 'bookmark']);
   await expect(row.getByRole('button', { name: 'Favorit' })).toHaveCount(0);
   await page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Alle', exact: true }).click();
   await expect(row.getByRole('button', { name: 'Favorit' })).toBeVisible();

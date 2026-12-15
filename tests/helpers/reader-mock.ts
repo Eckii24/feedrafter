@@ -24,7 +24,7 @@ export const scoreDefinitions = [
 export type MockArticle = {
   id: string; sourceId: string | null; title: string | null; url: string | null; author: string | null;
   publishedAt: string | null; importedAt: string; kind: 'article' | 'video'; isRead: boolean; isFavorite: boolean;
-  mailState: 'not_selected' | 'selected' | 'sent'; hasFeedback: boolean; scoreValue: number | null; category: { id: string; label: string } | null;
+  outboxState: 'none' | 'marked' | 'done'; hasFeedback: boolean; scoreValue: number | null; category: { id: string; label: string } | null;
   karakeepState?: 'none' | 'pending' | 'saved' | 'uncertain';
 };
 
@@ -94,7 +94,7 @@ export function article(n: number, overrides: Partial<MockArticle> = {}): MockAr
   return {
     id: uuid(n), sourceId: uuid(401), title: `Artikel ${n}`, url: `https://example.com/artikel-${n}`, author: null,
     publishedAt: '2026-12-04T08:00:00Z', importedAt: '2026-12-04T08:00:00Z', kind: 'article', isRead: false, isFavorite: false,
-    mailState: 'not_selected', hasFeedback: false, scoreValue: null, category: { id: uuid(301), label: 'Technik' }, ...overrides,
+    outboxState: 'none', hasFeedback: false, scoreValue: null, category: { id: uuid(301), label: 'Technik' }, ...overrides,
   };
 }
 
@@ -229,7 +229,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
         for (const target of new Set([...attached, ...voted])) {
           const vote = state.votes.find(v => v.articleId === article.id && v.type === type && v.targetId === target);
           entries.push({ target, state: { attached: attached.includes(target), targetVote: vote ? { value: vote.value, votedAt: new Date(vote.votedAt) } : null, articleVote: articleVote ? { value: articleVote.value, votedAt: new Date(articleVote.votedAt) } : null,
-            summaryOpenedAt: null, contentOpenedAt: null, favoritedAt: null, bookmarkedAt: null, mailAt: null, isRead: false, readAt: null, openedAt: null, importedAt: new Date(article.importedAt) } });
+            summaryOpenedAt: null, contentOpenedAt: null, favoritedAt: null, bookmarkedAt: null, outboxAt: null, isRead: false, readAt: null, openedAt: null, importedAt: new Date(article.importedAt) } });
         }
       }
       return computePreferences(entries, new Map(Object.entries(state.offsets)), new Date(now), state.halfLifeDays, state.weights);
@@ -364,7 +364,7 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
         if (state.karakeepMirror && state.karakeepAvailable && item.url) item.karakeepState = 'saved';
         return json({ reused, karakeepTaskId: item.karakeepState && item.karakeepState !== 'none' ? `karakeep-${id}` : null });
       }
-      if (method === 'PUT' && rest === 'mail-selection') { item.mailState = body.selected ? 'selected' : 'not_selected'; return json(item); }
+      if (method === 'PUT' && rest === 'outbox') { item.outboxState = body.marked ? 'marked' : 'none'; return json(item); }
       if (method === 'GET' && rest === 'scores') return json({ items: scoreRows(state, id).map(row => ({ ...row, name: scoreDefinitions.find(d => d.id === row.scoreTargetId)?.name ?? '', active: true, deleted: false, calculatedAt: null, contentRevision: 1, assignmentRevision: 1, condensed: null, limited: null, model: null, tagsUnavailable: null })) });
       if (method === 'GET' && rest === 'summary') return json(state.summaries[id] ?? { status: 'missing' });
       if (method === 'POST' && rest === 'summary') {

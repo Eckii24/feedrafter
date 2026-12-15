@@ -3,7 +3,7 @@
  * or right of that block, in the "Weitere Aktionen" menu (with own separators) or hidden (not listed anywhere).
  */
 export const layoutInfos = ['title', 'source', 'date', 'category', 'scores', 'summaryChip', 'feedbackChip', 'states'] as const;
-export const layoutActions = ['read', 'favorite', 'mail', 'bookmark', 'summarize', 'original', 'vote', 'reevaluate', 'recategorize', 'retag'] as const;
+export const layoutActions = ['read', 'favorite', 'outbox', 'bookmark', 'summarize', 'original', 'vote', 'reevaluate', 'recategorize', 'retag'] as const;
 export type LayoutInfo = typeof layoutInfos[number];
 export type LayoutAction = typeof layoutActions[number];
 export const menuSeparator = '|' as const;
@@ -16,13 +16,13 @@ export const layoutDevices = ['mobile', 'desktop'] as const;
 export const defaultListLayout: ListLayout = {
   desktop: {
     lines: [['source', 'date', 'category', 'summaryChip', 'feedbackChip'], ['title', 'scores'], []],
-    left: ['read'], right: ['favorite', 'mail', 'bookmark'],
+    left: ['read'], right: ['favorite', 'outbox', 'bookmark'],
     menu: ['summarize', 'original', 'vote', '|', 'reevaluate', 'recategorize', 'retag'],
   },
   mobile: {
     lines: [['source', 'date', 'category', 'states'], ['title', 'scores'], []],
     left: ['read'], right: [],
-    menu: ['favorite', 'mail', 'bookmark', '|', 'summarize', 'original', 'vote', '|', 'reevaluate', 'recategorize', 'retag'],
+    menu: ['favorite', 'outbox', 'bookmark', '|', 'summarize', 'original', 'vote', '|', 'reevaluate', 'recategorize', 'retag'],
   },
 };
 
@@ -78,7 +78,7 @@ export function sameListLayout(a: ListLayout | null, b: ListLayout | null): bool
 /** German names for the editor. */
 export const layoutItemText: Record<LayoutInfo | LayoutAction, string> = {
   title: 'Titel', source: 'Quelle', date: 'Datum', category: 'Kategorie', scores: 'Bewertungen', summaryChip: 'Hinweis „Zusammenfassung“',
-  feedbackChip: 'Hinweis „Feedback“', states: 'Status-Symbole (Zusammenfassung, Favorit, Mail, Lesezeichen)',
-  read: 'Gelesen/ungelesen', favorite: 'Favorit', mail: 'Für Mail vormerken', bookmark: 'Lesezeichen', summarize: 'Zusammenfassung anfordern',
+  feedbackChip: 'Hinweis „Feedback“', states: 'Status-Symbole (Zusammenfassung, Favorit, Weitergeben, Lesezeichen)',
+  read: 'Gelesen/ungelesen', favorite: 'Favorit', outbox: 'Weitergeben', bookmark: 'Lesezeichen', summarize: 'Zusammenfassung anfordern',
   original: 'Original öffnen', vote: 'Artikel bewerten (👍/👎)', reevaluate: 'Bewertungen neu berechnen', recategorize: 'Kategorie neu berechnen', retag: 'Schlagwörter neu berechnen',
 };

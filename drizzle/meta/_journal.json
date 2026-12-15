@@ -330,6 +330,13 @@
       "when": 1797332597653,
       "tag": "0046_summary_prompt_outline",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797334333470,
+      "tag": "0047_outbox",
+      "breakpoints": true
     }
   ]
 }

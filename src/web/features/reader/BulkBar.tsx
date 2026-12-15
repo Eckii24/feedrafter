@@ -3,7 +3,7 @@ import { ActionBar } from '../../lib/ActionBar';
 import { HttpError, mutation, request, type Article } from '../../lib/api';
 import { useConfirm } from '../../lib/confirm';
 import { message } from './data';
-import { BookmarkIcon, MailIcon, MailOpenIcon, SendIcon, SparklesIcon, StarIcon, XIcon } from '../../lib/icons';
+import { BookmarkIcon, MailIcon, MailOpenIcon, OutboxIcon, SparklesIcon, StarIcon, XIcon } from '../../lib/icons';
 import type { ReadingListApi } from '../reading-list/useReadingList';
 
 type Props = {
@@ -37,14 +37,13 @@ const count = (n: number) => n === 1 ? '1 Artikel' : `${n} Artikel`;
 
 /**
  * The selection mode's bar at the bottom edge: select all or none of the shown articles, act on the selection, leave the mode.
- * Each action skips articles it does not apply to (already sent mail, summary present, already bookmarked).
+ * Each action skips articles it does not apply to (already marked for the outbox, summary present, already bookmarked).
  */
 export function BulkBar({ articles, shown, online, readingList, onSelectAll, onSelectNone, onExit, onPatch, onDone, onError }: Props) {
   const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const allFavorite = articles.length > 0 && articles.every(item => item.isFavorite);
-  const mailable = articles.filter(item => item.mailState !== 'sent');
-  const allMail = mailable.length > 0 && mailable.every(item => item.mailState === 'selected');
+  const allMarked = articles.length > 0 && articles.every(item => item.outboxState === 'marked');
   const toSave = articles.filter(item => readingList.canSave(item));
   const toSummarize = articles.filter(item => !item.hasSummary);
 
@@ -75,15 +74,15 @@ export function BulkBar({ articles, shown, online, readingList, onSelectAll, onS
     });
     return outcome(results.filter(r => r.status === 'fulfilled').length, results.filter(r => r.status === 'rejected').length, isFavorite ? 'zu Favoriten hinzugefügt' : 'aus Favoriten entfernt');
   }, 'Favoriten nicht bestätigt');
-  const setMail = () => run(async () => {
-    const selected = !allMail;
-    const targets = mailable.filter(item => (item.mailState === 'selected') !== selected);
+  const setOutbox = () => run(async () => {
+    const marked = !allMarked;
+    const targets = articles.filter(item => (item.outboxState === 'marked') !== marked);
     const results = await each(targets, async item => {
-      const updated = await request<Pick<Article, 'mailState'>>(`/api/v1/articles/${encodeURIComponent(item.id)}/mail-selection`, mutation('PUT', { selected }));
-      onPatch(item.id, { mailState: updated.mailState });
+      const updated = await request<Pick<Article, 'outboxState'>>(`/api/v1/articles/${encodeURIComponent(item.id)}/outbox`, mutation('PUT', { marked }));
+      onPatch(item.id, { outboxState: updated.outboxState });
     });
-    return outcome(results.filter(r => r.status === 'fulfilled').length, results.filter(r => r.status === 'rejected').length, selected ? 'für Mail vorgemerkt' : 'aus der Mail-Auswahl entfernt');
-  }, 'Mail-Auswahl nicht bestätigt');
+    return outcome(results.filter(r => r.status === 'fulfilled').length, results.filter(r => r.status === 'rejected').length, marked ? 'zum Weitergeben markiert' : 'Markierung zum Weitergeben entfernt');
+  }, 'Weitergeben nicht bestätigt');
   const saveToReadingList = () => run(async () => {
     const results = await each(toSave, item => readingList.save(item.id));
     const done = results.filter(r => r.status === 'fulfilled' && r.value).length;
@@ -115,7 +114,7 @@ export function BulkBar({ articles, shown, online, readingList, onSelectAll, onS
     <Action label="Gelesen" icon={<MailOpenIcon />} disabled={disabled} onClick={() => void setRead(true)} />
     <Action label="Ungelesen" icon={<MailIcon />} disabled={disabled} onClick={() => void setRead(false)} />
     <Action label={allFavorite ? 'Favorit entfernen' : 'Favorit'} icon={<StarIcon filled={allFavorite} />} disabled={disabled} onClick={() => void setFavorite()} />
-    <Action label={allMail ? 'Mail entfernen' : 'Für Mail'} icon={<SendIcon />} disabled={disabled || mailable.length === 0} onClick={() => void setMail()} />
+    <Action label={allMarked ? 'Nicht weitergeben' : 'Weitergeben'} icon={<OutboxIcon />} disabled={disabled} onClick={() => void setOutbox()} />
     {<Action label={`Zur Leseliste${toSave.length ? ` (${toSave.length})` : ''}`} icon={<BookmarkIcon />} disabled={disabled || toSave.length === 0} onClick={() => void saveToReadingList()} />}
     <Action label={`Zusammenfassen${toSummarize.length ? ` (${toSummarize.length})` : ''}`} icon={<SparklesIcon />} disabled={disabled || toSummarize.length === 0} onClick={() => void summarize()} />
     <Action label="Auswahl beenden" icon={<XIcon />} disabled={busy} onClick={onExit} />

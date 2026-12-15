@@ -3,7 +3,7 @@ import { HttpError, mutation, request, safeLink, type Article } from '../../lib/
 import type { ReadingListState } from '../../../shared/reading-list';
 import { menuSeparator, type LayoutAction, type MenuItem } from '../../../shared/list-layout';
 import { useConfirm } from '../../lib/confirm';
-import { BookmarkIcon, ExternalLinkIcon, FolderIcon, MailCheckIcon, MailIcon, MailOpenIcon, RefreshIcon, SendIcon, SparklesIcon, StarIcon, TagIcon, ThumbDownIcon, ThumbUpIcon } from '../../lib/icons';
+import { BookmarkIcon, ExternalLinkIcon, FolderIcon, MailIcon, MailOpenIcon, OutboxDoneIcon, OutboxIcon, RefreshIcon, SparklesIcon, StarIcon, TagIcon, ThumbDownIcon, ThumbUpIcon } from '../../lib/icons';
 import { MenuButton, type MenuEntry } from '../../lib/MenuButton';
 import type { ArticleVote } from '../preferences/VoteChips';
 
@@ -13,7 +13,7 @@ export type ReadingListAction = { state: ReadingListState; busy: boolean; onSave
 
 export type ArticleActionProps = {
   article: Article; online: boolean; busy: boolean;
-  onRead(article: Article): void; onFavorite(article: Article): void; onMail(article: Article): void;
+  onRead(article: Article): void; onFavorite(article: Article): void; onOutbox(article: Article): void;
   readingList?: ReadingListAction;
   /** Outcome of an action, shown below the row. */
   onNotice(text: string): void;
@@ -36,7 +36,10 @@ const quiet = `${actionClass} hover:bg-slate-100 disabled:hover:bg-transparent`;
  * Every action of one article, once: as a menu entry for "Weitere Aktionen" or as an icon button for the row, wherever the
  * list layout places it. The article's vote is read when the menu opens or, with thumbs in the row, right away.
  */
-export function useArticleActions({ article, online, busy, onRead, onFavorite, onMail, readingList, onNotice, onChanged }: ArticleActionProps, titleId: string) {
+/** Name of the outbox action per state: marking, unmarking, marking again after pick-up. */
+const outboxLabel = { none: 'Weitergeben', marked: 'Zum Weitergeben markiert – Markierung aufheben', done: 'Weitergegeben – erneut weitergeben' } as const;
+
+export function useArticleActions({ article, online, busy, onRead, onFavorite, onOutbox, readingList, onNotice, onChanged }: ArticleActionProps, titleId: string) {
   const confirm = useConfirm();
   const [vote, setVote] = useState<ArticleVote | undefined>(undefined);
   const [working, setWorking] = useState(false);
@@ -99,13 +102,13 @@ export function useArticleActions({ article, online, busy, onRead, onFavorite, o
     retag: { label: 'Schlagwörter neu berechnen', hint: 'Danach auch die Bewertungen; bestehende Schlagwörter bleiben', icon: <TagIcon />, run: () => void recalculate('tags') },
   } as const;
 
-  /** The action as an entry of "Weitere Aktionen"; null when it does not apply to this article. */
+    /** The action as an entry of "Weitere Aktionen"; null when it does not apply to this article. */
   function entry(id: LayoutAction): MenuEntry | null {
     switch (id) {
       case 'read': return { label: article.isRead ? 'Als ungelesen markieren' : 'Als gelesen markieren', icon: article.isRead ? <MailOpenIcon /> : <MailIcon />, disabled, onSelect: () => onRead(article) };
       case 'favorite': return { label: article.isFavorite ? 'Aus Favoriten entfernen' : 'Favorit', icon: <StarIcon filled={article.isFavorite} />, tone: article.isFavorite ? 'text-amber-600' : undefined, pressed: article.isFavorite, disabled, onSelect: () => onFavorite(article) };
-      case 'mail': return article.mailState === 'sent' ? { kind: 'note', label: 'Per Mail versendet', icon: <MailCheckIcon /> }
-        : { label: article.mailState === 'selected' ? 'Für Mail vorgemerkt' : 'Für Mail vormerken', icon: <SendIcon />, tone: article.mailState === 'selected' ? 'text-brand-700' : undefined, pressed: article.mailState === 'selected', disabled, onSelect: () => onMail(article) };
+      case 'outbox': return { label: outboxLabel[article.outboxState], icon: article.outboxState === 'done' ? <OutboxDoneIcon /> : <OutboxIcon />,
+        tone: article.outboxState === 'marked' ? 'text-brand-700' : undefined, pressed: article.outboxState === 'marked', disabled, onSelect: () => onOutbox(article) };
       case 'bookmark': return !readingList ? null : readingList.state === 'none'
         ? { label: readingListTitle.none, icon: <BookmarkIcon />, disabled: disabled || readingList.busy, onSelect: () => readingList.onSave(article) }
         : { label: removeReadingListTitle, icon: <BookmarkIcon filled />, disabled: disabled || readingList.busy, onSelect: () => readingList.onRemove(article) };
@@ -127,11 +130,9 @@ export function useArticleActions({ article, online, busy, onRead, onFavorite, o
     switch (id) {
       case 'read': return plain('read', 'Als gelesen markieren', article.isRead ? <MailOpenIcon /> : <MailIcon />, () => onRead(article), { pressed: article.isRead, title: readLabel, tone: article.isRead ? 'text-slate-500' : 'text-orange-600' });
       case 'favorite': return plain('favorite', 'Favorit', <StarIcon filled={article.isFavorite} />, () => onFavorite(article), { pressed: article.isFavorite, title: article.isFavorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen', tone: article.isFavorite ? 'text-amber-600' : 'text-slate-500' });
-      case 'mail': return article.mailState === 'sent'
-        ? <span key="mail" title="Versendet" className={`${actionClass} text-slate-500`}><MailCheckIcon /><span className="sr-only">Versendet</span></span>
-        : <button key="mail" type="button" aria-label="Für Mail" aria-describedby={titleId} aria-pressed={article.mailState === 'selected'} disabled={disabled} onClick={() => onMail(article)}
-          title={article.mailState === 'selected' ? 'Für Mail vorgemerkt – Auswahl aufheben' : 'Für Mail vormerken'}
-          className={article.mailState === 'selected' ? `${actionClass} bg-primary text-white hover:bg-primary-hover` : `${quiet} text-slate-500`}><SendIcon /></button>;
+      case 'outbox': return <button key="outbox" type="button" aria-label="Weitergeben" aria-describedby={titleId} aria-pressed={article.outboxState === 'marked'} disabled={disabled} onClick={() => onOutbox(article)}
+        title={outboxLabel[article.outboxState]}
+        className={article.outboxState === 'marked' ? `${actionClass} bg-primary text-white hover:bg-primary-hover` : `${quiet} text-slate-500`}>{article.outboxState === 'done' ? <OutboxDoneIcon /> : <OutboxIcon />}</button>;
       case 'bookmark': return !readingList ? null : readingList.state === 'none'
         ? plain('bookmark', readingListTitle.none, <BookmarkIcon />, () => readingList.onSave(article), { off: disabled || readingList.busy })
         : plain('bookmark', removeReadingListTitle, <BookmarkIcon filled />, () => readingList.onRemove(article), { off: disabled || readingList.busy, tone: 'text-brand-700' });

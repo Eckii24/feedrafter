@@ -47,7 +47,7 @@ export function useLiveUpdates(onChanges: (changes: Changes) => void): LiveState
     events.onmessage = (event: MessageEvent<string>) => {
       let data: { type?: unknown; articleIds?: unknown; entityId?: unknown };
       try { data = JSON.parse(event.data) as typeof data; } catch { pending.all = true; schedule(); return; }
-      // An article was read, mailed, tagged or categorised: refresh that article only.
+      // An article was read, marked for the outbox, tagged or categorised: refresh that article only.
       if (data.type === 'article.changed') {
         if (typeof data.entityId === 'string') pending.ids.add(data.entityId); else pending.all = true;
         schedule(); return;

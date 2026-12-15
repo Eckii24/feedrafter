@@ -7,12 +7,12 @@ const desktop = defaultListLayout.desktop;
 describe('layout editor moves', () => {
   it('moves an item to the end of another zone and out of its old one; hiding removes it', () => {
     const next = moveItem(desktop, 'favorite', 'menu');
-    expect(next.right).toEqual(['mail', 'bookmark']);
+    expect(next.right).toEqual(['outbox', 'bookmark']);
     expect(next.menu.at(-1)).toBe('favorite');
     expect(moveItem(desktop, 'date', 'line2').lines).toEqual([['source', 'category', 'summaryChip', 'feedbackChip'], ['title', 'scores'], ['date']]);
     const hidden = moveItem(desktop, 'read', 'hidden');
     expect(hidden.left).toEqual([]);
-    expect(moveItem(hidden, 'read', 'right').right).toEqual(['favorite', 'mail', 'bookmark', 'read']);
+    expect(moveItem(hidden, 'read', 'right').right).toEqual(['favorite', 'outbox', 'bookmark', 'read']);
   });
 
   it('keeps separators between menu items only', () => {
@@ -27,7 +27,7 @@ describe('layout editor moves', () => {
   });
 
   it('reorders within a zone and ignores moves past its ends', () => {
-    expect(shiftItem(desktop, 'right', 0, 1).right).toEqual(['mail', 'favorite', 'bookmark']);
+    expect(shiftItem(desktop, 'right', 0, 1).right).toEqual(['outbox', 'favorite', 'bookmark']);
     expect(shiftItem(desktop, 'right', 0, -1)).toBe(desktop);
     expect(shiftItem(desktop, 'line1', 1, -1).lines[1]).toEqual(['scores', 'title']);
   });

@@ -6,11 +6,12 @@ export type SignalWeights = {
   /** The raw text (article content) expanded in the reader. */ contentOpened: number;
   favorite: number;
   /** An active bookmark (reading list), from the time it was set. */ bookmark: number;
-  mail: number;
+  /** Marked for the outbox (Weitergeben), also after pick-up. */
+  outbox: number;
   /** Read without opening; never positive. */ skip: number;
 };
-export const DEFAULT_SIGNAL_WEIGHTS: Readonly<SignalWeights> = Object.freeze({ target: 5, article: 3, summaryOpened: 0.5, contentOpened: 0.5, favorite: 1, bookmark: 1.5, mail: 1.5, skip: -1 });
-export const SIGNAL_WEIGHT_KEYS = ['target', 'article', 'summaryOpened', 'contentOpened', 'favorite', 'bookmark', 'mail', 'skip'] as const satisfies readonly (keyof SignalWeights)[];
+export const DEFAULT_SIGNAL_WEIGHTS: Readonly<SignalWeights> = Object.freeze({ target: 5, article: 3, summaryOpened: 0.5, contentOpened: 0.5, favorite: 1, bookmark: 1.5, outbox: 1.5, skip: -1 });
+export const SIGNAL_WEIGHT_KEYS = ['target', 'article', 'summaryOpened', 'contentOpened', 'favorite', 'bookmark', 'outbox', 'skip'] as const satisfies readonly (keyof SignalWeights)[];
 
 /** Throws unless the value is a finite number within its allowed sign: votes > 0, positive signals ≥ 0, skip ≤ 0. */
 export function validateSignalWeight(key: keyof SignalWeights, value: number): void {

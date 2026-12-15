@@ -6,7 +6,7 @@ import { registerCatalogRoutes } from '../modules/catalog/index.js';
 import { registerContentRoutes, type ContentRouteDependencies } from '../modules/content/index.js';
 import { registerEnrichmentRoutes, type EnrichmentRouteDependencies } from '../modules/enrichment/index.js';
 import { registerFeedRoutes, type FeedRouteDependencies } from '../modules/feeds/index.js';
-import { registerMailRoutes } from '../modules/mail/index.js';
+import { registerOutboxRoutes, type OutboxRouteDependencies } from '../modules/outbox/index.js';
 import { registerPreferenceRoutes } from '../modules/preferences/index.js';
 import { registerOperationCatalogRoute } from '../kernel/http/operations.js';
 import type { ReadOperation } from '../kernel/operations.js';
@@ -16,7 +16,7 @@ import { registerSummaryRoutes, type SummaryRouteDependencies } from '../modules
 import { registerSystemRoutes, type SystemRouteDependencies } from '../modules/system/index.js';
 
 export interface HttpDependencies extends ContentRouteDependencies, EnrichmentRouteDependencies, FeedRouteDependencies,
-  ReadingListRouteDependencies, SummaryRouteDependencies, SystemRouteDependencies {
+  ReadingListRouteDependencies, SummaryRouteDependencies, SystemRouteDependencies, OutboxRouteDependencies {
   origin: string;
   /** Further exact browser origins accepted besides `origin`. */
   extraOrigins?: string[];
@@ -46,7 +46,7 @@ export async function buildHttpApp(deps: HttpDependencies) {
   registerContentRoutes(app, deps, events);
   registerReadingListRoutes(app, deps, events);
   operations.push(...registerPreferenceRoutes(app, deps, events));
-  registerMailRoutes(app, deps, events);
+  registerOutboxRoutes(app, deps, events);
   registerOperationCatalogRoute(app, operations);
   return app;
 }

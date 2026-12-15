@@ -109,7 +109,7 @@ describe('article vote', () => {
 describe('signal weight settings', () => {
   it('returns defaults, validates signs and patches single weights', async () => {
     expect((await inject('GET', '/api/v1/settings/preferences')).json()).toEqual({ halfLifeDays: 90, weights: DEFAULT_SIGNAL_WEIGHTS });
-    for (const payload of [{}, { weights: {} }, { weights: { target: 0 } }, { weights: { article: -1 } }, { weights: { favorite: -0.5 } }, { weights: { contentOpened: -0.5 } }, { weights: { skip: 1 } }, { weights: { mail: '1' } }, { weights: { other: 1 } }, { halfLifeDays: 0 }]) {
+    for (const payload of [{}, { weights: {} }, { weights: { target: 0 } }, { weights: { article: -1 } }, { weights: { favorite: -0.5 } }, { weights: { contentOpened: -0.5 } }, { weights: { skip: 1 } }, { weights: { outbox: '1' } }, { weights: { other: 1 } }, { halfLifeDays: 0 }]) {
       expect((await inject('PATCH', '/api/v1/settings/preferences', payload)).statusCode, JSON.stringify(payload)).toBe(400);
     }
     const epoch = (await db.pool.query('select revision from catalog_epoch')).rows[0].revision;
@@ -135,7 +135,7 @@ describe('preference computation', () => {
       { tags: [0], values: { is_favorite: true, favorited_at: at(5), summary_opened_at: at(1) } },
       { tags: [1, 3], values: { content_opened_at: at(2) } },
       { tags: [0], values: { content_opened_at: at(7), summary_opened_at: at(3) } },
-      { tags: [0, 2], values: { mail_state: 'sent', mail_selected_at: at(8) }, bookmark: at(9) },
+      { tags: [0, 2], values: { outbox_state: 'done', outbox_marked_at: at(8) }, bookmark: at(9) },
       { tags: [2], values: { is_read: true, read_at: at(3), opened_at: at(3) }, bookmark: at(4) },
       { tags: [4], values: {}, removedBookmark: at(2) },
       { tags: [1], values: { is_read: true, read_at: at(2) } },
@@ -170,7 +170,7 @@ describe('preference computation', () => {
       group by x.tag_id, a.id, tv.value, tv.voted_at, av.value, av.voted_at`)).rows;
     const entries = pairs.map(row => ({ target: row.tag_id as string, state: {
       attached: row.attached, targetVote: row.tv === null ? null : { value: row.tv, votedAt: row.tv_at }, articleVote: row.av === null ? null : { value: row.av, votedAt: row.av_at },
-      summaryOpenedAt: row.summary_opened_at, contentOpenedAt: row.content_opened_at, favoritedAt: row.favorited_at, bookmarkedAt: row.bookmarked_at, mailAt: row.mail_selected_at,
+      summaryOpenedAt: row.summary_opened_at, contentOpenedAt: row.content_opened_at, favoritedAt: row.favorited_at, bookmarkedAt: row.bookmarked_at, outboxAt: row.outbox_marked_at,
       isRead: row.is_read, readAt: row.read_at, openedAt: row.opened_at, importedAt: row.imported_at,
     } satisfies ArticleState }));
     const offsets = new Map((await db.pool.query<{ id: string; manual_offset: number }>('select id, manual_offset from tags where manual_offset <> 0')).rows.map(row => [row.id, row.manual_offset]));

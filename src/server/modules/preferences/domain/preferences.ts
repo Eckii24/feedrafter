@@ -28,7 +28,7 @@ export interface ArticleState {
   /** This article's vote on exactly this target. */
   targetVote: Vote | null;
   articleVote: Vote | null;
-  summaryOpenedAt: Date | null; contentOpenedAt: Date | null; favoritedAt: Date | null; bookmarkedAt: Date | null; mailAt: Date | null;
+  summaryOpenedAt: Date | null; contentOpenedAt: Date | null; favoritedAt: Date | null; bookmarkedAt: Date | null; outboxAt: Date | null;
   isRead: boolean; readAt: Date | null; openedAt: Date | null; importedAt: Date;
 }
 /** 1 own vote · 2 article vote · 3 strongest positive signal · 4 skip · 5 none. */
@@ -42,7 +42,7 @@ export function articleContribution(state: ArticleState, weights: SignalWeights 
   const none = (): Contribution => ({ stage: 5, value: 0, at: null, exposed: state.attached && state.isRead, exposureAt: state.attached && state.isRead ? state.readAt ?? state.importedAt : null });
   if (!state.attached) return none();
   if (state.articleVote) return signal(2, state.articleVote.value * weights.article, state.articleVote.votedAt);
-  const positive = ([[weights.summaryOpened, state.summaryOpenedAt], [weights.contentOpened, state.contentOpenedAt], [weights.favorite, state.favoritedAt], [weights.bookmark, state.bookmarkedAt], [weights.mail, state.mailAt]] as const)
+  const positive = ([[weights.summaryOpened, state.summaryOpenedAt], [weights.contentOpened, state.contentOpenedAt], [weights.favorite, state.favoritedAt], [weights.bookmark, state.bookmarkedAt], [weights.outbox, state.outboxAt]] as const)
     .filter((entry): entry is readonly [number, Date] => entry[1] !== null)
     .sort((a, b) => b[0] - a[0] || b[1].getTime() - a[1].getTime())[0];
   if (positive) return signal(3, positive[0], positive[1]);

@@ -163,7 +163,7 @@ export default function App() {
   visibleRef.current = new Set(shown.map(item => item.id));
 
   // Keep the list membership, order and score badges fixed until navigation or manual refresh.
-  // Read/favorite/mail and summary badges still update in place; open details retain live feedback.
+  // Read/favorite/outbox and summary badges still update in place; open details retain live feedback.
   const live = useLiveUpdates((changes: Changes) => {
     if (!readerRef.current) { setListStale(true); return; }
     if (changes.activity) setPulse(n => n + 1);
@@ -274,7 +274,7 @@ export default function App() {
     const fresh = await Promise.all(rowIds.map(id => request<Article>(`/api/v1/articles/${encodeURIComponent(id)}`).catch(() => null)));
     const byId = new Map(fresh.flatMap(article => article ? [[article.id, article] as const] : []));
     if (byId.size === 0) return;
-    for (const next of byId.values()) patchArticle(next.id, { isRead: next.isRead, isFavorite: next.isFavorite, mailState: next.mailState, hasSummary: next.hasSummary, hasFeedback: next.hasFeedback, karakeepState: next.karakeepState, readingListState: next.readingListState });
+    for (const next of byId.values()) patchArticle(next.id, { isRead: next.isRead, isFavorite: next.isFavorite, outboxState: next.outboxState, hasSummary: next.hasSummary, hasFeedback: next.hasFeedback, karakeepState: next.karakeepState, readingListState: next.readingListState });
   }
   function patchArticle(id: string, patch: Partial<Article>) {
     list.setPage(current => current && { ...current, items: current.items.map(item => item.id === id ? { ...item, ...patch } : item) });
@@ -354,14 +354,15 @@ export default function App() {
       setReload(n => n + 1);
     } finally { setBusyFor(article.id, false); }
   }
-  async function toggleMail(article: Article) {
-    if (!online || busy[article.id] || article.mailState === 'sent') return;
+  /** Marks for the outbox, or unmarks; a done article is marked again. */
+  async function toggleOutbox(article: Article) {
+    if (!online || busy[article.id]) return;
     setBusyFor(article.id, true); setError('');
     try {
-      const updated = await request<Pick<Article, 'mailState'>>(`/api/v1/articles/${encodeURIComponent(article.id)}/mail-selection`, mutation('PUT', { selected: article.mailState !== 'selected' }));
-      patchArticle(article.id, { mailState: updated.mailState });
+      const updated = await request<Pick<Article, 'outboxState'>>(`/api/v1/articles/${encodeURIComponent(article.id)}/outbox`, mutation('PUT', { marked: article.outboxState !== 'marked' }));
+      patchArticle(article.id, { outboxState: updated.outboxState });
     } catch (e) {
-      setError(`Mail-Auswahl nicht bestätigt; die Liste wird neu geladen: ${message(e)}`);
+      setError(`Weitergeben nicht bestätigt; die Liste wird neu geladen: ${message(e)}`);
       setReload(n => n + 1);
     } finally { setBusyFor(article.id, false); }
   }
@@ -407,7 +408,7 @@ export default function App() {
       article={item} expanded={expanded} online={online} busy={!!busy[item.id]} layout={rowLayout}
       sourceName={sourceName(item.sourceId)} sourceIcon={sourceIcon(item.sourceId)} filters={rowFilters} onFilter={onFilter}
       scores={scores} scoresFailed={group === null ? listScores.failed : grouped.scoresFailed} definitions={scoreOptions.active} thresholds={thresholds}
-      onToggle={id => toggleExpanded(id, group)} onRead={article => void toggleRead(article)} onFavorite={article => void toggleFavorite(article)} onMail={article => void toggleMail(article)}
+      onToggle={id => toggleExpanded(id, group)} onRead={article => void toggleRead(article)} onFavorite={article => void toggleFavorite(article)} onOutbox={article => void toggleOutbox(article)}
       selecting={selecting} selected={selected.has(item.id)} onSelect={selectArticle}
       onChanged={article => { if (expanded) setToken(n => n + 1); void refreshRows([article.id]); }}
       readingList={{ state: saveState, busy: !!readingList.submitting[item.id],

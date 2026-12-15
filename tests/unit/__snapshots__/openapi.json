@@ -3,7 +3,7 @@
     "schemas": {}
   },
   "info": {
-    "description": "HTTP API of Feedrafter, a single-user feed reader with AI scoring, summaries and a reading list.\nEverything the web app can do goes through this API, so an agent can read and manage articles, lists (reader views),\nthe reading list, scores, prompts and settings.\n\nConventions:\n- JSON everywhere. Every POST/PUT/PATCH/DELETE must send `Content-Type: application/json` (an empty object `{}` where no body is needed).\n- PUT replaces a whole resource (send every field), PATCH changes only the fields sent, DELETE removes.\n- Settings live under /api/v1/settings/*; read them with GET, change them with the PUT or PATCH next to it.\n- Errors: `{ \"error\": { \"code\", \"message\", \"requestId\" } }` with 400 (invalid input), 404, 409 (conflict) or 503 (a service is unavailable).\n- Long-running work (summaries, processing, imports) answers 202 with a task or run ID; poll it or listen to /api/v1/events.\n- No user authentication: the instance is reachable only inside the owner's private network. Call it by its configured address\n  (the Host header must match it). Browser requests must come from the app's origin; tools without an Origin header are accepted.\n\nTypical agent tasks: change the summary prompt (GET then PUT /api/v1/settings/summary), manage lists\n(/api/v1/reader-views), bookmark links (POST /api/v1/reading-list/urls), tune scores (/api/v1/scores).",
+    "description": "HTTP API of Feedrafter, a single-user feed reader with AI scoring, summaries and a reading list.\nEverything the web app can do goes through this API, so an agent can read and manage articles, lists (reader views),\nthe reading list, scores, prompts and settings.\n\nConventions:\n- JSON everywhere. Every POST/PUT/PATCH/DELETE must send `Content-Type: application/json` (an empty object `{}` where no body is needed).\n- PUT replaces a whole resource (send every field), PATCH changes only the fields sent, DELETE removes.\n- Settings live under /api/v1/settings/*; read them with GET, change them with the PUT or PATCH next to it.\n- Errors: `{ \"error\": { \"code\", \"message\", \"requestId\" } }` with 400 (invalid input), 404, 409 (conflict) or 503 (a service is unavailable).\n- Long-running work (summaries, processing, imports) answers 202 with a task or run ID; poll it or listen to /api/v1/events.\n- No user authentication: the instance is reachable only inside the owner's private network. Call it by its configured address\n  (the Host header must match it). Browser requests must come from the app's origin; tools without an Origin header are accepted.\n\nTypical agent tasks: change the summary prompt (GET then PUT /api/v1/settings/summary), manage lists\n(/api/v1/reader-views), bookmark links (POST /api/v1/reading-list/urls), tune scores (/api/v1/scores),\npick up marked articles with their summary (GET /api/v1/outbox, then POST /api/v1/outbox/acknowledgements).",
     "title": "Feedrafter API",
     "version": "1.0.0"
   },
@@ -1356,19 +1356,20 @@
                               "video"
                             ]
                           },
-                          "mailState": {
-                            "enum": [
-                              "not_selected",
-                              "selected",
-                              "sent"
-                            ]
-                          },
                           "origin": {
                             "enum": [
                               "freshrss",
                               "manual"
                             ],
                             "type": "string"
+                          },
+                          "outboxState": {
+                            "description": "Outbox (Weitergeben): marked for pick-up, done once acknowledged",
+                            "enum": [
+                              "none",
+                              "marked",
+                              "done"
+                            ]
                           },
                           "preparation": {
                             "enum": [
@@ -1417,7 +1418,7 @@
                           "kind",
                           "isRead",
                           "isFavorite",
-                          "mailState",
+                          "outboxState",
                           "scoreValue",
                           "preparation",
                           "hasSummary",
@@ -1855,19 +1856,20 @@
                         "video"
                       ]
                     },
-                    "mailState": {
-                      "enum": [
-                        "not_selected",
-                        "selected",
-                        "sent"
-                      ]
-                    },
                     "origin": {
                       "enum": [
                         "freshrss",
                         "manual"
                       ],
                       "type": "string"
+                    },
+                    "outboxState": {
+                      "description": "Outbox (Weitergeben): marked for pick-up, done once acknowledged",
+                      "enum": [
+                        "none",
+                        "marked",
+                        "done"
+                      ]
                     },
                     "preparation": {
                       "enum": [
@@ -1916,7 +1918,7 @@
                     "kind",
                     "isRead",
                     "isFavorite",
-                    "mailState",
+                    "outboxState",
                     "scoreValue",
                     "preparation",
                     "hasSummary",
@@ -2141,11 +2143,12 @@
                         "video"
                       ]
                     },
-                    "mailState": {
+                    "outboxState": {
+                      "description": "Outbox (Weitergeben): marked for pick-up, done once acknowledged",
                       "enum": [
-                        "not_selected",
-                        "selected",
-                        "sent"
+                        "none",
+                        "marked",
+                        "done"
                       ]
                     },
                     "preparation": {
@@ -2188,7 +2191,7 @@
                     "kind",
                     "isRead",
                     "isFavorite",
-                    "mailState",
+                    "outboxState",
                     "scoreValue",
                     "preparation"
                   ],
@@ -3912,309 +3915,6 @@
         ]
       }
     },
-    "/api/v1/articles/{id}/mail-selection": {
-      "put": {
-        "operationId": "setArticleMailSelection",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "selected": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "selected"
-                ],
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "author": {
-                      "nullable": true,
-                      "type": "string"
-                    },
-                    "contextId": {
-                      "format": "uuid",
-                      "type": "string"
-                    },
-                    "freshrssId": {
-                      "type": "string"
-                    },
-                    "id": {
-                      "format": "uuid",
-                      "type": "string"
-                    },
-                    "importedAt": {
-                      "type": "string"
-                    },
-                    "isFavorite": {
-                      "type": "boolean"
-                    },
-                    "isRead": {
-                      "type": "boolean"
-                    },
-                    "kind": {
-                      "enum": [
-                        "article",
-                        "video"
-                      ]
-                    },
-                    "mailState": {
-                      "enum": [
-                        "not_selected",
-                        "selected",
-                        "sent"
-                      ]
-                    },
-                    "preparation": {
-                      "enum": [
-                        "unavailable"
-                      ]
-                    },
-                    "publishedAt": {
-                      "nullable": true,
-                      "type": "string"
-                    },
-                    "scoreValue": {
-                      "description": "Selected score value for score sorting; null when absent or no score selected",
-                      "nullable": true,
-                      "type": "number"
-                    },
-                    "sourceId": {
-                      "nullable": true,
-                      "type": "string"
-                    },
-                    "title": {
-                      "nullable": true,
-                      "type": "string"
-                    },
-                    "url": {
-                      "nullable": true,
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "contextId",
-                    "freshrssId",
-                    "sourceId",
-                    "title",
-                    "url",
-                    "author",
-                    "publishedAt",
-                    "importedAt",
-                    "kind",
-                    "isRead",
-                    "isFavorite",
-                    "mailState",
-                    "scoreValue",
-                    "preparation"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        },
-        "summary": "Select or deselect an article for the mail queue.",
-        "tags": [
-          "Mail"
-        ]
-      }
-    },
     "/api/v1/articles/{id}/opened": {
       "post": {
         "operationId": "recordArticleOpened",
@@ -4402,6 +4102,276 @@
         "summary": "Record that the article was expanded (implicit feedback; idempotent).",
         "tags": [
           "Articles"
+        ]
+      }
+    },
+    "/api/v1/articles/{id}/outbox": {
+      "put": {
+        "operationId": "setArticleOutbox",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "marked": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "marked"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "author": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "contextId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "freshrssId": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "importedAt": {
+                      "type": "string"
+                    },
+                    "isFavorite": {
+                      "type": "boolean"
+                    },
+                    "isRead": {
+                      "type": "boolean"
+                    },
+                    "kind": {
+                      "enum": [
+                        "article",
+                        "video"
+                      ]
+                    },
+                    "outboxState": {
+                      "description": "Outbox (Weitergeben): marked for pick-up, done once acknowledged",
+                      "enum": [
+                        "none",
+                        "marked",
+                        "done"
+                      ]
+                    },
+                    "preparation": {
+                      "enum": [
+                        "unavailable"
+                      ]
+                    },
+                    "publishedAt": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "scoreValue": {
+                      "description": "Selected score value for score sorting; null when absent or no score selected",
+                      "nullable": true,
+                      "type": "number"
+                    },
+                    "sourceId": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "title": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "url": {
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "contextId",
+                    "freshrssId",
+                    "sourceId",
+                    "title",
+                    "url",
+                    "author",
+                    "publishedAt",
+                    "importedAt",
+                    "kind",
+                    "isRead",
+                    "isFavorite",
+                    "outboxState",
+                    "scoreValue",
+                    "preparation"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Mark an article for the outbox (Weitergeben) or unmark it; marking asks for its summary.",
+        "tags": [
+          "Outbox"
         ]
       }
     },
@@ -9502,593 +9472,6 @@
         ]
       }
     },
-    "/api/v1/mail-queue": {
-      "get": {
-        "operationId": "listMailQueue",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 100,
-              "minimum": 1,
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "maxLength": 1024,
-              "minLength": 1,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "items": {
-                      "items": {
-                        "properties": {
-                          "author": {
-                            "nullable": true,
-                            "type": "string"
-                          },
-                          "content": {
-                            "properties": {
-                              "capturedAt": {
-                                "nullable": true,
-                                "type": "string"
-                              },
-                              "failureCode": {
-                                "nullable": true,
-                                "type": "string"
-                              },
-                              "limitation": {
-                                "nullable": true,
-                                "type": "string"
-                              },
-                              "quality": {
-                                "nullable": true,
-                                "type": "string"
-                              },
-                              "sourceUrl": {
-                                "nullable": true,
-                                "type": "string"
-                              },
-                              "status": {
-                                "enum": [
-                                  "missing",
-                                  "limited",
-                                  "available"
-                                ]
-                              },
-                              "text": {
-                                "nullable": true,
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "status",
-                              "text",
-                              "quality",
-                              "limitation",
-                              "failureCode",
-                              "sourceUrl",
-                              "capturedAt"
-                            ],
-                            "type": "object"
-                          },
-                          "id": {
-                            "format": "uuid",
-                            "type": "string"
-                          },
-                          "importedAt": {
-                            "type": "string"
-                          },
-                          "kind": {
-                            "enum": [
-                              "article",
-                              "video"
-                            ]
-                          },
-                          "publishedAt": {
-                            "nullable": true,
-                            "type": "string"
-                          },
-                          "selectedAt": {
-                            "type": "string"
-                          },
-                          "sourceId": {
-                            "nullable": true,
-                            "type": "string"
-                          },
-                          "sourceTitle": {
-                            "nullable": true,
-                            "type": "string"
-                          },
-                          "summary": {
-                            "oneOf": [
-                              {
-                                "properties": {
-                                  "status": {
-                                    "enum": [
-                                      "missing"
-                                    ]
-                                  },
-                                  "text": {
-                                    "enum": [
-                                      null
-                                    ],
-                                    "nullable": true,
-                                    "type": "object"
-                                  }
-                                },
-                                "required": [
-                                  "status",
-                                  "text"
-                                ],
-                                "type": "object"
-                              },
-                              {
-                                "properties": {
-                                  "status": {
-                                    "enum": [
-                                      "available",
-                                      "limited"
-                                    ]
-                                  },
-                                  "text": {
-                                    "type": "string"
-                                  }
-                                },
-                                "required": [
-                                  "status",
-                                  "text"
-                                ],
-                                "type": "object"
-                              }
-                            ]
-                          },
-                          "title": {
-                            "nullable": true,
-                            "type": "string"
-                          },
-                          "transcript": {
-                            "properties": {
-                              "status": {
-                                "enum": [
-                                  "missing"
-                                ]
-                              },
-                              "text": {
-                                "enum": [
-                                  null
-                                ],
-                                "nullable": true,
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "status",
-                              "text"
-                            ],
-                            "type": "object"
-                          },
-                          "url": {
-                            "nullable": true,
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "url",
-                          "title",
-                          "sourceId",
-                          "sourceTitle",
-                          "author",
-                          "publishedAt",
-                          "importedAt",
-                          "kind",
-                          "selectedAt",
-                          "content",
-                          "transcript",
-                          "summary"
-                        ],
-                        "type": "object"
-                      },
-                      "type": "array"
-                    },
-                    "nextCursor": {
-                      "nullable": true,
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "items",
-                    "nextCursor"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        },
-        "summary": "List the articles selected for mail (for an external sender).",
-        "tags": [
-          "Mail"
-        ]
-      }
-    },
-    "/api/v1/mail-queue/acknowledgements": {
-      "post": {
-        "operationId": "acknowledgeMail",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "articleIds": {
-                    "items": {
-                      "format": "uuid",
-                      "type": "string"
-                    },
-                    "maxItems": 100,
-                    "minItems": 1,
-                    "type": "array"
-                  }
-                },
-                "required": [
-                  "articleIds"
-                ],
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "alreadyConfirmed": {
-                      "items": {
-                        "format": "uuid",
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "confirmed": {
-                      "items": {
-                        "format": "uuid",
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "rejected": {
-                      "items": {
-                        "properties": {
-                          "code": {
-                            "enum": [
-                              "NOT_FOUND",
-                              "NOT_SELECTED"
-                            ]
-                          },
-                          "id": {
-                            "format": "uuid",
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "code"
-                        ],
-                        "type": "object"
-                      },
-                      "type": "array"
-                    }
-                  },
-                  "required": [
-                    "confirmed",
-                    "alreadyConfirmed",
-                    "rejected"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "requestId"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        },
-        "summary": "Confirm that articles were mailed.",
-        "tags": [
-          "Mail"
-        ]
-      }
-    },
     "/api/v1/openapi.json": {
       "get": {
         "operationId": "getOpenApi",
@@ -10296,6 +9679,568 @@
         "summary": "Catalog of the read operations with their parameters.",
         "tags": [
           "System"
+        ]
+      }
+    },
+    "/api/v1/outbox": {
+      "get": {
+        "operationId": "listOutbox",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "author": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "content": {
+                            "properties": {
+                              "capturedAt": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "failureCode": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "formattedText": {
+                                "description": "Markdown-formatted text of the same revision (bookmarked articles), if any",
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "limitation": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "quality": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "sourceUrl": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "status": {
+                                "enum": [
+                                  "missing",
+                                  "limited",
+                                  "available"
+                                ]
+                              },
+                              "text": {
+                                "description": "Raw text",
+                                "nullable": true,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "text",
+                              "formattedText",
+                              "quality",
+                              "limitation",
+                              "failureCode",
+                              "sourceUrl",
+                              "capturedAt"
+                            ],
+                            "type": "object"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "importedAt": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "article",
+                              "video"
+                            ]
+                          },
+                          "markedAt": {
+                            "type": "string"
+                          },
+                          "publishedAt": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "sourceId": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "sourceTitle": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "summary": {
+                            "properties": {
+                              "failureCode": {
+                                "description": "Why the summary requested for this marking failed",
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "status": {
+                                "description": "limited: made from older or incomplete text",
+                                "enum": [
+                                  "missing",
+                                  "limited",
+                                  "available"
+                                ]
+                              },
+                              "text": {
+                                "description": "Markdown summary",
+                                "nullable": true,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "text",
+                              "failureCode"
+                            ],
+                            "type": "object"
+                          },
+                          "title": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "url": {
+                            "nullable": true,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url",
+                          "title",
+                          "sourceId",
+                          "sourceTitle",
+                          "author",
+                          "publishedAt",
+                          "importedAt",
+                          "kind",
+                          "markedAt",
+                          "content",
+                          "summary"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "nextCursor": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "waiting": {
+                      "description": "Marked articles held back until their summary is done",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "nextCursor",
+                    "waiting"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Pick up the marked articles whose summary is ready (or can no longer come), with text and summary.",
+        "tags": [
+          "Outbox"
+        ]
+      }
+    },
+    "/api/v1/outbox/acknowledgements": {
+      "post": {
+        "operationId": "acknowledgeOutbox",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "articleIds": {
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "articleIds"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "alreadyConfirmed": {
+                      "items": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "confirmed": {
+                      "items": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "rejected": {
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "enum": [
+                              "NOT_FOUND",
+                              "NOT_MARKED"
+                            ]
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "code"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "confirmed",
+                    "alreadyConfirmed",
+                    "rejected"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Confirm that marked articles were picked up (state done; they can be marked again).",
+        "tags": [
+          "Outbox"
         ]
       }
     },
@@ -11078,7 +11023,7 @@
                               },
                               {
                                 "enum": [
-                                  "mail"
+                                  "outbox"
                                 ],
                                 "type": "string"
                               },
@@ -11198,7 +11143,7 @@
                               },
                               {
                                 "enum": [
-                                  "mail"
+                                  "outbox"
                                 ],
                                 "type": "string"
                               },
@@ -12002,7 +11947,7 @@
                               },
                               {
                                 "enum": [
-                                  "mail"
+                                  "outbox"
                                 ],
                                 "type": "string"
                               },
@@ -12122,7 +12067,7 @@
                               },
                               {
                                 "enum": [
-                                  "mail"
+                                  "outbox"
                                 ],
                                 "type": "string"
                               },
@@ -12926,7 +12871,7 @@
                               },
                               {
                                 "enum": [
-                                  "mail"
+                                  "outbox"
                                 ],
                                 "type": "string"
                               },
@@ -13046,7 +12991,7 @@
                               },
                               {
                                 "enum": [
-                                  "mail"
+                                  "outbox"
                                 ],
                                 "type": "string"
                               },
@@ -14027,7 +13972,7 @@
                                       "enum": [
                                         "read",
                                         "favorite",
-                                        "mail",
+                                        "outbox",
                                         "bookmark",
                                         "summarize",
                                         "original",
@@ -14066,7 +14011,7 @@
                                       "enum": [
                                         "read",
                                         "favorite",
-                                        "mail",
+                                        "outbox",
                                         "bookmark",
                                         "summarize",
                                         "original",
@@ -14085,7 +14030,7 @@
                                       "enum": [
                                         "read",
                                         "favorite",
-                                        "mail",
+                                        "outbox",
                                         "bookmark",
                                         "summarize",
                                         "original",
@@ -14115,7 +14060,7 @@
                                       "enum": [
                                         "read",
                                         "favorite",
-                                        "mail",
+                                        "outbox",
                                         "bookmark",
                                         "summarize",
                                         "original",
@@ -14154,7 +14099,7 @@
                                       "enum": [
                                         "read",
                                         "favorite",
-                                        "mail",
+                                        "outbox",
                                         "bookmark",
                                         "summarize",
                                         "original",
@@ -14173,7 +14118,7 @@
                                       "enum": [
                                         "read",
                                         "favorite",
-                                        "mail",
+                                        "outbox",
                                         "bookmark",
                                         "summarize",
                                         "original",
@@ -14536,7 +14481,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -14575,7 +14520,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -14594,7 +14539,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -14624,7 +14569,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -14663,7 +14608,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -14682,7 +14627,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -14898,7 +14843,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -14937,7 +14882,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -14956,7 +14901,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -14986,7 +14931,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -15025,7 +14970,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -15044,7 +14989,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -15648,7 +15593,7 @@
                                       "enum": [
                                         "read",
                                         "favorite",
-                                        "mail",
+                                        "outbox",
                                         "bookmark",
                                         "summarize",
                                         "original",
@@ -15687,7 +15632,7 @@
                                       "enum": [
                                         "read",
                                         "favorite",
-                                        "mail",
+                                        "outbox",
                                         "bookmark",
                                         "summarize",
                                         "original",
@@ -15706,7 +15651,7 @@
                                       "enum": [
                                         "read",
                                         "favorite",
-                                        "mail",
+                                        "outbox",
                                         "bookmark",
                                         "summarize",
                                         "original",
@@ -15736,7 +15681,7 @@
                                       "enum": [
                                         "read",
                                         "favorite",
-                                        "mail",
+                                        "outbox",
                                         "bookmark",
                                         "summarize",
                                         "original",
@@ -15775,7 +15720,7 @@
                                       "enum": [
                                         "read",
                                         "favorite",
-                                        "mail",
+                                        "outbox",
                                         "bookmark",
                                         "summarize",
                                         "original",
@@ -15794,7 +15739,7 @@
                                       "enum": [
                                         "read",
                                         "favorite",
-                                        "mail",
+                                        "outbox",
                                         "bookmark",
                                         "summarize",
                                         "original",
@@ -16359,7 +16304,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -16398,7 +16343,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -16417,7 +16362,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -16447,7 +16392,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -16486,7 +16431,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -16505,7 +16450,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -16717,7 +16662,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -16756,7 +16701,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -16775,7 +16720,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -16805,7 +16750,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -16844,7 +16789,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -16863,7 +16808,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -22437,7 +22382,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -22476,7 +22421,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -22495,7 +22440,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -22525,7 +22470,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -22564,7 +22509,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -22583,7 +22528,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -22786,7 +22731,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -22825,7 +22770,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -22844,7 +22789,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -22874,7 +22819,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -22913,7 +22858,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -22932,7 +22877,7 @@
                               "enum": [
                                 "read",
                                 "favorite",
-                                "mail",
+                                "outbox",
                                 "bookmark",
                                 "summarize",
                                 "original",
@@ -22993,7 +22938,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -23032,7 +22977,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -23051,7 +22996,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -23081,7 +23026,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -23120,7 +23065,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -23139,7 +23084,7 @@
                                 "enum": [
                                   "read",
                                   "favorite",
-                                  "mail",
+                                  "outbox",
                                   "bookmark",
                                   "summarize",
                                   "original",
@@ -23987,7 +23932,8 @@
                           "minimum": 0,
                           "type": "number"
                         },
-                        "mail": {
+                        "outbox": {
+                          "description": "Marked for the outbox (Weitergeben)",
                           "minimum": 0,
                           "type": "number"
                         },
@@ -24013,7 +23959,7 @@
                         "contentOpened",
                         "favorite",
                         "bookmark",
-                        "mail",
+                        "outbox",
                         "skip"
                       ],
                       "type": "object"
@@ -24207,7 +24153,8 @@
                         "minimum": 0,
                         "type": "number"
                       },
-                      "mail": {
+                      "outbox": {
+                        "description": "Marked for the outbox (Weitergeben)",
                         "minimum": 0,
                         "type": "number"
                       },
@@ -24267,7 +24214,8 @@
                           "minimum": 0,
                           "type": "number"
                         },
-                        "mail": {
+                        "outbox": {
+                          "description": "Marked for the outbox (Weitergeben)",
                           "minimum": 0,
                           "type": "number"
                         },
@@ -24293,7 +24241,7 @@
                         "contentOpened",
                         "favorite",
                         "bookmark",
-                        "mail",
+                        "outbox",
                         "skip"
                       ],
                       "type": "object"

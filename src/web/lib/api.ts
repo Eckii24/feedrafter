@@ -3,7 +3,7 @@ export type KarakeepState = 'none' | 'pending' | 'saved' | 'uncertain';
 export interface Article {
   id: string; sourceId: string | null; title: string | null; url: string | null;
   author: string | null; publishedAt: string | null; importedAt: string;
-  kind: 'article' | 'video'; isRead: boolean; isFavorite: boolean; mailState: 'not_selected' | 'selected' | 'sent'; scoreValue: number | null;
+  kind: 'article' | 'video'; isRead: boolean; isFavorite: boolean; outboxState: 'none' | 'marked' | 'done'; scoreValue: number | null;
   /** A saved summary exists, including limited or outdated versions. */
   hasSummary: boolean;
   hasFeedback: boolean;

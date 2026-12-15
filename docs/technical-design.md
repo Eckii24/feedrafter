@@ -101,8 +101,8 @@ Basis `/api/v1`, JSON mit Laufzeitvalidierung, OpenAPI aus Schemas. Asynchrone A
 | `POST /articles/:id/opened`, `POST /articles/:id/summary-opened`, `POST /articles/:id/content-opened` | Erstes Aufklappen von Artikel, Zusammenfassung bzw. Rohtext als implizites Signal; idempotent. |
 | `POST /articles/:id/reevaluations`, `POST /articles/:id/summaries`, `POST /articles/:id/content-retries` | Aktive Scores neu berechnen, Zusammenfassung erzeugen oder fehlgeschlagene Aufbereitung wiederholen. |
 | `POST/DELETE /articles/:id/reading-list` | Lesezeichen setzen oder entfernen (nativ); bei aktiver Spiegelung zusätzlich Original-URL in Karakeep anlegen, Ergebnis über Auftrag abrufbar. |
-| `PUT /articles/:id/mail-selection` | Nur vorgemerkt/nicht vorgesehen setzen; gesendete Artikel nicht stillschweigend zurücksetzen. |
-| `GET /mail-queue`, `POST /mail-queue/acknowledgements` | Vorgemerkte Artikel mit stabilen IDs/Inhalten abrufen; explizite IDs als gesendet bestätigen. Wiederholung bereits gesendeter IDs ist idempotent. |
+| `PUT /articles/:id/outbox` | Zum Weitergeben markieren oder Markierung aufheben; Markieren fordert eine fehlende Zusammenfassung an, ein erledigter Artikel kann erneut markiert werden. |
+| `GET /outbox`, `POST /outbox/acknowledgements` | Markierte Artikel mit Text und Zusammenfassung abholen, sobald die Zusammenfassung fertig ist (oder nicht mehr kommen kann); explizite IDs als erledigt bestätigen. |
 | `POST /pipeline/runs`, `GET /pipeline/runs/:id` | Manuell starten/existierenden Lauf liefern, Fortschritt abrufen. |
 | `POST /processing-tasks/:id/retry` | Sichtbar fehlgeschlagenen/pausierten Schritt nach Behebung erneut starten; Limits weiter prüfen. |
 | Kategorien-/Tag-/Score- und Settings-Routen | Kataloge, Overrides, Gewichte/Offsets, Modelle, Zeitplan und Limits verwalten; `POST /tags/merge` für atomaren Merge. Keine Secrets zurückliefern. |

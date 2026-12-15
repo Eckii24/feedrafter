@@ -18,7 +18,7 @@ const moduleDependencies: Record<string, readonly string[]> = {
   enrichment: ['catalog', 'content', 'preferences', 'summaries'],
   reader: [],
   'reading-list': ['reader', 'content'],
-  mail: ['reader'],
+  outbox: ['reader', 'catalog', 'summaries'],
   system: ['catalog'],
 };
 
@@ -66,10 +66,10 @@ describe('architecture import rules', () => {
     expect(violation(at('kernel/db/client.ts'), at('worker.js'))).toBe('kernel imports only kernel and src/shared');
     expect(violation(at('kernel/db/schema/import.ts'), join(root, 'shared/summaries.js'))).toBeUndefined();
     expect(violation(at('kernel/http/plumbing.ts'), at('kernel/http/errors.js'))).toBeUndefined();
-    expect(violation(at('modules/mail/http/routes.ts'), at('modules/reader/index.js'))).toBeUndefined();
-    expect(violation(at('modules/mail/http/routes.ts'), at('modules/catalog/index.js'))).toBe('modules/mail must not depend on modules/catalog (module order)');
+    expect(violation(at('modules/outbox/http/routes.ts'), at('modules/reader/index.js'))).toBeUndefined();
+    expect(violation(at('modules/outbox/http/routes.ts'), at('modules/enrichment/index.js'))).toBe('modules/outbox must not depend on modules/enrichment (module order)');
     expect(violation(at('modules/reader/http/routes.ts'), at('http/app.js'))).toBe('modules do not import composition or web files');
-    expect(violation(at('modules/mail/http/routes.ts'), at('modules/reader/infra/reader-store.js'))).toMatch('through modules/reader/index.js');
+    expect(violation(at('modules/outbox/http/routes.ts'), at('modules/reader/infra/reader-store.js'))).toMatch('through modules/reader/index.js');
     expect(violation(at('modules/reader/http/routes.ts'), at('modules/reader/infra/reader-store.js'))).toBeUndefined();
     expect(violation(at('modules/reader/index.ts'), at('kernel/db/client.js'))).toBeUndefined();
     expect(violation(at('modules/catalog/infra/catalog-store.ts'), at('modules/content/index.js'))).toBe('modules/catalog must not depend on modules/content (module order)');

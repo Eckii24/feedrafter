@@ -7,12 +7,12 @@ import { createUsageDatabase } from '../helpers/usage-database.js';
 import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { SummaryStore } from '../../src/server/modules/summaries/infra/summary-store.js';
 import { TaskStore } from '../../src/server/kernel/queue/task-store.js';
-import { MailStore } from '../../src/server/modules/mail/infra/mail-store.js';
+import { OutboxStore } from '../../src/server/modules/outbox/infra/outbox-store.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import type { SummaryCandidate } from '../../src/server/modules/summaries/application/summarize-article.js';
 
 describe('C21 partial summary persistence', () => {
-  it('upgrades exact 0007, fences publication, preserves prior success and projects mail', async () => {
+  it('upgrades exact 0007, fences publication, preserves prior success and projects the outbox', async () => {
     const db = await createUsageDatabase();
     let app: Awaited<ReturnType<typeof buildHttpApp>> | undefined;
     try {
@@ -30,7 +30,7 @@ describe('C21 partial summary persistence', () => {
       await migrateDatabase(db.pool);
       expect((await db.pool.query('select count(*)::int n from drizzle.__drizzle_migrations')).rows[0].n).toBe((JSON.parse(await readFile('drizzle/meta/_journal.json', 'utf8')) as { entries: unknown[] }).entries.length);
       expect((await db.pool.query('select text from article_contents where article_id=$1', [article])).rows[0].text).toBe('basis');
-      const tasks = new TaskStore(db.db), store = new SummaryStore(db.db), mail = new MailStore(db.pool);
+      const tasks = new TaskStore(db.db), store = new SummaryStore(db.db), outbox = new OutboxStore(db.pool);
       const now = new Date('2026-01-02T03:04:05Z'), token = randomUUID();
       const task = await tasks.createTask({ articleId: article, action: 'summary', generation: 1, createdAt: now, updatedAt: now });
       await tasks.claimTask(task.id, token, now);
@@ -39,30 +39,30 @@ describe('C21 partial summary persistence', () => {
       expect(await store.get(article)).toEqual({ articleId: article, text: 'first summary', contentRevision: 1, limitation: 'fallback', completedAt: now, prompt: null, model: null });
       // Publication settles its task in the same transaction.
       expect((await tasks.getTask(task.id))?.state).toBe('succeeded');
-      await mail.select(article, true);
+      await outbox.mark(article, true);
       app = await buildHttpApp({ db: db.db, pool: db.pool, origin: 'http://localhost:3000', trustedProxies: [] });
-      const get = async () => (await app!.inject({ url: '/api/v1/mail-queue', headers: { host: 'localhost:3000' } }));
+      const get = async () => (await app!.inject({ url: '/api/v1/outbox', headers: { host: 'localhost:3000' } }));
       const readSummary = async (id: string) => app!.inject({ url: `/api/v1/articles/${id}/summary`, headers: { host: 'localhost:3000' } });
       expect((await readSummary(randomUUID())).statusCode).toBe(404);
       expect((await readSummary(article)).json()).toMatchObject({ status: 'limited', text: 'first summary', contentRevision: 1, limitation: 'fallback', completedAt: now.toISOString() });
       const response = await get();
       expect(response.statusCode).toBe(200);
-      expect(response.json().items[0].summary).toEqual({ status: 'limited', text: 'first summary' });
-      expect((await mail.list(10)).items[0]!.summary).toEqual({ status: 'limited', text: 'first summary' });
+      expect(response.json().items[0].summary).toEqual({ status: 'limited', text: 'first summary', failureCode: null });
+      expect((await outbox.list(10, undefined, false)).items[0]!.summary).toEqual({ status: 'limited', text: 'first summary', failureCode: null });
       expect((await app.inject({ url: '/api/v1/health/ready', headers: { host: 'localhost:3000' } })).statusCode).toBe(200);
       const second = (await db.pool.query("insert into articles(context_id,freshrss_id,imported_at,content_revision) values ($1,'second',now(),1) returning id", [context])).rows[0].id as string;
       await db.pool.query("insert into article_contents(article_id,revision,text,quality,captured_at) values ($1,1,'basis','usable',now())", [second]);
       expect((await readSummary(second)).json()).toEqual({ status: 'missing', request: null });
-      await mail.select(second, true);
-      expect((await get()).json().items.find((item: { id: string }) => item.id === second).summary).toEqual({ status: 'missing', text: null });
+      await outbox.mark(second, true);
+      expect((await get()).json().items.find((item: { id: string }) => item.id === second).summary).toEqual({ status: 'missing', text: null, failureCode: null });
       const secondTask = await tasks.createTask({ articleId: second, action: 'summary', generation: 0, createdAt: now, updatedAt: now });
       const secondToken = randomUUID(); await tasks.claimTask(secondTask.id, secondToken, now);
       expect(await store.publish({ articleId: second, taskId: secondTask.id, executionToken: secondToken, generation: 0, contentRevision: 1, text: 'complete', limitation: null }, now)).toBe(true);
       expect((await readSummary(second)).json()).toMatchObject({ status: 'current', text: 'complete', contentRevision: 1, limitation: null, completedAt: now.toISOString() });
-      expect((await get()).json().items.find((item: { id: string }) => item.id === second).summary).toEqual({ status: 'available', text: 'complete' });
+      expect((await get()).json().items.find((item: { id: string }) => item.id === second).summary).toEqual({ status: 'available', text: 'complete', failureCode: null });
       await db.pool.query('update articles set content_revision=2 where id=$1', [second]);
       expect((await readSummary(second)).json()).toMatchObject({ status: 'outdated', text: 'complete', contentRevision: 1, limitation: null, completedAt: now.toISOString() });
-      expect((await get()).json().items.find((item: { id: string }) => item.id === second).summary).toEqual({ status: 'limited', text: 'complete' });
+      expect((await get()).json().items.find((item: { id: string }) => item.id === second).summary).toEqual({ status: 'limited', text: 'complete', failureCode: null });
       for (const patch of [
         { contentRevision: 2 }, { executionToken: randomUUID() }, { generation: 2 }, { taskId: randomUUID() }, { articleId: randomUUID() }, { limitation: null },
       ]) expect(await store.publish({ ...candidate, ...patch, text: 'stale' }, new Date())).toBe(false);
@@ -118,8 +118,8 @@ describe('C21 partial summary persistence', () => {
         expect(await pending).toBe(false);
       } finally { await client.query('rollback'); client.release(); }
       expect((await store.get(article))?.text).toBe('replacement');
-      expect((await get()).json().items.find((item: { id: string }) => item.id === article).summary).toEqual({ status: 'limited', text: 'replacement' });
-      expect(await mail.acknowledge([article])).toMatchObject({ confirmed: [article] });
+      expect((await get()).json().items.find((item: { id: string }) => item.id === article).summary).toEqual({ status: 'limited', text: 'replacement', failureCode: null });
+      expect(await outbox.acknowledge([article])).toMatchObject({ confirmed: [article] });
     } finally { try { if (app) await app.close(); } finally { await db.dispose(); } }
   }, 30000);
 });

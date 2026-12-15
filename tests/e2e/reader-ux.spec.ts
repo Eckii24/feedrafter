@@ -32,7 +32,7 @@ async function recordLists(page: Page) {
 test.describe('row actions', () => {
   test('icon buttons carry names, tooltips, state and the article as description', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await mockReader(page, [article(1, { title: 'Erster Artikel', mailState: 'selected' }), article(2, { title: 'Zweiter Artikel', isFavorite: true, mailState: 'sent' })]);
+    await mockReader(page, [article(1, { title: 'Erster Artikel', outboxState: 'marked' }), article(2, { title: 'Zweiter Artikel', isFavorite: true, outboxState: 'done' })]);
     await page.goto('/');
     const first = row(page, 1);
     const read = first.getByRole('button', { name: 'Als gelesen markieren', exact: true });
@@ -43,9 +43,9 @@ test.describe('row actions', () => {
     const star = first.getByRole('button', { name: 'Favorit', exact: true });
     await expect(star).toHaveAttribute('aria-pressed', 'false');
     await expect(star).toHaveAttribute('title', 'Zu Favoriten hinzufügen');
-    const mail = first.getByRole('button', { name: 'Für Mail', exact: true });
-    await expect(mail).toHaveAttribute('aria-pressed', 'true');
-    await expect(mail).toHaveClass(/bg-primary/);
+    const outbox = first.getByRole('button', { name: 'Weitergeben', exact: true });
+    await expect(outbox).toHaveAttribute('aria-pressed', 'true');
+    await expect(outbox).toHaveClass(/bg-primary/);
     // The original is no longer a row button: it sits in "Weitere Aktionen" (and in the open article).
     await expect(first.getByRole('link')).toHaveCount(0);
     await first.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
@@ -53,15 +53,14 @@ test.describe('row actions', () => {
     await expect(original).toHaveAttribute('href', 'https://example.com/artikel-1');
     await expect(original).toHaveAttribute('rel', 'noopener noreferrer');
     await page.keyboard.press('Escape');
-    // A sent article keeps a non-interactive marker and no mail button; its star is filled.
+    // A passed-on article shows it and can be passed on again; its star is filled.
     const second = row(page, 2);
-    await expect(second.getByTitle('Versendet', { exact: true })).toBeVisible();
-    await expect(second.getByRole('button', { name: 'Für Mail' })).toHaveCount(0);
+    await expect(second.getByRole('button', { name: 'Weitergeben', exact: true })).toHaveAttribute('title', 'Weitergegeben – erneut weitergeben');
     await expect(second.getByRole('button', { name: 'Favorit', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    // Tab order inside a row: read first, then the meta line and the title, then favorite, mail, bookmark, more actions.
+    // Tab order inside a row: read first, then the meta line and the title, then favorite, outbox, bookmark, more actions.
     await expect(first.getByRole('button').first()).toHaveAccessibleName('Als gelesen markieren');
     await rowButton(page, /Erster Artikel/).focus();
-    for (const name of ['Favorit', 'Für Mail', 'Zur Leseliste hinzufügen', 'Weitere Aktionen']) {
+    for (const name of ['Favorit', 'Weitergeben', 'Zur Leseliste hinzufügen', 'Weitere Aktionen']) {
       await page.keyboard.press('Tab');
       await expect(first.locator(':focus')).toHaveAccessibleName(name);
     }
@@ -865,7 +864,7 @@ test.describe('article actions', () => {
     await expect(bar).toBeVisible();
     const box = (await bar.boundingBox())!;
     expect(Math.round(box.y + box.height)).toBe(700);
-    // Narrow screens: favourite, mail and Karakeep lead the bar's menu, which opens upwards.
+    // Narrow screens: favourite, outbox and bookmark lead the bar's menu, which opens upwards.
     await bar.getByRole('button', { name: 'Weitere Aktionen', exact: true }).click();
     const menu = page.getByRole('menu', { name: 'Weitere Aktionen' });
     const opener = (await bar.getByRole('button', { name: 'Weitere Aktionen', exact: true }).boundingBox())!;

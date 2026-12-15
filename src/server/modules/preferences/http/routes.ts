@@ -36,7 +36,7 @@ export function registerPreferenceRoutes(app: FastifyInstance, deps: PreferenceR
   const explainOperations = createPreferenceOperations(preferenceAdmin);
   const signalWeightProperties = {
     target: { type: 'number', exclusiveMinimum: 0, description: 'A vote on one source, category or tag' }, article: { type: 'number', exclusiveMinimum: 0, description: 'A thumbs-up/down on the whole article' },
-    summaryOpened: { type: 'number', minimum: 0 }, contentOpened: { type: 'number', minimum: 0, description: 'Raw text expanded' }, favorite: { type: 'number', minimum: 0 }, bookmark: { type: 'number', minimum: 0, description: 'Active bookmark' }, mail: { type: 'number', minimum: 0 },
+    summaryOpened: { type: 'number', minimum: 0 }, contentOpened: { type: 'number', minimum: 0, description: 'Raw text expanded' }, favorite: { type: 'number', minimum: 0 }, bookmark: { type: 'number', minimum: 0, description: 'Active bookmark' }, outbox: { type: 'number', minimum: 0, description: 'Marked for the outbox (Weitergeben)' },
     skip: { type: 'number', maximum: 0, description: 'Marked read without opening it' },
   } as const;
   const signalWeights = { type: 'object', additionalProperties: false, required: [...SIGNAL_WEIGHT_KEYS], properties: signalWeightProperties } as const;

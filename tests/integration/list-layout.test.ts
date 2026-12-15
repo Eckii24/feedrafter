@@ -13,7 +13,7 @@ it('stores a default row layout and an own layout per view; inconsistent layouts
     const req = (method: 'GET' | 'PUT' | 'POST' | 'PATCH', url: string, payload?: object) => app.inject({ method, url, headers: { host: 'localhost:3000' }, ...(payload ? { payload } : {}) });
     try {
       expect((await req('GET', '/api/v1/settings/list-layout')).json()).toEqual({ layout: defaultListLayout, custom: false });
-      const compact = { ...defaultListLayout, desktop: { ...defaultListLayout.desktop, lines: [['title', 'scores'], [], []], right: ['bookmark'], menu: ['favorite', 'mail', '|', 'summarize'] } };
+      const compact = { ...defaultListLayout, desktop: { ...defaultListLayout.desktop, lines: [['title', 'scores'], [], []], right: ['bookmark'], menu: ['favorite', 'outbox', '|', 'summarize'] } };
       expect((await req('PUT', '/api/v1/settings/list-layout', { layout: compact })).json()).toEqual({ layout: compact, custom: true });
       expect((await req('GET', '/api/v1/settings/list-layout')).json()).toEqual({ layout: compact, custom: true });
       const broken = [

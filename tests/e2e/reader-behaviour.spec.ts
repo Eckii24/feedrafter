@@ -163,14 +163,16 @@ test.describe('reader behaviour', () => {
     await expect(row(page, 1).getByRole('button', { name: 'Als gelesen markieren', exact: true })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  test('sent mail is shown without a reset control', async ({ page }) => {
+  test('a passed-on article shows it and is marked again on click', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await mockReader(page, [article(1, { title: 'Erster Artikel', mailState: 'sent' })]);
+    const state = await mockReader(page, [article(1, { title: 'Erster Artikel', outboxState: 'done' })]);
     await page.goto('/');
-    await expect(row(page, 1).getByTitle('Versendet', { exact: true })).toBeVisible();
-    await expect(row(page, 1).getByRole('button', { name: /Für Mail/ })).toHaveCount(0);
-    await open(page, /Erster Artikel/);
-    await expect(page.getByRole('button', { name: /Mail-Auswahl/ })).toHaveCount(0);
+    const button = row(page, 1).getByRole('button', { name: 'Weitergeben', exact: true });
+    await expect(button).toHaveAttribute('title', 'Weitergegeben – erneut weitergeben');
+    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(state.articles[0]!.outboxState).toBe('marked');
   });
 
   test('offline disables writes and reconnecting does not replace the list', async ({ page, context }) => {
@@ -181,7 +183,7 @@ test.describe('reader behaviour', () => {
     await context.setOffline(true);
     await expect(page.getByRole('status').filter({ hasText: 'Offline.' }).first()).toBeVisible();
     await expect(row(page, 1).getByRole('button', { name: 'Als gelesen markieren', exact: true })).toBeDisabled();
-    await expect(row(page, 1).getByRole('button', { name: 'Für Mail', exact: true })).toBeDisabled();
+    await expect(row(page, 1).getByRole('button', { name: 'Weitergeben', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Importieren' })).toBeDisabled();
     state.articles[0]!.isRead = true;
     state.calls.length = 0;

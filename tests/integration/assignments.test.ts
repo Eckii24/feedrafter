@@ -35,7 +35,7 @@ it('assigns manually with revision fencing, serialized changes, archived history
   await database.pool.query('insert into tag_votes values ($1, $2, 1, now())', [id, tag]);
   await database.pool.query('insert into article_tags values ($1, $2)', [id, archivedTag]);
   const before = await Promise.all(['article_scores', 'processing_tasks', 'tag_votes'].map(table => database.pool.query(`select * from ${table} order by 1, 2`)));
-  const beforeArticle = (await database.pool.query('select is_read, mail_state, mail_selected_at, content_revision from articles where id = $1', [id])).rows;
+  const beforeArticle = (await database.pool.query('select is_read, outbox_state, outbox_marked_at, content_revision from articles where id = $1', [id])).rows;
   const app = await buildHttpApp({ db: database.db, pool: database.pool, origin: 'http://localhost:3000', trustedProxies: [] });
   const headers = { host: 'localhost:3000', 'content-type': 'application/json' };
   const call = (method: 'GET' | 'PATCH' | 'PUT' | 'DELETE', path: string, payload?: object) => app.inject({ method, url: `/api/v1/articles/${path}`, headers, ...(method === 'GET' ? {} : { payload: payload ?? {} }) });
@@ -68,7 +68,7 @@ it('assigns manually with revision fencing, serialized changes, archived history
     expect((await state()).assignmentRevision).toBe(5);
     const after = await Promise.all(['article_scores', 'processing_tasks', 'tag_votes'].map(table => database.pool.query(`select * from ${table} order by 1, 2`)));
     expect(after.map(result => result.rows)).toEqual(before.map(result => result.rows));
-    expect((await database.pool.query('select is_read, mail_state, mail_selected_at, content_revision from articles where id = $1', [id])).rows).toEqual(beforeArticle);
+    expect((await database.pool.query('select is_read, outbox_state, outbox_marked_at, content_revision from articles where id = $1', [id])).rows).toEqual(beforeArticle);
     expect((await database.pool.query('select assignment_revision from article_scores where article_id = $1', [id])).rows[0].assignment_revision).toBe(0);
     // Voting and assignment guard the tag before taking the article lock.
     for (let i = 0; i < 5; i++) {

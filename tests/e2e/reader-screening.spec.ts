@@ -3,8 +3,8 @@ import { article, mockReader, uuid, type ReaderMock } from '../helpers/reader-mo
 import { toggleRaw } from '../helpers/reader-ui';
 
 const articles = () => [
-  article(1, { title: 'Erster Artikel', mailState: 'not_selected' }),
-  article(2, { title: 'Zweiter Artikel', mailState: 'selected', author: 'Autorin' }),
+  article(1, { title: 'Erster Artikel', outboxState: 'none' }),
+  article(2, { title: 'Zweiter Artikel', outboxState: 'marked', author: 'Autorin' }),
   article(3, { title: 'Video-Beitrag', kind: 'video', category: null }),
   article(4, { title: 'Schon gelesen', isRead: true }),
 ];
@@ -39,7 +39,7 @@ test.describe('reader screening core paths', () => {
     await expect(row(page, 3).getByText('Video', { exact: true })).toHaveCount(0);
   });
 
-  test('read and mail toggles work in the list without opening the article', async ({ page }) => {
+  test('read and outbox toggles work in the list without opening the article', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const state = await mockReader(page, articles());
     await page.goto('/');
@@ -49,10 +49,10 @@ test.describe('reader screening core paths', () => {
     await read.click();
     await expect(read).toHaveAttribute('aria-pressed', 'true');
     await expect(rowButton(page, /Erster Artikel/)).toHaveCSS('font-weight', '400');
-    await item.getByRole('button', { name: 'Für Mail', exact: true }).click();
-    await expect(item.getByRole('button', { name: 'Für Mail', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await item.getByRole('button', { name: 'Weitergeben', exact: true }).click();
+    await expect(item.getByRole('button', { name: 'Weitergeben', exact: true })).toHaveAttribute('aria-pressed', 'true');
     expect(state.calls).toContain(`PATCH /api/v1/articles/${uuid(1)}`);
-    expect(state.calls).toContain(`PUT /api/v1/articles/${uuid(1)}/mail-selection`);
+    expect(state.calls).toContain(`PUT /api/v1/articles/${uuid(1)}/outbox`);
   });
 
   test('mark the visible page as read with one bulk request from the selection mode', async ({ page }) => {
@@ -284,7 +284,7 @@ test.describe('reader screening core paths', () => {
       await expect(page.getByRole('region', { name: 'Zusammenfassung' })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       for (const target of [row(page, 1).getByRole('button', { name: 'Als gelesen markieren', exact: true }), row(page, 1).getByRole('button', { name: 'Favorit', exact: true }),
-        row(page, 1).getByRole('button', { name: 'Für Mail', exact: true }), row(page, 1).getByRole('link', { name: /^Original öffnen/ })]) {
+        row(page, 1).getByRole('button', { name: 'Weitergeben', exact: true }), row(page, 1).getByRole('link', { name: /^Original öffnen/ })]) {
         const box = await target.boundingBox();
         expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
         expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
