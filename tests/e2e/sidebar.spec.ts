@@ -35,11 +35,55 @@ test('phone: the lists drawer opens from the header, chooses a view, closes on E
   await page.keyboard.press('Escape');
   await expect(drawer).toHaveCount(0);
   await expect(opener).toBeFocused();
-  // The toolbar names the view in use and opens the drawer, too.
-  await page.getByRole('button', { name: 'Listen – Ungelesen' }).click();
+  await opener.click();
   await drawer.getByRole('button', { name: 'Gelesen', exact: true }).click();
   await expect(drawer).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Listen – Gelesen' })).toBeVisible();
   await expect(page.locator('li[data-article-id]')).toHaveCount(1);
+  // The list's toolbar keeps only the read toggle and the search; filters open from the drawer.
+  await expect(page.getByRole('button', { name: /^Filter/ })).toHaveCount(0);
+  await opener.click();
+  await drawer.getByRole('button', { name: /^Filter/ }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(page.locator('#filter-panel').getByLabel('Sortierung')).toBeFocused();
+  await page.locator('#filter-panel').getByRole('button', { name: 'Fertig' }).click();
+  await expect(opener).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('phone: a swipe from the left edge drags the drawer in; a short one lets it slide back; a swipe left closes it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockReader(page, [article(1)]);
+  await page.goto('/');
+  await expect(page.locator('li[data-article-id]')).toHaveCount(1);
+  const swipe = (from: number, to: number) => page.evaluate(([a, b]) => {
+    const touch = (x: number) => new Touch({ identifier: 1, target: document.body, clientX: x, clientY: 400 });
+    window.dispatchEvent(new TouchEvent('touchstart', { touches: [touch(a)] }));
+    for (let x = a; a < b ? x <= b : x >= b; x += a < b ? 20 : -20) window.dispatchEvent(new TouchEvent('touchmove', { touches: [touch(x)] }));
+    window.dispatchEvent(new TouchEvent('touchend', { touches: [] }));
+  }, [from, to]);
+  const drawer = page.getByRole('dialog', { name: 'Listen' });
+  await swipe(5, 50);
+  await expect(drawer).toHaveCount(0);
+  await swipe(200, 350);
+  await expect(drawer).toHaveCount(0);
+  await swipe(5, 250);
+  await expect(drawer).toBeVisible();
+  // Swiping the open panel to the left closes it.
+  await drawer.evaluate(panel => {
+    const touch = (x: number) => new Touch({ identifier: 2, target: panel, clientX: x, clientY: 400 });
+    panel.dispatchEvent(new TouchEvent('touchstart', { touches: [touch(250)], bubbles: true }));
+    for (let x = 250; x >= 50; x -= 20) panel.dispatchEvent(new TouchEvent('touchmove', { touches: [touch(x)], bubbles: true }));
+    panel.dispatchEvent(new TouchEvent('touchend', { touches: [], bubbles: true }));
+  });
+  await expect(drawer).toHaveCount(0);
+});
+
+test('the read toggle switches the list between unread and read', async ({ page }) => {
+  await mockReader(page, [article(1, { title: 'Neu' }), article(2, { title: 'Alt', isRead: true })]);
+  await page.goto('/');
+  await expect(page.locator('li[data-article-id]')).toHaveText([/Neu/]);
+  await page.getByRole('button', { name: 'Gelesene anzeigen' }).click();
+  await expect(page.locator('li[data-article-id]')).toHaveText([/Alt/]);
+  await page.getByRole('button', { name: 'Ungelesene anzeigen' }).click();
+  await expect(page.locator('li[data-article-id]')).toHaveText([/Neu/]);
 });

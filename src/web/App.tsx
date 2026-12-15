@@ -22,7 +22,7 @@ import { Toolbar } from './features/reader/Toolbar';
 import { defaultFilters, message, pageSize, sameFilters, toggleFilters, useArticleList, useCatalogOptions, useListLayout, useListScores, useReaderViews, useViewCounts, useScoreOptions, useScoreThresholds, useSources, type Filters, type OnFilter, type PagePosition, type ReaderView } from './features/reader/data';
 import { useLiveUpdates, useOnline, type Changes } from './lib/live';
 import { AddReadingListUrl } from './features/reading-list/AddReadingListUrl';
-import { Sidebar, SidebarDrawer } from './features/reader/Sidebar';
+import { Sidebar, SidebarDrawer, useEdgeSwipe } from './features/reader/Sidebar';
 import { useWide } from './features/reader/media';
 import { useReadingList } from './features/reading-list/useReadingList';
 
@@ -67,6 +67,7 @@ export default function App() {
     if (!returned) return;
     discardConfirmed.current = false;
     setLayoutVersion(n => n + 1);
+    setFilterOpen(false);
     if (returnToTop.current) { window.scrollTo(0, 0); returnToTop.current = false; }
     const settings = document.getElementById('nav-settings');
     (settings?.getClientRects().length ? settings : document.getElementById('nav-menu'))?.focus({ preventScroll: true });
@@ -98,7 +99,10 @@ export default function App() {
   // Bumped when returning from the settings, where the default layout can change.
   const [layoutVersion, setLayoutVersion] = useState(0);
   const wide = useWide();
-  const [editRequest, setEditRequest] = useState<{ n: number; focus: 'view-name' | 'new-view-name' }>({ n: 0, focus: 'view-name' });
+  const edgeDrag = useEdgeSwipe(reader && !wide && !drawerOpen, () => setDrawerOpen(true));
+  const [editRequest, setEditRequest] = useState<{ n: number; focus: 'view-name' | 'new-view-name' | 'filter-sort' }>({ n: 0, focus: 'view-name' });
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterCount, setFilterCount] = useState(0);
   const position: PagePosition = paging.cursors.length ? { cursor: paging.cursors.at(-1)! } : { offset: paging.offset };
   const pageNumber = paging.page + paging.cursors.length;
   // In-place reloads: bump these instead of clearing state, so page and scroll stay put.
@@ -412,13 +416,15 @@ export default function App() {
     onSelect: selectView,
     onEdit: () => setEditRequest(current => ({ n: current.n + 1, focus: 'view-name' })),
     onNew: () => setEditRequest(current => ({ n: current.n + 1, focus: 'new-view-name' })),
+    onFilter: () => { if (filterOpen) setFilterOpen(false); else setEditRequest(current => ({ n: current.n + 1, focus: 'filter-sort' })); },
+    filterOpen, filterCount,
   };
   const pager = 'inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 bg-surface px-3 font-medium disabled:opacity-50';
   return <div className="min-h-screen bg-slate-100 text-slate-900">
     <ReaderHeader summary={summary} activity={activity} activityFailed={activityFailed} online={online} importing={importing}
       listStale={listStale} refreshing={listLoading || !defaultsApplied} onRefresh={refreshList}
       onImport={() => void startImport()} onSettings={openSettings} onLists={() => setDrawerOpen(true)} />
-    <SidebarDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} {...sidebarProps} />
+    <SidebarDrawer open={drawerOpen} drag={edgeDrag} onClose={() => setDrawerOpen(false)} {...sidebarProps} />
     {pull > 0 && <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 z-20 flex justify-center" style={{ top: `${3.5 + pull / 16}rem` }}>
       <span className={`grid size-10 place-items-center rounded-full bg-surface shadow-md ring-1 ring-slate-200 ${pull >= pullThreshold ? 'text-brand-700' : 'text-slate-400'}`}
         style={{ transform: `rotate(${pull * 3}deg)` }}><RefreshIcon /></span>
@@ -431,7 +437,7 @@ export default function App() {
         <p className="min-w-0 flex-1 py-2">{error}</p>
         <button type="button" aria-label="Meldung schließen" title="Meldung schließen" onClick={() => setError('')} className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-red-100 sm:size-9"><span aria-hidden="true">×</span></button>
       </div>}
-      {<Toolbar filters={filters} views={views.views} viewId={viewId} online={online} editRequest={editRequest} defaultLayout={defaultLayout} onLists={() => setDrawerOpen(true)} onViewsChanged={id => { views.reload(); setViewId(id); }} sources={sources} tags={catalog.tags} categories={catalog.categories} scores={scoreOptions.active} status={notice} onChange={changeFilters} />}
+      {<Toolbar filters={filters} views={views.views} viewId={viewId} online={online} editRequest={editRequest} defaultLayout={defaultLayout} open={filterOpen} onOpenChange={setFilterOpen} onActiveCount={setFilterCount} onViewsChanged={id => { views.reload(); setViewId(id); }} sources={sources} tags={catalog.tags} categories={catalog.categories} scores={scoreOptions.active} status={notice} onChange={changeFilters} />}
       <section aria-labelledby="list-heading" aria-busy={listLoading}>
         <div className="flex min-h-11 items-center justify-between gap-3">
           <h2 id="list-heading" className="scroll-mt-20 text-base font-semibold">Artikel{selecting && <span className="ml-2 text-sm font-normal text-slate-600">{selected.size} ausgewählt</span>}</h2>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { sameFilters, type Filters, type ReaderView, type ScoreOption, type Source } from './data';
-import { PencilIcon, SlidersIcon } from '../../lib/icons';
+import { MailIcon, MailOpenIcon } from '../../lib/icons';
 import { FilterConditions, readText } from './FilterConditions';
 import { sinceText } from './filters';
 import { ViewSettings } from './ViewSettings';
@@ -14,9 +14,11 @@ type Props = {
   /** A view was created or overwritten; `id` is the view now in use. */
   onViewsChanged(id: string | null): void;
   /** Bumped from outside (the sidebar) to open the panel and focus a field: the view name or the new view's name. */
-  editRequest: { n: number; focus: 'view-name' | 'new-view-name' };
-  /** Opens the lists drawer (small screens). */
-  onLists?(): void;
+  editRequest: { n: number; focus: 'view-name' | 'new-view-name' | 'filter-sort' };
+  /** The filter panel is opened and closed from the sidebar. */
+  open: boolean; onOpenChange(open: boolean): void;
+  /** Reports how many filters are active (the sidebar's badge). */
+  onActiveCount(count: number): void;
   /** Default row layout, the start of a view's own one. */
   defaultLayout: ListLayout;
 };
@@ -25,15 +27,16 @@ const field = 'min-h-11 sm:min-h-9 w-full min-w-0 rounded-lg border border-slate
 const label = 'flex min-w-0 flex-col gap-1 text-xs font-medium text-slate-600';
 
 /** Search and a disclosure with the view settings, sorting, grouping and the conditions; active filters as chips. Saved views live in the sidebar. */
-export function Toolbar({ filters, views, viewId, online, sources, tags, categories, scores, status, onChange, onViewsChanged, editRequest, onLists, defaultLayout }: Props) {
+export function Toolbar({ filters, views, viewId, online, sources, tags, categories, scores, status, onChange, onViewsChanged, editRequest, open, onOpenChange, onActiveCount, defaultLayout }: Props) {
   const [titleDraft, setTitleDraft] = useState(filters.q);
-  const [open, setOpen] = useState(false);
-  const toggle = useRef<HTMLButtonElement>(null);
   // Focused after the panel has rendered, also when it was closed before the request.
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
+  // Only requests made while mounted count; a remount (back from the settings) must not replay an old one.
+  const handled = useRef(editRequest.n);
   useEffect(() => {
-    if (!editRequest.n) return;
-    setOpen(true);
+    if (editRequest.n === handled.current) return;
+    handled.current = editRequest.n;
+    onOpenChange(true);
     setFocusTarget(editRequest.focus);
   }, [editRequest]);
   useEffect(() => {
@@ -72,28 +75,24 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
     ...(filters.since ? [{ key: 'since', name: 'Zeitraum', value: sinceText[filters.since], clear: { since: '' as const } }] : []),
   ];
   const activeCount = chips.length;
+  useEffect(() => { onActiveCount(activeCount); }, [activeCount]);
   // Every chip at once; the list filters are emptied instead of merging the per-ID clears.
   const resetAll: Partial<Filters> = Object.assign({}, ...chips.map(chip => chip.clear), { sources: [], tags: [], categories: [] });
   return <section aria-label="Filter und Sortierung" className="space-y-2">
     <div className="flex items-center gap-2">
-      {/* Below lg the sidebar is a drawer: the toolbar names the view in use and opens it for editing. */}
-      {onLists && <button type="button" onClick={onLists} aria-label={`Listen – ${activeView?.name ?? 'eigene Filter'}`}
-        className="inline-flex min-h-11 max-w-[40%] shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-surface px-2.5 text-sm font-medium text-slate-800 lg:hidden">
-        <span className="truncate">{activeView?.name ?? 'Eigene Filter'}</span><span aria-hidden="true">▾</span></button>}
-      {activeView && <button type="button" aria-label="Ansicht bearbeiten" title="Ansicht bearbeiten" aria-controls="filter-panel"
-        onClick={() => { setOpen(true); requestAnimationFrame(() => document.getElementById('view-name')?.focus()); }}
-        className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-200 lg:hidden"><PencilIcon /></button>}
+      {/* The one quick filter left in the list: unread or read (sorting, conditions and views live in the sidebar). */}
+      <button type="button" onClick={() => onChange({ read: filters.read === 'unread' ? 'read' : 'unread' })}
+        aria-label={filters.read === 'unread' ? 'Gelesene anzeigen' : 'Ungelesene anzeigen'} title={filters.read === 'unread' ? 'Zeigt gelesene statt ungelesener Artikel' : 'Zeigt ungelesene Artikel'}
+        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 sm:min-h-9">
+        {filters.read === 'unread' ? <MailIcon /> : <MailOpenIcon />}<span>{filters.read === 'unread' ? 'Ungelesen' : filters.read === 'read' ? 'Gelesen' : readText[filters.read]}</span>
+      </button>
       <input type="search" aria-label="Suchen" title="Sucht in Titel, Zusammenfassung und Text; -wort schließt aus" maxLength={200} value={titleDraft} onChange={event => setTitleDraft(event.target.value)} placeholder="Suchen…"
         className={`${field} flex-1`} />
-      <button ref={toggle} type="button" aria-expanded={open} aria-controls="filter-panel" onClick={() => setOpen(value => !value)}
-        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 sm:min-h-9">
-        <SlidersIcon />Filter{activeCount > 0 && <span className="rounded-full bg-primary px-1.5 text-xs text-white">{activeCount}</span>}
-      </button>
     </div>
     {open && <div id="filter-panel" className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200 sm:grid-cols-4">
       <ViewSettings filters={filters} views={views} current={views.find(view => view.id === viewId) ?? null} online={online} scores={scores} defaultLayout={defaultLayout} onSaved={onViewsChanged} />
       <label className={label}>Sortierung
-        <select value={sortValue} onChange={event => {
+        <select id="filter-sort" value={sortValue} onChange={event => {
           const value = event.target.value;
           if (value.startsWith('score:')) onChange({ sort: 'score', scoreId: value.slice('score:'.length) });
           else onChange({ sort: value as 'date' | 'title', scoreId: '' });
@@ -119,7 +118,7 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
       </label>
       <FilterConditions filters={filters} sources={sources} tags={tags} categories={categories} scores={scores} onChange={onChange} />
       <div className="col-span-2 flex justify-end sm:col-span-4">
-        <button type="button" aria-controls="filter-panel" onClick={() => { setOpen(false); toggle.current?.focus(); }}
+        <button type="button" aria-controls="filter-panel" onClick={() => { onOpenChange(false); const filter = document.getElementById('sidebar-filter'); (filter?.getClientRects().length ? filter : document.getElementById('nav-lists'))?.focus({ preventScroll: true }); }}
           className="min-h-11 rounded-lg bg-primary px-4 text-sm font-medium text-white hover:bg-primary-hover sm:min-h-9">Fertig</button>
       </div>
     </div>}

@@ -506,7 +506,8 @@ test.describe('view settings in the filter panel', () => {
     const state = await mockReader(page, articles());
     state.views[1]!.filters = viewFilters({ read: 'all', tags: [uuid(201), uuid(202)], sort: 'score', scoreId: uuid(102), direction: 'asc' });
     await page.goto('/');
-    await page.getByRole('button', { name: 'Ansicht bearbeiten' }).click();
+    await page.getByRole('button', { name: 'Listen', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Listen' }).getByRole('button', { name: 'Ansicht bearbeiten' }).click();
     const name = section(page).getByRole('textbox', { name: 'Name der Ansicht' });
     await expect(name).toBeFocused();
     await expect(name).toHaveValue('Ungelesen');
@@ -989,8 +990,8 @@ test.describe('recovery, empty states and confirmations', () => {
     await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Ungelesen' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('"Fertig" closes the filter panel and returns to the filter button (390px)', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+  test('"Fertig" closes the filter panel and returns to the filter button', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
     await mockReader(page, articles());
     await page.goto('/');
     const toggle = page.getByRole('button', { name: /^Filter( \d+)?$/ });
