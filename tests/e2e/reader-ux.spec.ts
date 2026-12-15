@@ -488,7 +488,11 @@ test.describe('saved views', () => {
     // Removing one tag lets the view in use take the changed filters.
     const saveView = panel.getByRole('button', { name: 'Ansicht speichern', exact: true });
     await expect(saveView).toBeDisabled();
-    await page.getByRole('button', { name: 'Filter entfernen: Schlagwort Sicherheit' }).click();
+    // The view's own tags have no chips; one is removed in the panel.
+    await expect(page.getByRole('list', { name: 'Aktive Filter' })).toHaveCount(0);
+    await panel.getByRole('button', { name: /^Schlagwörter/ }).click();
+    await panel.getByRole('group', { name: 'Schlagwörter' }).getByRole('checkbox', { name: 'Sicherheit' }).uncheck();
+    await page.keyboard.press('Escape');
     await expect(panel.getByRole('region', { name: 'Ansicht' })).toContainText('Die Filter weichen von der gespeicherten Ansicht ab');
     await saveView.click();
     await expect(panel.getByRole('status')).toHaveText('Ansicht „Technik“ gespeichert.');

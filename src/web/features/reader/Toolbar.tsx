@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { type Filters, type ReaderView, type ScoreOption, type Source } from './data';
+import { defaultFilters, type Filters, type ReaderView, type ScoreOption, type Source } from './data';
 import { MailIcon, MailOpenIcon } from '../../lib/icons';
 import { FilterConditions, readText } from './FilterConditions';
 import { sinceText } from './filters';
@@ -59,28 +59,31 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
   const sortValue = filters.sort === 'score' ? `score:${filters.scoreId}` : filters.sort;
   const withState = { with: 'mit', without: 'ohne' } as const;
   const sourceLabel = (id: string) => sources.find(source => source.id === id)?.title?.trim() || 'Unbekannte Quelle';
-  // One removable chip per active filter value; the order follows the filter panel.
+  // Chips show what deviates from the chosen list (the selected saved view, else the defaults): its own conditions are
+  // the list itself and need no chip. Removing a chip returns that condition to the list's value.
+  const base = views.find(view => view.id === viewId)?.filters ?? defaultFilters;
   const sortName = filters.sort === 'score' ? `Bewertung ${scores.find(score => score.id === filters.scoreId)?.name ?? ''}`.trim() : filters.sort === 'title' ? 'Titel' : 'Datum';
+  const added = (key: 'sources' | 'tags' | 'categories') => filters[key].filter(id => !base[key].includes(id));
+  const changed = <K extends keyof Filters>(key: K) => filters[key] !== base[key] && filters[key] !== defaultFilters[key];
   const chips: { key: string; name: string; value: string; clear: Partial<Filters> }[] = [
-    // Status and sorting show in the view row; they need a chip only when no view matches.
-    // Every active condition shows, whether a saved view matches or not; read/unread shows in the letter toggles.
-    ...(filters.read === 'favorites' ? [{ key: 'read', name: 'Status', value: readText[filters.read], clear: { read: 'unread' as const } }] : []),
-    ...(filters.bookmark ? [{ key: 'bookmark', name: 'Lesezeichen', value: withState[filters.bookmark], clear: { bookmark: '' as const } }] : []),
-    ...((filters.sort !== 'date' || filters.direction !== 'desc') ? [{ key: 'sort', name: 'Sortierung', value: `${sortName} ${filters.direction === 'asc' ? '↑' : '↓'}`, clear: { sort: 'date' as const, scoreId: '', direction: 'desc' as const } }] : []),
-    ...filters.sources.map(id => ({ key: `source:${id}`, name: 'Quelle', value: sourceLabel(id), clear: { sources: filters.sources.filter(item => item !== id) } })),
-    ...filters.tags.map(id => ({ key: `tag:${id}`, name: 'Schlagwort', value: tags.find(tag => tag.id === id)?.label || 'Unbekanntes Schlagwort', clear: { tags: filters.tags.filter(item => item !== id) } })),
-    ...filters.categories.map(id => ({ key: `category:${id}`, name: 'Kategorie', value: categories.find(category => category.id === id)?.label || 'Unbekannte Kategorie', clear: { categories: filters.categories.filter(item => item !== id) } })),
-    ...(filters.kind ? [{ key: 'kind', name: 'Art', value: filters.kind === 'video' ? 'Video' : 'Artikel', clear: { kind: '' as const } }] : []),
-    ...(filters.summary ? [{ key: 'summary', name: 'Zusammenfassung', value: withState[filters.summary], clear: { summary: '' as const } }] : []),
-    ...(filters.feedback ? [{ key: 'feedback', name: 'Feedback', value: withState[filters.feedback], clear: { feedback: '' as const } }] : []),
-    ...(filters.minScoreId && filters.minScore !== null ? [{ key: 'minScore', name: scores.find(score => score.id === filters.minScoreId)?.name ?? 'Bewertung', value: `≥ ${filters.minScore}`, clear: { minScoreId: '', minScore: null } }] : []),
-    ...(filters.title ? [{ key: 'title', name: 'Titel', value: filters.title, clear: { title: '' } }] : []),
-    ...(filters.since ? [{ key: 'since', name: 'Zeitraum', value: sinceText[filters.since], clear: { since: '' as const } }] : []),
+    // Read/unread shows in the letter toggles; only "Favoriten" needs a chip.
+    ...(filters.read === 'favorites' && base.read !== 'favorites' ? [{ key: 'read', name: 'Status', value: readText[filters.read], clear: { read: base.read } }] : []),
+    ...(changed('bookmark') && filters.bookmark ? [{ key: 'bookmark', name: 'Lesezeichen', value: withState[filters.bookmark], clear: { bookmark: base.bookmark } }] : []),
+    ...((filters.sort !== base.sort || filters.scoreId !== base.scoreId || filters.direction !== base.direction) ? [{ key: 'sort', name: 'Sortierung', value: `${sortName} ${filters.direction === 'asc' ? '↑' : '↓'}`, clear: { sort: base.sort, scoreId: base.scoreId, direction: base.direction } }] : []),
+    ...added('sources').map(id => ({ key: `source:${id}`, name: 'Quelle', value: sourceLabel(id), clear: { sources: filters.sources.filter(item => item !== id) } })),
+    ...added('tags').map(id => ({ key: `tag:${id}`, name: 'Schlagwort', value: tags.find(tag => tag.id === id)?.label || 'Unbekanntes Schlagwort', clear: { tags: filters.tags.filter(item => item !== id) } })),
+    ...added('categories').map(id => ({ key: `category:${id}`, name: 'Kategorie', value: categories.find(category => category.id === id)?.label || 'Unbekannte Kategorie', clear: { categories: filters.categories.filter(item => item !== id) } })),
+    ...(changed('kind') && filters.kind ? [{ key: 'kind', name: 'Art', value: filters.kind === 'video' ? 'Video' : 'Artikel', clear: { kind: base.kind } }] : []),
+    ...(changed('summary') && filters.summary ? [{ key: 'summary', name: 'Zusammenfassung', value: withState[filters.summary], clear: { summary: base.summary } }] : []),
+    ...(changed('feedback') && filters.feedback ? [{ key: 'feedback', name: 'Feedback', value: withState[filters.feedback], clear: { feedback: base.feedback } }] : []),
+    ...(filters.minScoreId && filters.minScore !== null && (filters.minScoreId !== base.minScoreId || filters.minScore !== base.minScore) ? [{ key: 'minScore', name: scores.find(score => score.id === filters.minScoreId)?.name ?? 'Bewertung', value: `≥ ${filters.minScore}`, clear: { minScoreId: base.minScoreId, minScore: base.minScore } }] : []),
+    ...(changed('title') && filters.title ? [{ key: 'title', name: 'Titel', value: filters.title, clear: { title: base.title } }] : []),
+    ...(changed('since') && filters.since ? [{ key: 'since', name: 'Zeitraum', value: sinceText[filters.since], clear: { since: base.since } }] : []),
   ];
   const activeCount = chips.length;
   useEffect(() => { onActiveCount(activeCount); }, [activeCount]);
-  // Every chip at once; the list filters are emptied instead of merging the per-ID clears.
-  const resetAll: Partial<Filters> = Object.assign({}, ...chips.map(chip => chip.clear), { sources: [], tags: [], categories: [], read: 'unread' });
+  // Every chip at once: back to the chosen list exactly (its read state included).
+  const resetAll: Partial<Filters> = { ...base };
   return <section aria-label="Filter und Sortierung" className="space-y-2">
     <div className="flex items-center gap-2">
       {/* Like FreshRSS: show read articles (open letter) and/or unread ones (closed letter); at least one stays on. */}
@@ -136,14 +139,14 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
       </div>
     </div>}
     {chips.length > 0 && <div className="flex items-start gap-2">
-      <button type="button" onClick={() => onChange(resetAll)} aria-label="Alle Filter zurücksetzen"
-        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-brand-200 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 sm:min-h-8">
-        <span aria-hidden="true">↺</span>Alle zurücksetzen
+      <button type="button" onClick={() => onChange(resetAll)} aria-label="Alle Filter zurücksetzen" title="Zurück zur gewählten Liste"
+        className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-brand-200 bg-surface px-2 text-sm font-medium text-brand-800 hover:bg-brand-50 sm:min-h-8 sm:px-3">
+        <span aria-hidden="true">↺</span><span className="hidden sm:inline">Alle zurücksetzen</span>
       </button>
       <ul aria-label="Aktive Filter" className="flex min-w-0 flex-1 flex-wrap gap-2">
       {chips.map(chip => <li key={chip.key} className="min-w-0 max-w-full"><button type="button" onClick={() => onChange(chip.clear)} aria-label={`Filter entfernen: ${chip.name} ${chip.value}`}
         className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg bg-brand-100 px-3 text-left text-sm text-brand-900 hover:bg-brand-200 sm:min-h-8">
-        <span className="min-w-0 wrap-anywhere">{chip.name}: {chip.value}</span><span aria-hidden="true">×</span>
+        <span className="min-w-0 truncate whitespace-nowrap">{chip.name}: {chip.value}</span><span aria-hidden="true">×</span>
       </button></li>)}
       </ul>
     </div>}

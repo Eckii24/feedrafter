@@ -146,16 +146,35 @@ test('"Abbrechen" in the filter panel restores the filters from when it opened',
   await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Ungelesen', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('the chips show every condition of the list, also when it is a saved view', async ({ page }) => {
+test('a saved view shows no chips for its own conditions, only for what deviates from it; reset returns to it', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const state = await mockReader(page, [article(1)]);
+  const state = await mockReader(page, [article(1), article(2, { kind: 'video' })]);
   state.views[0]!.filters = { ...state.views[0]!.filters, bookmark: 'without' } as never;
   state.views[1]!.filters = { ...state.views[1]!.filters, kind: 'video' } as never;
   await page.goto('/');
   const chips = page.getByRole('list', { name: 'Aktive Filter' });
-  await expect(chips.getByRole('button')).toHaveText([/Lesezeichen: ohne/]);
-  await expect(page.getByRole('button', { name: /^Filter 1$/ })).toBeVisible();
+  await expect(page.locator('li[data-article-id]')).toHaveCount(2);
+  await expect(chips).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Filter$/ })).toBeVisible();
   await page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Alle', exact: true }).click();
-  await expect(chips.getByRole('button')).toHaveText([/Art: Video/]);
+  await expect(chips).toHaveCount(0);
+  // A deviation from the view gets a chip; removing it returns to the view's value.
+  await page.getByRole('button', { name: /^Filter$/ }).click();
+  await page.locator('#filter-panel').getByLabel('Bedingung hinzufügen').selectOption({ label: 'Zeitraum' });
+  await expect(chips.getByRole('button')).toHaveText([/Zeitraum: letzte 7 Tage/]);
   await expect(page.getByRole('button', { name: /^Filter 1$/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Alle Filter zurücksetzen' }).click();
+  await expect(chips).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Alle', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('phone: chips do not break inside and the reset is a compact icon', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockReader(page, [article(1)]);
+  await page.goto('/?read=all&kind=video&summary=with');
+  const chip = page.getByRole('button', { name: 'Filter entfernen: Zusammenfassung mit' });
+  const box = (await chip.boundingBox())!;
+  expect(box.height).toBeLessThanOrEqual(48);
+  expect((await page.getByRole('button', { name: 'Alle Filter zurücksetzen' }).boundingBox())!.width).toBeLessThanOrEqual(48);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
