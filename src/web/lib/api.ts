@@ -32,6 +32,8 @@ export interface Activity {
   import: Run | null;
   counts: { running: number; queued: number; waiting: number; paused: number; failedRecent: number };
   items: ActivityItem[];
+  /** Failures of the last 24 hours, newest first; older servers omit it. */
+  failures?: ActivityItem[];
 }
 export class HttpError extends Error {
   constructor(message: string, readonly status: number, readonly body: unknown = null) { super(message); }

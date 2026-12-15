@@ -36,6 +36,13 @@ const errors: Record<string, string> = {
   prerequisite_ended: 'Die Vorstufe ist ohne Ergebnis beendet; dieser Schritt entfällt.',
   invalid_handoff: 'Die Verarbeitungskette ist inkonsistent.',
   processing_ineligible: 'Nur Artikel und Videos mit Adresse können verarbeitet werden.',
+  budget_exhausted: 'Tageslimit der Anfragen erreicht. Wird am nächsten Tag (UTC) automatisch fortgesetzt.',
+  cancelled_before_dispatch: 'Abgebrochen, bevor etwas gesendet wurde.',
+  unfaithful_format_output: 'Die Aufbereitung wich zu stark vom Text ab und wurde verworfen.',
+  invalid_format_output: 'Die Aufbereitung des Modells war leer, zu lang oder unzulässig.',
+  format_failure: 'Die Aufbereitung ist fehlgeschlagen.',
+  summary_failure: 'Die Zusammenfassung ist fehlgeschlagen.',
+  processing_conflict: 'Der Artikel wurde schon anders verarbeitet; dieser Auftrag entfällt.',
 };
 /** `compact` hides raw codes of unknown errors (they stay visible in the history disclosure). */
 export function errorText(code: string | null | undefined, compact = false): string {
@@ -55,7 +62,7 @@ export const kindText = (kind: string) => kind === 'video' ? 'Video' : 'Artikel'
 /** Activity step, e.g. "Bewertung: Relevanz". */
 export function stepText(action: string, scoreName: string | null): string {
   if (action === 'scores') return `Bewertung: ${scoreName ?? 'unbekannt'}`;
-  return ({ prepare: 'Inhalt abrufen', category: 'Kategorie', tags: 'Tags', summary: 'Zusammenfassung' } as Record<string, string>)[action] ?? action;
+  return ({ prepare: 'Inhalt abrufen', category: 'Kategorie', tags: 'Tags', summary: 'Zusammenfassung', format: 'Aufbereitung' } as Record<string, string>)[action] ?? action;
 }
 export const runStatusText: Record<string, string> = { queued: 'wartet', running: 'läuft', succeeded: 'fertig', completed: 'fertig', failed: 'fehlgeschlagen', cancelled: 'abgebrochen' };
 export const runPhaseText: Record<string, string> = { fetch: 'Abruf', ack: 'Bestätigung', complete: 'abgeschlossen' };

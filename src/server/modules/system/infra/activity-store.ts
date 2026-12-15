@@ -32,9 +32,22 @@ export async function readActivity(db: Database) {
     join articles a on a.id = t.article_id
     left join score_definitions s on s.id = t.score_target_id and t.action = 'scores'
     where t.action in (${actionList})
-      and (t.state in (${activeList}) or (t.state = 'failed' and t.updated_at > now() - interval '24 hours'))
-    order by case when t.state = 'running' then 0 when t.state in (${activeList}) then 1 else 2 end, t.updated_at desc, t.id desc
+      and t.state in (${activeList})
+    order by case when t.state = 'running' then 0 else 1 end, t.updated_at desc, t.id desc
     limit 50`);
+  // Failures of the last 24 hours, newest first, in a list of their own so active work cannot crowd them out.
+  const failures = await db.execute<{ id: string; article_id: string; article_title: string | null; action: string; score_name: string | null; state: string; error_code: string | null; started_at: Date | string | null; updated_at: Date | string }>(sql`
+    select t.id, t.article_id, a.title as article_title, t.action, s.name as score_name, t.state, t.error_code, t.started_at, t.updated_at
+    from processing_tasks t
+    join articles a on a.id = t.article_id
+    left join score_definitions s on s.id = t.score_target_id and t.action = 'scores'
+    where t.action in (${actionList}) and t.state = 'failed' and t.updated_at > now() - interval '24 hours'
+    order by t.updated_at desc, t.id desc
+    limit 200`);
+  const item = (row: typeof items.rows[number]) => ({
+    taskId: row.id, articleId: row.article_id, articleTitle: row.article_title, action: row.action, scoreName: row.score_name,
+    state: row.state, errorCode: row.error_code, startedAt: row.started_at ? new Date(row.started_at).toISOString() : null, updatedAt: new Date(row.updated_at).toISOString(),
+  });
   return {
     worker: heartbeat
       ? { state: heartbeat.fresh ? 'online' as const : 'offline' as const, lastSeenAt: heartbeat.seenAt.toISOString(), processing: heartbeat.processing }
@@ -42,9 +55,7 @@ export async function readActivity(db: Database) {
     run: run ?? null,
     counts: { running: counts.running, queued: counts.queued, waiting: counts.waiting, paused: counts.paused, failedRecent: counts.failed_recent },
     // Raw SQL returns timestamps as text through the driver; normalize to UTC ISO strings.
-    items: items.rows.map(row => ({
-      taskId: row.id, articleId: row.article_id, articleTitle: row.article_title, action: row.action, scoreName: row.score_name,
-      state: row.state, errorCode: row.error_code, startedAt: row.started_at ? new Date(row.started_at).toISOString() : null, updatedAt: new Date(row.updated_at).toISOString(),
-    })),
+    items: items.rows.map(item),
+    failures: failures.rows.map(item),
   };
 }

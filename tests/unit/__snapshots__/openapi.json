@@ -43,6 +43,67 @@
                       ],
                       "type": "object"
                     },
+                    "failures": {
+                      "description": "Steps that failed in the last 24 hours, newest first",
+                      "items": {
+                        "properties": {
+                          "action": {
+                            "enum": [
+                              "prepare",
+                              "category",
+                              "tags",
+                              "scores",
+                              "summary",
+                              "format"
+                            ]
+                          },
+                          "articleId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "articleTitle": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "errorCode": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "scoreName": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "startedAt": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string"
+                          },
+                          "taskId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "taskId",
+                          "articleId",
+                          "articleTitle",
+                          "action",
+                          "scoreName",
+                          "state",
+                          "errorCode",
+                          "startedAt",
+                          "updatedAt"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 200,
+                      "type": "array"
+                    },
                     "import": {
                       "nullable": true,
                       "properties": {
@@ -96,6 +157,7 @@
                       "type": "object"
                     },
                     "items": {
+                      "description": "Running, then waiting or paused steps",
                       "items": {
                         "properties": {
                           "action": {
@@ -191,7 +253,8 @@
                     "worker",
                     "import",
                     "counts",
-                    "items"
+                    "items",
+                    "failures"
                   ],
                   "type": "object"
                 }

@@ -212,7 +212,7 @@ it('uses the offline worker and real usage admission for preparation, category, 
       expect((await web.app.inject({ url: `/api/v1/articles/${article}/summary`, headers })).json()).toMatchObject({ status: article === id ? 'limited' : 'current', text: 'Summary of the offline report.' });
     }
     expect((await pool.query("select role, bucket from usage_ledger where task_id in (select id::text from processing_tasks where article_id=$1) order by role", [id])).rows).toEqual([
-      { role: 'category', bucket: 'classifier' }, { role: 'formatting', bucket: 'interactive' }, { role: 'quality', bucket: 'classifier' }, { role: 'scores', bucket: 'classifier' },
+      { role: 'category', bucket: 'classifier' }, { role: 'formatting', bucket: 'automatic' }, { role: 'quality', bucket: 'classifier' }, { role: 'scores', bucket: 'classifier' },
       { role: 'summary', bucket: 'automatic' }, { role: 'tags', bucket: 'automatic' },
     ]);
     // Neither resaving nor the summary reconciler retries a possibly dispatched summary.

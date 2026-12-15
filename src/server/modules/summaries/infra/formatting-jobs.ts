@@ -28,9 +28,14 @@ export async function formattingModelEnabled(pool: pg.Pool): Promise<boolean> {
  * Durable intent: every actively bookmarked article with usable text at its current revision gets one formatting
  * request for that revision. Pull-based, so bookmarks from any path (row, bulk, manual URL, Karakeep takeover) and
  * new content revisions are covered. A request that failed before reaching the provider is asked again later.
+ * Formatting is background work: it runs in the automatic budget, never in the interactive one of a person's requests.
  */
 export async function requestNextFormatting(db: Database, now = new Date()): Promise<string | null> {
   return db.transaction(async tx => {
+    // A used-up daily budget pauses the whole backlog until the next UTC day: one failed request, not one per article.
+    const exhausted = await tx.execute(sql`select 1 from processing_tasks where action = ${action} and state = 'failed' and error_code = 'budget_exhausted'
+      and ended_at >= date_trunc('day', ${now}::timestamptz at time zone 'UTC') at time zone 'UTC' limit 1`);
+    if (exhausted.rows.length) return null;
     const found = await tx.execute<{ id: string; revision: number; generation: number }>(sql`
       select a.id, a.content_revision as revision,
         coalesce((select max(t.generation) from processing_tasks t where t.article_id = a.id and t.action = ${action}), 0) as generation
@@ -76,7 +81,7 @@ export class FormattingJobs {
     const transcript = article.kind === 'video' || (content.text.length > 2000 && !/\n\s*\n/.test(content.text.slice(0, 20_000)));
     let outcome: Awaited<ReturnType<typeof formatArticle>>;
     try {
-      outcome = await formatArticle({ taskId, title: article.title, content: content.text, transcript, generator: this.generator(), bucket: 'interactive', signal: this.controller.signal }, this.ai);
+      outcome = await formatArticle({ taskId, title: article.title, content: content.text, transcript, generator: this.generator(), bucket: 'automatic', signal: this.controller.signal }, this.ai);
     } catch (error) {
       if (error instanceof UsageAbortError) return settle('failed', 'cancelled_before_dispatch');
       if (error instanceof UsageAttemptError) {

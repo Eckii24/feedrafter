@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Tone } from './activity';
-import { isAbort, request, type Activity } from '../../lib/api';
+import { isAbort, request, type Activity, type ActivityItem } from '../../lib/api';
 import { relativeTime } from '../../lib/format';
 import { errorText, runPhaseText, runStatusText, stateText, stepText } from '../../lib/labels';
 
@@ -76,6 +76,7 @@ export function ActivityPanel({ activity, failed, onClose }: PanelProps) {
         {([['aktiv', activity.counts.running], ['wartend', activity.counts.queued + activity.counts.waiting], ['pausiert', activity.counts.paused], ['Fehler 24 h', activity.counts.failedRecent]] as const).map(([label, value]) =>
           <div key={label} className="rounded-lg border border-slate-200 p-2"><dt className="text-slate-600">{label}</dt><dd className="text-lg font-semibold tabular-nums">{value}</dd></div>)}
       </dl>
+      {(activity.failures?.length ?? 0) > 0 && <FailureList failures={activity.failures!} />}
       <h3 className="mt-4 text-sm font-semibold">Schritte</h3>
       {activity.items.length === 0 ? <p className="mt-1 text-sm text-slate-600">Gerade nichts zu tun.</p> :
         <ul className="mt-2 divide-y divide-slate-100 text-sm">{activity.items.map(item => <li key={item.taskId} className="py-2">
@@ -85,4 +86,43 @@ export function ActivityPanel({ activity, failed, onClose }: PanelProps) {
         </li>)}</ul>}
     </>}
   </section>;
+}
+
+/**
+ * Failures of the last 24 hours, collapsible: grouped by cause (step and error) with their count, each group opening to
+ * the articles concerned, newest first. The raw error code stays visible for diagnosis.
+ */
+function FailureList({ failures }: { failures: ActivityItem[] }) {
+  const groups = new Map<string, ActivityItem[]>();
+  for (const failure of failures) {
+    const key = `${failure.action}|${failure.errorCode ?? ''}`;
+    groups.set(key, [...groups.get(key) ?? [], failure]);
+  }
+  return <details className="group mt-4 rounded-lg border border-red-200 bg-red-50/60 text-sm">
+    <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 font-semibold text-red-900">
+      <span aria-hidden="true" className="transition-transform group-open:rotate-90">›</span>Fehler der letzten 24 Stunden ({failures.length}{failures.length >= 200 ? '+' : ''})
+    </summary>
+    <ul className="space-y-1 px-3 pb-3">
+      {[...groups.values()].sort((a, b) => b.length - a.length).map(items => {
+        const first = items[0]!;
+        return <li key={`${first.action}|${first.errorCode}`}>
+          <details className="group/item rounded-md bg-surface ring-1 ring-red-100">
+            <summary className="flex min-h-11 cursor-pointer items-start gap-2 px-2 py-1.5">
+              <span className="min-w-0 flex-1">
+                <span className="font-medium text-slate-900">{stepText(first.action, null)}: {items.length}×</span>
+                <span className="block text-red-800">{errorText(first.errorCode)}</span>
+                {first.errorCode && <code className="text-xs text-slate-500">{first.errorCode}</code>}
+              </span>
+            </summary>
+            <ul className="divide-y divide-slate-100 border-t border-slate-100 px-2">
+              {items.map(item => <li key={item.taskId} className="py-1.5">
+                <p className="break-words text-slate-800">{item.articleTitle || 'Ohne Titel'}</p>
+                <p className="text-xs text-slate-500">{stepText(item.action, item.scoreName)} · {relativeTime(item.updatedAt)}</p>
+              </li>)}
+            </ul>
+          </details>
+        </li>;
+      })}
+    </ul>
+  </details>;
 }

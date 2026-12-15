@@ -94,12 +94,12 @@ describe('web and worker split', () => {
       // The latest run by start time is this one (newer than the run started by the previous test).
       expect(online.import).toMatchObject({ id: run, contextId, status: 'succeeded', phase: 'complete', fetchedCount: 3, confirmedCount: 3, pendingCount: 0, endedAt: expect.any(String), errorCode: null });
       expect(online.counts).toEqual({ running: 1, queued: 2, waiting: 1, paused: 1, failedRecent: 1 });
-      // Running first, then active by recency, then failures of the last 24 hours; karakeep and older failures are absent.
-      expect(online.items.map((item: { state: string }) => item.state)).toEqual(['running', 'retry_wait', 'paused_budget', 'queued', 'queued', 'failed']);
+      // Running first, then active by recency; failures of the last 24 hours in a list of their own. Karakeep and older failures are absent.
+      expect(online.items.map((item: { state: string }) => item.state)).toEqual(['running', 'retry_wait', 'paused_budget', 'queued', 'queued']);
       expect(online.items[0]).toEqual({ taskId: expect.any(String), articleId: alpha, articleTitle: 'Alpha', action: 'category', scoreName: null, state: 'running', errorCode: null, startedAt: expect.any(String), updatedAt: expect.any(String) });
       expect(online.items.find((item: { action: string }) => item.action === 'scores')).toMatchObject({ articleId: beta, scoreName: score.name, state: 'queued' });
       expect(online.items.some((item: { articleId: string }) => [delta, epsilon].includes(item.articleId))).toBe(false);
-      expect(online.items.at(-1)).toMatchObject({ articleId: gamma, action: 'summary', state: 'failed', errorCode: 'provider_failure' });
+      expect(online.failures).toEqual([expect.objectContaining({ articleId: gamma, action: 'summary', state: 'failed', errorCode: 'provider_failure' })]);
       expect(Object.keys(online.items[0]).sort()).toEqual(['action', 'articleId', 'articleTitle', 'errorCode', 'scoreName', 'startedAt', 'state', 'taskId', 'updatedAt']);
       await db.pool.query("update worker_heartbeats set seen_at = now() - interval '2 minutes' where worker='worker'");
       expect((await read()).worker).toMatchObject({ state: 'offline' });

@@ -35,15 +35,16 @@ export function registerSystemRoutes(app: FastifyInstance, deps: SystemRouteDepe
   const activityItem = { type: 'object', required: ['taskId', 'articleId', 'articleTitle', 'action', 'scoreName', 'state', 'errorCode', 'startedAt', 'updatedAt'], properties: {
     taskId: uuid, articleId: uuid, articleTitle: nullableString, action: { enum: ['prepare', 'category', 'tags', 'scores', 'summary', 'format'] }, scoreName: nullableString, state: { type: 'string' }, errorCode: nullableString, startedAt: nullableString, updatedAt: { type: 'string' },
   } } as const;
-  const activitySchema = { type: 'object', required: ['worker', 'import', 'counts', 'items'], properties: {
+  const activitySchema = { type: 'object', required: ['worker', 'import', 'counts', 'items', 'failures'], properties: {
     worker: { type: 'object', required: ['state', 'lastSeenAt', 'processing'], properties: { state: { enum: ['online', 'offline', 'unknown'] }, lastSeenAt: nullableString, processing: { type: ['string', 'null'], enum: ['enabled', 'disabled', 'refused', null] } } },
     import: { anyOf: [{ type: 'null' }, runSchema] },
     counts: { type: 'object', required: ['running', 'queued', 'waiting', 'paused', 'failedRecent'], properties: { running: { type: 'integer' }, queued: { type: 'integer' }, waiting: { type: 'integer' }, paused: { type: 'integer' }, failedRecent: { type: 'integer' } } },
-    items: { type: 'array', maxItems: 50, items: activityItem },
+    items: { type: 'array', maxItems: 50, items: activityItem, description: 'Running, then waiting or paused steps' },
+    failures: { type: 'array', maxItems: 200, items: activityItem, description: 'Steps that failed in the last 24 hours, newest first' },
   } } as const;
   app.get('/api/v1/activity', { schema: { response: { 200: activitySchema, ...commonResponses } } }, async () => {
     const snapshot = await readActivity(deps.db);
-    return { worker: snapshot.worker, import: snapshot.run ? runDto(snapshot.run) : null, counts: snapshot.counts, items: snapshot.items };
+    return { worker: snapshot.worker, import: snapshot.run ? runDto(snapshot.run) : null, counts: snapshot.counts, items: snapshot.items, failures: snapshot.failures };
   });
   app.get<{ Params: { id: string } }>('/api/v1/processing-tasks/:id', { schema: { params: idParams, response: { 200: { oneOf: [
     { type: 'object', required: ['id', 'articleId', 'action', 'state', 'outcome', 'bookmarkId', 'nextStep'], properties: { id: uuid, articleId: uuid, action: { const: 'karakeep' }, state: { type: 'string' }, outcome: nullableString, bookmarkId: nullableString, nextStep: nullableString } },
