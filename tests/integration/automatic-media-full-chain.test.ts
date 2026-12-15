@@ -33,7 +33,7 @@ it.each([{ includeContent: true, automaticDaily: 50 }, { includeContent: false, 
     boss = new PgBoss({ connectionString: url }); boss.on('error', () => {});
     await boss.start(); await provisionImportQueues(boss); await provisionArticleQueues(boss); await provisionScoreQueue(boss); await boss.stop(); boss = undefined;
     await db.pool.query("update model_roles set provider='openai-codex',model='gpt-6-luna' where role in ('tags','context_reduction')");
-    const targets: string[] = (await db.pool.query('select id from score_definitions order by id')).rows.map(row => row.id);
+    const targets: string[] = (await db.pool.query("select id from score_definitions where kind = 'model' order by id")).rows.map(row => row.id);
     expect(targets).toHaveLength(4);
     await db.pool.query('update score_definitions set active=($1 or id=$2), include_title=true, include_content=$1, include_category=true, include_tag_weights=true, include_source_weight=false', [includeContent, targets[0]]);
     await new ImportStore(db.db).saveSettings({ importEnabled: false, importIntervalSeconds: 14400, nextImportAt: null });
@@ -132,7 +132,7 @@ it.each([{ includeContent: true, automaticDaily: 50 }, { includeContent: false, 
     expect(article.category_id).not.toBe(fallbackCategoryId);
     expect((await db.pool.query('select kind from articles where id=$1', [article.id])).rows[0].kind).toBe('video');
     expect((await db.pool.query('select t.label from tags t join article_tags a on a.tag_id=t.id where a.article_id=$1', [article.id])).rows).toEqual([{ label: 'synthetic topic' }]);
-    const scores = (await db.pool.query('select value,condensed,limited,model from article_scores where article_id=$1', [article.id])).rows;
+    const scores = (await db.pool.query("select value,condensed,limited,model from article_scores s join score_definitions d on d.id = s.score_id where article_id=$1 and d.kind = 'model'", [article.id])).rows;
     expect(scores).toEqual(Array.from({ length: includeContent ? 4 : 1 }, () => ({ value: 75, condensed: false, limited: false, model: includeContent ? 'openai-codex/gpt-6-luna' : 'typesafe/jev-latest' })));
     expect((await db.pool.query('select count(*)::int as n from context_checkpoints')).rows[0].n).toBe(0);
   } finally {

@@ -1,4 +1,5 @@
 import { eq, and, gt } from "drizzle-orm";
+import { compositeSummaryWanted, recomputeComposite, type CompositeResult } from '../../catalog/index.js';
 import { Check } from 'typebox/value';
 import { scoreInputSnapshotSchema } from '../../../../shared/score-input-snapshot.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -34,7 +35,7 @@ export class ScoreStore {
       const [epoch] = await tx.select().from(catalogEpoch).where(eq(catalogEpoch.id, 1)).for('share');
       if (!epoch || epoch.revision !== basis.catalogEpoch) return null;
       const [definition] = await tx.select().from(scoreDefinitions).where(eq(scoreDefinitions.id, basis.scoreId)).for('share');
-      if (!definition || !definition.active || definition.deletedAt !== null) return null;
+      if (!definition || !definition.active || definition.deletedAt !== null || definition.kind !== 'model') return null;
       const [article] = await tx.select().from(articles).where(eq(articles.id, basis.articleId)).for('update');
       if (!article || article.contentRevision !== basis.contentRevision || article.assignmentRevision !== basis.assignmentRevision) return null;
       const [task] = await tx.select().from(processingTasks).where(eq(processingTasks.id, basis.taskId)).for('update');
@@ -58,7 +59,9 @@ export class ScoreStore {
         target: [articleScores.articleId, articleScores.scoreId], set: result,
       });
       await tx.update(processingTasks).set({ state: 'succeeded', errorCode: null, updatedAt: at, endedAt: at }).where(eq(processingTasks.id, task.id));
-      return { summaryWanted: definition.autoSummaryMinScore !== null && candidate.value >= definition.autoSummaryMinScore };
+      // The total follows in the same transaction; a final one at its threshold also asks for a summary.
+      const totals = (await tx.execute(recomputeComposite([article.id]))).rows as CompositeResult[];
+      return { summaryWanted: (definition.autoSummaryMinScore !== null && candidate.value >= definition.autoSummaryMinScore) || compositeSummaryWanted(totals).length > 0 };
     });
     if (!published) return false;
     if (published.summaryWanted) await this.requestSummary(basis.articleId);

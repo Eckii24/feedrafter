@@ -71,7 +71,8 @@ test('built reader uses the same-origin Fastify and PostgreSQL API', async ({ pa
     await page.setViewportSize({ width: 1280, height: 850 });
     await page.getByRole('button', { name: /^Filter( \d+)?$/ }).click();
     const sortBy = page.getByRole('combobox', { name: 'Sortierung' });
-    await expect(sortBy).toHaveValue('date');
+    // The start list sorts by the total (Gesamtwert).
+    await expect(sortBy.locator('option:checked')).toHaveText('Bewertung: Gesamtwert');
     await expect(sortBy.getByRole('option', { name: 'Bewertung: Browser rank' })).toHaveCount(1);
     await expect(sortBy.getByRole('option', { name: 'Bewertung: Hidden rank' })).toHaveCount(0);
     await sortBy.selectOption({ label: 'Bewertung: Browser rank' });

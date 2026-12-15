@@ -6,9 +6,10 @@ import { useConfirm } from '../../lib/confirm';
 import { AddButton, archivedBadge, badge, Modal, SectionHeader, SettingHelp } from './settings-ui';
 import { useUnsavedChanges } from '../../lib/unsaved';
 
-type Score = ScoreDefinitionInput & { id: string; deletedAt: string | null };
+type Score = ScoreDefinitionInput & { id: string; kind?: 'model' | 'composite'; deletedAt: string | null };
+const weightText = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 type Category = { id: string; label: string; archivedAt: string | null };
-const empty: ScoreDefinitionInput = { name: '', description: '', prompt: '', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false, autoSummaryMinScore: null, invertColors: false };
+const empty: ScoreDefinitionInput = { name: '', description: '', prompt: '', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false, autoSummaryMinScore: null, lowerIsBetter: false, weight: 1 };
 const defaultAutoSummaryScore = 80;
 const flags = [
   ['active', 'Aktiv', 'Nur aktive Bewertungen können neu berechnet und für die Sortierung der Artikel gewählt werden. Deaktivieren löscht keine Ergebnisse.'],
@@ -53,7 +54,7 @@ export function ScoreSettings({ online }: { online: boolean }) {
     void request<{ items: Category[] }>('/api/v1/categories').then(result => setCategories(result.items)).catch(() => setCategories([]));
     return () => { sequence.current++; };
   }, [online, load]);
-  async function save(id: string | null, body?: ScoreDefinitionInput) {
+  async function save(id: string | null, body?: Partial<ScoreDefinitionInput>) {
     if (!online || !navigator.onLine || busy) return false;
     setBusy(true); setError(''); setStatus('');
     let succeeded = false;
@@ -92,7 +93,7 @@ export function ScoreSettings({ online }: { online: boolean }) {
   const visible = items.filter(item => !item.deletedAt);
   const deleted = items.filter(item => item.deletedAt);
   return <section aria-labelledby="scores-heading" className="space-y-3">
-    <SectionHeader id="scores-heading" title="Bewertungen" description="Öffne eine Bewertung für Prompt, Kontext und Kategorie-Prompts; „Bearbeiten“ ändert sie. Neu bewerten kannst du im Artikel."
+    <SectionHeader id="scores-heading" title="Bewertungen" description="Öffne eine Bewertung für Prompt, Kontext und Kategorie-Prompts; „Bearbeiten“ ändert sie. Neu bewerten kannst du im Artikel. Der Gesamtwert (Σ) ist der gewichtete Mittelwert der übrigen Bewertungen."
       action={<AddButton label="Bewertung" disabled={!online || busy} onClick={() => { setError(''); setStatus(''); setCreating(true); }} buttonRef={node => { if (node) controls.current.set('create', node); else controls.current.delete('create'); }} />} />
     {!online && <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">Offline. Bewertungen sind nicht änderbar.</p>}
     {error && !creating && !editId && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}
@@ -116,6 +117,8 @@ export function ScoreSettings({ online }: { online: boolean }) {
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className="min-w-0 wrap-anywhere font-semibold text-slate-900">{item.name}</span>
             <span className={`${badge} ${item.active ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-slate-100 text-slate-600 ring-slate-200'}`}>{item.active ? 'Aktiv' : 'Inaktiv'}</span>
+            {item.kind === 'composite' ? <span className={`${badge} bg-brand-50 text-brand-800 ring-brand-200`}>Σ Gesamtwert</span>
+              : <span className={`${badge} bg-slate-50 text-slate-700 ring-slate-200`}>{(item.weight ?? 1) > 0 ? `Gewicht ${weightText.format(item.weight ?? 1)}` : 'Nicht im Gesamtwert'}{item.lowerIsBetter ? ' · niedriger ist besser' : ''}</span>}
           </span>
           <span className="min-w-0 text-sm text-slate-600"><span className="line-clamp-1 wrap-anywhere">{item.description}</span>
             {item.autoSummaryMinScore !== null && <span className="block text-xs text-slate-500">Automatisch zusammenfassen ab {item.autoSummaryMinScore}</span>}</span>
@@ -128,21 +131,28 @@ export function ScoreSettings({ online }: { online: boolean }) {
         {isOpen && <div id={panelId} role="group" aria-label={`Bewertung: ${item.name}`} className="space-y-4 border-t border-slate-200 bg-slate-50 px-4 py-4">
           <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
             <div className="sm:col-span-2"><dt className="text-xs font-medium text-slate-500">Beschreibung</dt><dd className="wrap-anywhere whitespace-pre-wrap text-slate-900">{item.description}</dd></div>
+            {item.kind === 'composite' ? <div className="sm:col-span-2"><dt className="text-xs font-medium text-slate-500">Berechnung</dt>
+              <dd className="text-slate-900">Gewichteter Mittelwert: {visible.filter(score => score.kind !== 'composite' && score.active && (score.weight ?? 1) > 0)
+                .map(score => `${score.name} × ${weightText.format(score.weight ?? 1)}${score.lowerIsBetter ? ' (umgedreht)' : ''}`).join(', ') || 'keine gewichteten Bewertungen'}.
+                Vorläufig (Σ ~), solange eine gewichtete Bewertung noch berechnet wird. Gewicht und Richtung stellst du bei der jeweiligen Bewertung ein.</dd></div>
+            : <>
             <div className="sm:col-span-2"><dt className="text-xs font-medium text-slate-500">Standard-Prompt</dt>
               <dd className="max-h-48 overflow-auto rounded-lg bg-surface p-2 font-mono text-xs whitespace-pre-wrap text-slate-800 ring-1 ring-slate-200">{item.prompt}</dd></div>
             <div><dt className="text-xs font-medium text-slate-500">Kontext</dt><dd className="text-slate-900">{flags.filter(([key]) => key !== 'active' && item[key]).map(([, label]) => label.replace(/ einbeziehen$/, '')).join(', ') || 'Nur der Prompt'}</dd></div>
+            <div><dt className="text-xs font-medium text-slate-500">Im Gesamtwert</dt><dd className="text-slate-900">{(item.weight ?? 1) > 0 ? `Gewicht ${weightText.format(item.weight ?? 1)}` : 'Nicht berücksichtigt'}</dd></div>
+            <div><dt className="text-xs font-medium text-slate-500">Richtung</dt><dd className="text-slate-900">{item.lowerIsBetter ? 'Niedriger ist besser (Gesamtwert zählt 100 − Wert, niedrig ist grün)' : 'Höher ist besser'}</dd></div>
+            </>}
             <div><dt className="text-xs font-medium text-slate-500">Automatisch zusammenfassen</dt><dd className="text-slate-900">{item.autoSummaryMinScore === null ? 'Aus' : `ab ${item.autoSummaryMinScore}`}</dd></div>
-            <div><dt className="text-xs font-medium text-slate-500">Farben</dt><dd className="text-slate-900">{item.invertColors ? 'Umgekehrt: niedrig ist grün' : 'Hoch ist grün'}</dd></div>
           </dl>
           <div className="flex flex-wrap gap-2">
             <button ref={node => { const key = `edit:${item.id}`; if (node) controls.current.set(key, node); else controls.current.delete(key); }} type="button" disabled={!online || busy} onClick={() => setEditId(item.id)} className={primary}>Bearbeiten</button>
           </div>
-          <CategoryPrompts score={item} categories={categories} online={online} disabled={busy} />
+          {item.kind !== 'composite' && <CategoryPrompts score={item} categories={categories} online={online} disabled={busy} />}
           {editId === item.id && <Modal title={`Bewertung bearbeiten: ${item.name}`} wide onClose={() => { setEditId(null); setError(''); }}>
             {error && <p role="alert" className="mb-3 text-sm text-red-800">{error}</p>}
-            <ScoreForm key={JSON.stringify(item)} initial={item} title={item.name} submitLabel="Bewertung speichern" disabled={!online || busy}
+            <ScoreForm key={JSON.stringify(item)} initial={item} composite={item.kind === 'composite'} title={item.name} submitLabel="Bewertung speichern" disabled={!online || busy}
               save={body => save(item.id, body).then(ok => { if (ok) setEditId(null); return ok; })}
-              remove={async () => await confirm({ title: 'Bewertung löschen?', message: `Bewertung „${item.name}“ löschen? Bisherige Ergebnisse bleiben gespeichert.`, confirmLabel: 'Löschen', danger: true }) ? save(item.id).then(ok => { if (ok) { setEditId(null); setOpenId(null); } return ok; }) : false}
+              remove={item.kind === 'composite' ? undefined : async () => await confirm({ title: 'Bewertung löschen?', message: `Bewertung „${item.name}“ löschen? Bisherige Ergebnisse bleiben gespeichert.`, confirmLabel: 'Löschen', danger: true }) ? save(item.id).then(ok => { if (ok) { setEditId(null); setOpenId(null); } return ok; }) : false}
               onCancel={() => setEditId(null)}
               register={(action, node) => { const key = `${action}:${item.id}`; if (node) controls.current.set(key, node); else controls.current.delete(key); }} />
           </Modal>}
@@ -246,19 +256,24 @@ function CategoryPrompts({ score, categories, online, disabled }: { score: Score
   </div>;
 }
 
-function ScoreForm({ initial, title, submitLabel, disabled, save, remove, onCancel, register }: { initial: ScoreDefinitionInput; title: string; submitLabel: string; disabled: boolean; save: (value: ScoreDefinitionInput) => Promise<boolean>; remove?: () => Promise<boolean>; onCancel?: () => void; register: (action: string, node: HTMLButtonElement | null) => void }) {
+/** `composite`: the total takes only name, description, activity and its summary threshold. */
+function ScoreForm({ initial, composite = false, title, submitLabel, disabled, save, remove, onCancel, register }: { initial: ScoreDefinitionInput; composite?: boolean; title: string; submitLabel: string; disabled: boolean; save: (value: Partial<ScoreDefinitionInput>) => Promise<boolean>; remove?: () => Promise<boolean>; onCancel?: () => void; register: (action: string, node: HTMLButtonElement | null) => void }) {
+  const weightId = useId();
   const promptId = useId();
-  const [draft, setDraft] = useState<ScoreDefinitionInput>(() => ({ name: initial.name, description: initial.description, prompt: initial.prompt, active: initial.active, includeTitle: initial.includeTitle, includeContent: initial.includeContent, includeCategory: initial.includeCategory, includeTagWeights: initial.includeTagWeights, includeSourceWeight: initial.includeSourceWeight, includeCategoryWeight: initial.includeCategoryWeight ?? false, autoSummaryMinScore: initial.autoSummaryMinScore ?? null, invertColors: initial.invertColors ?? false }));
+  const [draft, setDraft] = useState<ScoreDefinitionInput>(() => ({ name: initial.name, description: initial.description, prompt: initial.prompt, active: initial.active, includeTitle: initial.includeTitle, includeContent: initial.includeContent, includeCategory: initial.includeCategory, includeTagWeights: initial.includeTagWeights, includeSourceWeight: initial.includeSourceWeight, includeCategoryWeight: initial.includeCategoryWeight ?? false, autoSummaryMinScore: initial.autoSummaryMinScore ?? null, lowerIsBetter: initial.lowerIsBetter ?? false, weight: initial.weight ?? 1 }));
   // The threshold is typed as text so it can be cleared while editing; a valid number is copied into the draft.
   const [threshold, setThreshold] = useState(String(initial.autoSummaryMinScore ?? defaultAutoSummaryScore));
   const reset = () => { setDraft(empty); setThreshold(String(defaultAutoSummaryScore)); start.current = { draft: empty, threshold: String(defaultAutoSummaryScore) }; };
   // Compared with the values the form started from (or was reset to after creating a score).
   const start = useRef({ draft, threshold });
   useUnsavedChanges((Object.keys(start.current.draft) as (keyof ScoreDefinitionInput)[]).some(key => draft[key] !== start.current.draft[key]) || threshold !== start.current.threshold);
-  return <form onSubmit={e => { e.preventDefault(); void save(draft).then(ok => { if (ok && !remove) reset(); }); }}>
+  const body = (): Partial<ScoreDefinitionInput> => composite
+    ? { name: draft.name, description: draft.description, active: draft.active, autoSummaryMinScore: draft.autoSummaryMinScore } : draft;
+  return <form onSubmit={e => { e.preventDefault(); void save(body()).then(ok => { if (ok && !remove && !composite) reset(); }); }}>
     <fieldset disabled={disabled} className="min-w-0 space-y-3"><legend className="sr-only">{title}</legend>
       <label className={field}>Name<input required maxLength={200} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} className={input} /></label>
       <label className={field}>Beschreibung<textarea required maxLength={2000} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} className={area} /></label>
+      {composite ? <label className="flex min-h-11 min-w-0 items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-5 shrink-0" checked={draft.active} onChange={e => setDraft({ ...draft, active: e.target.checked })} />Aktiv (Gesamtwert berechnen und anzeigen)</label> : <>
       <div className={field}>
         <SettingHelp topic="Standard-Prompt" beside={<label htmlFor={promptId}>Standard-Prompt</label>}>
           Beschreibt, woran das Modell diese Bewertung festmacht. Er gilt, sofern kein Kategorie-Prompt vorliegt. Beim Speichern werden vorhandene Bewertungen nicht neu berechnet.
@@ -269,10 +284,18 @@ function ScoreForm({ initial, title, submitLabel, disabled, save, remove, onCanc
         beside={<label className="flex min-h-11 min-w-0 items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-5 shrink-0" checked={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.checked })} />{label}</label>}>
         {help}
       </SettingHelp>)}</div>
-      <SettingHelp topic="Farben umkehren"
-        beside={<label className="flex min-h-11 min-w-0 items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-5 shrink-0" checked={!!draft.invertColors} onChange={e => setDraft({ ...draft, invertColors: e.target.checked })} />Farben umkehren</label>}>
-        Für Bewertungen, bei denen weniger besser ist: niedrige Werte erscheinen grün, hohe rot. Die Stufen selbst legst du unter „Farbcodierung“ fest.
+      <SettingHelp topic="Niedriger ist besser"
+        beside={<label className="flex min-h-11 min-w-0 items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-5 shrink-0" checked={!!draft.lowerIsBetter} onChange={e => setDraft({ ...draft, lowerIsBetter: e.target.checked })} />Niedriger ist besser</label>}>
+        Für Bewertungen wie „Hype“, bei denen weniger besser ist: niedrige Werte erscheinen grün, hohe rot, und der Gesamtwert zählt 100 − Wert. Die Farbstufen selbst legst du unter „Farbcodierung“ fest.
       </SettingHelp>
+      <div className={`${field} sm:max-w-64`}>
+        <SettingHelp topic="Gewicht im Gesamtwert" beside={<label htmlFor={weightId}>Gewicht im Gesamtwert</label>}>
+          Wie stark diese Bewertung in den Gesamtwert (Σ) eingeht: 1 ist normal, 2 doppelt, 0 gar nicht. Bis 5 in Schritten von 0,5. Eine Änderung berechnet alle Gesamtwerte sofort neu.
+        </SettingHelp>
+        <input id={weightId} type="number" required min={0} max={5} step={0.5} inputMode="decimal" value={draft.weight ?? 1} className={input}
+          onChange={e => { const value = Number(e.target.value); if (e.target.value.trim() !== '' && Number.isFinite(value)) setDraft({ ...draft, weight: value }); }} />
+      </div>
+      </>}
       <div className="space-y-2">
         <SettingHelp topic="Automatisch zusammenfassen"
           beside={<label className="flex min-h-11 min-w-0 items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-5 shrink-0" checked={draft.autoSummaryMinScore !== null}
@@ -282,7 +305,7 @@ function ScoreForm({ initial, title, submitLabel, disabled, save, remove, onCanc
               if (e.target.checked && !valid) setThreshold(String(defaultAutoSummaryScore));
               setDraft({ ...draft, autoSummaryMinScore: !e.target.checked ? null : valid ? value : defaultAutoSummaryScore });
             }} />Automatisch zusammenfassen</label>}>
-          Erreicht ein neues Ergebnis dieser Bewertung mindestens den Wert „ab Score“, wird automatisch eine Zusammenfassung angefordert, sofern der Artikel noch keine hat. Das verbraucht das automatische Kontingent (Tageslimit und Parallelität), nicht das der manuellen Anforderungen; ist es aufgebraucht, bleibt die Zusammenfassung aus. Vorhandene Ergebnisse werden nicht nachträglich zusammengefasst.
+          Erreicht ein neues Ergebnis dieser Bewertung mindestens den Wert „ab Score“, wird automatisch eine Zusammenfassung angefordert, sofern der Artikel noch keine hat. Das verbraucht das automatische Kontingent (Tageslimit und Parallelität), nicht das der manuellen Anforderungen; ist es aufgebraucht, bleibt die Zusammenfassung aus. Vorhandene Ergebnisse werden nicht nachträglich zusammengefasst.{composite && ' Beim Gesamtwert erst, wenn er nicht mehr vorläufig ist, also alle gewichteten Bewertungen vorliegen oder endgültig fehlgeschlagen sind.'}
         </SettingHelp>
         {draft.autoSummaryMinScore !== null && <label className={`${field} sm:max-w-48`}>ab Score
           <input type="number" required min={0} max={100} step="any" inputMode="decimal" value={threshold} className={input}

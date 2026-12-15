@@ -11,12 +11,13 @@ import { Summary, useSummary } from './Summary';
 import { karakeepStatus, type ReadingListApi } from '../reading-list/useReadingList';
 import { VideoPlayer } from './VideoPlayer';
 import { VoteChips } from '../preferences/VoteChips';
+import type { ScoreOption } from './data';
 
 type Props = {
   article: Article; online: boolean; token: number;
   /** Row actions shown at the top on narrow screens, where the collapsed row only keeps the read toggle and the menu. */
   actions?: ReactNode;
-  scores: { id: string; name: string }[];
+  scores: ScoreOption[];
   /** The score badges with their values. Shown on narrow screens only, where the collapsed row has just coloured dots. */
   scoreBadges?: ReactNode;
   readingList: ReadingListApi;
@@ -66,7 +67,7 @@ export function ExpandedArticle({ article, online, token, actions, scores, score
     <div className={`${section} space-y-1`}>
       <details className="group" onToggle={event => setScoresOpen(event.currentTarget.open)}>
         <summary className={disclosure}><span aria-hidden="true" className="text-slate-500 transition-transform group-open:rotate-90"><ChevronIcon /></span>Bewertungen erklären</summary>
-        {scoresOpen && <ArticleScoreExplanations articleId={article.id} online={online} token={token} />}
+        {scoresOpen && <ArticleScoreExplanations articleId={article.id} online={online} token={token} definitions={scores} />}
       </details>
       <details onToggle={event => {
         const next = event.currentTarget.open;

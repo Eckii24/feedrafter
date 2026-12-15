@@ -23,6 +23,8 @@ beforeAll(async () => {
   await migrateDatabase(db.pool);
   context = (await db.pool.query("insert into import_contexts(instance,account) values ('auto-summary','test') returning id")).rows[0].id;
   await db.pool.query("update model_roles set provider='fake', model=case role when 'scores' then 'classifier' else 'generator' end where role in ('scores','context_reduction')");
+  // These cases are about the threshold of each score; the total (Gesamtwert) has its own test at the end.
+  await db.pool.query("update score_definitions set auto_summary_min_score = null where kind = 'composite'");
 }, 30000);
 afterAll(async () => { if (db) await db.dispose(); });
 beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => undefined); });
@@ -189,4 +191,23 @@ it('triggers nothing for a deleted definition and does not backfill when a thres
   // A result calculated after the threshold was set does count.
   const fresh = await scored(late, 1);
   expect(await summaryTasks(fresh.f.article)).toEqual([{ generation: 1, state: 'queued', error_code: null }]);
+});
+
+it('a final total at its threshold asks for a summary when a score is saved; a provisional one does not', async () => {
+  await db.pool.query("update score_definitions set auto_summary_min_score = 90 where kind = 'composite'");
+  try {
+    // The fresh article has only this score, so the total equals it.
+    const high = await scored(await create('Total high', null), 4);
+    expect(await summaryTasks(high.f.article)).toEqual([{ generation: 1, state: 'queued', error_code: null }]);
+    expect(await summaryOrigins(high.f.article)).toEqual([{ origin: 'automatic' }]);
+    const low = await scored(await create('Total low', null), 3);
+    expect(await summaryTasks(low.f.article)).toEqual([]);
+    // Another weighted score still running keeps the total provisional: no summary yet.
+    const other = await create('Still running', null);
+    const pending = await scored(await create('Total pending', null), 4, { before: async article => {
+      await db.pool.query("insert into processing_tasks (article_id, action, score_target_id, generation, state, created_at, updated_at) values ($1, 'scores', $2, 1, 'queued', now(), now())", [article, other]);
+    } });
+    expect(pending.result).toEqual({ kind: 'published' });
+    expect(await summaryTasks(pending.f.article)).toEqual([]);
+  } finally { await db.pool.query("update score_definitions set auto_summary_min_score = null where kind = 'composite'"); }
 });

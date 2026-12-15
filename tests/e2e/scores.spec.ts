@@ -226,7 +226,7 @@ test('configures the automatic summary threshold of a score definition', async (
 });
 
 test('moves scores up and down; the stored order is the display order', async ({ page }) => {
-  const score = (n: number, name: string) => ({ id: `10000000-0000-4000-8000-00000000000${n}`, name, description: `${name} description`, prompt: 'p', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false, autoSummaryMinScore: null, invertColors: false, deletedAt: null });
+  const score = (n: number, name: string) => ({ id: `10000000-0000-4000-8000-00000000000${n}`, name, description: `${name} description`, prompt: 'p', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false, includeCategoryWeight: false, autoSummaryMinScore: null, lowerIsBetter: false, weight: 1, deletedAt: null });
   let items = [score(1, 'Signal'), score(2, 'Fakten'), score(3, 'Relevanz')];
   const orders: string[][] = [];
   await mockSettingsApi(page, async (route, path, method) => {

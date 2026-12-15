@@ -5,7 +5,7 @@ import { dateText } from '../../lib/format';
 import type { Filters, OnFilter, ScoreOption } from './data';
 import { BookmarkIcon, ChevronIcon, OutboxDoneIcon, OutboxIcon, SparklesIcon, StarIcon } from '../../lib/icons';
 import { ArticleMenu, readingListTitle, useArticleActions, type ReadingListAction } from './ArticleMenu';
-import type { DeviceLayout, LayoutAction, LayoutInfo } from '../../../shared/list-layout';
+import { isScoreItem, scoreItem, type DeviceLayout, type LayoutAction, type LayoutInfo } from '../../../shared/list-layout';
 import { SourceIcon } from './SourceIcon';
 import type { ScoreThresholds } from '../../../shared/grouping';
 import { useWide } from './media';
@@ -102,25 +102,37 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
   const menu = (className = '') => <ArticleMenu actions={actions} items={layout.menu} className={className} />;
   const buttons = (ids: LayoutAction[]) => ids.map(id => actions.button(id));
 
+  /** The scores a line shows: all with `scores`, else the single ones in its order (unknown or inactive ones skipped). */
+  function lineScores(line: LayoutInfo[]): ScoreOption[] {
+    if (line.includes('scores')) return definitions;
+    return line.filter(isScoreItem).map(id => definitions.find(item => scoreItem(item.id) === id)).filter((item): item is ScoreOption => !!item);
+  }
   function info(id: LayoutInfo, line: LayoutInfo[]): ReactNode {
     switch (id) {
       case 'title': {
         // Scores in the title's line belong to the expand button: badges below the title (wide) or dots behind it.
-        const withScores = line.includes('scores');
+        const shown = lineScores(line);
+        const withScores = shown.length > 0;
         return <button key="title" type="button" {...selecting ? { 'aria-pressed': selected } : { 'aria-expanded': expanded, 'aria-controls': panelId }} onClick={() => selecting ? onSelect(article, !selected) : onToggle(article.id)}
           className="block min-h-11 min-w-0 flex-1 basis-full cursor-pointer pb-2 text-left sm:min-h-8 sm:pb-0">
           <span className={`mt-0.5 block break-words text-[0.98rem] leading-snug sm:mt-1 ${article.isRead ? 'font-normal text-slate-500' : 'font-semibold text-slate-900'}`}>
             <span id={titleId}>{title}</span>
-            {withScores && !wide && <>{' '}<ArticleScores dots scores={scores} definitions={definitions} thresholds={thresholds} unavailable={scoresUnavailable} /></>}
+            {withScores && !wide && <>{' '}<ArticleScores dots scores={scores} definitions={shown} all={definitions} thresholds={thresholds} unavailable={scoresUnavailable} /></>}
           </span>
           {withScores && wide && <span className="mt-2 flex flex-wrap items-center gap-1.5">
-            <ArticleScores scores={scores} definitions={definitions} thresholds={thresholds} unavailable={scoresUnavailable} />
+            <ArticleScores scores={scores} definitions={shown} all={definitions} thresholds={thresholds} unavailable={scoresUnavailable} />
           </span>}
         </button>;
       }
       case 'scores':
         if (line.includes('title')) return null;
         return <span key="scores" className="flex flex-wrap items-center gap-1.5"><ArticleScores scores={scores} definitions={definitions} thresholds={thresholds} unavailable={scoresUnavailable} /></span>;
+      default: {
+        // One score on its own (`score:<id>`); in the title's line it is shown with the title.
+        if (!isScoreItem(id) || line.includes('title')) return null;
+        const definition = definitions.find(item => scoreItem(item.id) === id);
+        return definition ? <span key={id} className="flex items-center"><ArticleScores scores={scores} definitions={[definition]} all={definitions} thresholds={thresholds} unavailable={scoresUnavailable} /></span> : null;
+      }
       case 'source':
         if (!wide) return <span key="source" className="inline-flex min-w-0 items-center gap-1.5 font-medium text-slate-600"><SourceIcon key={sourceIcon ?? ''} src={sourceIcon} /><span className="min-w-0 truncate">{sourceName}</span></span>;
         return article.sourceId ? <button key="source" type="button" aria-label={`Nach Quelle filtern: ${sourceName}`} aria-pressed={sourceSelected} title={sourceSelected ? 'Quellenfilter entfernen' : 'Nach dieser Quelle filtern'} disabled={!online}

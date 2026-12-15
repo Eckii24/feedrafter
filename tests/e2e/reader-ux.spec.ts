@@ -930,7 +930,7 @@ test('score colours: five levels and their colours from the settings, inverted p
   await expect(facts(/Hoher Wert/)).toHaveClass(/score-level-2/);
   await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--score-2'))).toBe('#3355ff');
   // A score where less is better turns the scale around.
-  await page.route('**/api/v1/scores', route => route.fulfill({ json: { items: scoreDefinitions.map(score => score.id === uuid(101) ? { ...score, invertColors: true } : score) } }));
+  await page.route('**/api/v1/scores', route => route.fulfill({ json: { items: scoreDefinitions.map(score => score.id === uuid(101) ? { ...score, lowerIsBetter: true } : score) } }));
   await page.reload();
   await expect(facts(/Niedriger Wert/)).toHaveClass(/score-level-4/);
   await expect(facts(/Hoher Wert/)).toHaveClass(/score-level-2/);

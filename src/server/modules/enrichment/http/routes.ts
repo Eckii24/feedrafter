@@ -11,6 +11,7 @@ const scoreResultItem = { type: 'object', additionalProperties: false, required:
   scoreTargetId: uuid, name: { type: 'string' }, active: { type: 'boolean' }, deleted: { type: 'boolean' },
   value: { type: ['number', 'null'] }, calculatedAt: nullableString, contentRevision: { type: ['integer', 'null'] }, assignmentRevision: { type: ['integer', 'null'] },
   model: nullableString, tagsUnavailable: { type: ['boolean', 'null'] },
+  kind: { enum: ['model', 'composite'], description: 'composite: the total (Gesamtwert)' }, provisional: { type: 'boolean', description: 'Total only: a weighted score is still being calculated' },
   stale: { type: ['boolean', 'null'] }, condensed: { type: ['boolean', 'null'] }, limited: { type: ['boolean', 'null'] },
   latestTask: { anyOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, required: ['generation', 'state', 'errorCode'], properties: { generation: { type: 'integer' }, state: { type: 'string' }, errorCode: nullableString } }] },
 } } as const;

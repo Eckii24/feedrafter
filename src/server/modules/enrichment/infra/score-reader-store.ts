@@ -5,7 +5,7 @@ import { scoreInputSnapshotSchema } from '../../../../shared/score-input-snapsho
 interface Row {
   article_id: string; score_target_id: string | null; name: string | null; active: boolean | null; deleted_at: Date | null;
   value: number | null; calculated_at: Date | null; content_revision: number | null; assignment_revision: number | null;
-  current_content_revision: number; current_assignment_revision: number; condensed: boolean | null; limited: boolean | null; model: string | null; tags_unavailable: boolean | null;
+  current_content_revision: number; current_assignment_revision: number; condensed: boolean | null; limited: boolean | null; model: string | null; tags_unavailable: boolean | null; kind: string | null; provisional: boolean | null;
   input_snapshot?: unknown;
   generation: number | null; state: string | null; error_code: string | null;
 }
@@ -26,7 +26,7 @@ export class ScoreReaderStore {
         where article_id = any($1::uuid[]) and action = 'scores' and score_target_id is not null
         order by article_id, score_target_id, generation desc, created_at desc, id desc
       )
-      select a.id article_id, d.id score_target_id, d.name, d.active, d.deleted_at,
+      select a.id article_id, d.id score_target_id, d.name, d.active, d.deleted_at, d.kind, s.provisional,
         s.value, s.calculated_at, s.content_revision, s.assignment_revision, s.condensed, s.limited, s.model, s.tags_unavailable,
         ${includeInputs ? 's.input_snapshot,' : ''}
         a.content_revision current_content_revision, a.assignment_revision current_assignment_revision,
@@ -43,7 +43,7 @@ export class ScoreReaderStore {
       group.push(row); grouped.set(row.article_id, group);
     }
     return [...grouped].map(([articleId, group]) => ({ articleId, items: group.filter(row => row.score_target_id !== null).map(row => ({
-      scoreTargetId: row.score_target_id!, name: row.name!, active: row.active!, deleted: row.deleted_at !== null,
+      scoreTargetId: row.score_target_id!, name: row.name!, active: row.active!, deleted: row.deleted_at !== null, kind: row.kind === 'composite' ? 'composite' as const : 'model' as const, provisional: row.provisional ?? false,
       value: row.value, calculatedAt: row.calculated_at?.toISOString() ?? null,
       contentRevision: row.content_revision, assignmentRevision: row.assignment_revision,
       stale: row.value === null ? null : row.content_revision !== row.current_content_revision || row.assignment_revision !== row.current_assignment_revision,

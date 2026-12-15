@@ -8,3 +8,4 @@ export type { CategoryCandidate, CategoryOrigin, CategoryPublication, TagCandida
 export { sourceIconUrl } from './infra/source-defaults-store.js';
 export { startTagCleanup } from './infra/tag-cleanup.js';
 export { readTagPolicy } from './infra/tag-policy-store.js';
+export { recomputeComposite, recomputeCompositeSql, summaryWanted as compositeSummaryWanted, type CompositeResult } from './infra/composite-score.js';

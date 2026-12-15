@@ -11,7 +11,7 @@ export const commonResponses = { 400: errorSchema, 403: errorSchema, 404: errorS
 export const nullableString = { type: ['string', 'null'] };
 export const okResponse = { type: 'object', required: ['ok'], properties: { ok: { const: true } } } as const;
 export const scoreTextFields = { name: 200, description: 2000, prompt: 10000 } as const;
-export const scoreBooleanFields = ['active', 'includeTitle', 'includeContent', 'includeCategory', 'includeTagWeights', 'includeSourceWeight', 'includeCategoryWeight', 'invertColors'] as const;
+export const scoreBooleanFields = ['active', 'includeTitle', 'includeContent', 'includeCategory', 'includeTagWeights', 'includeSourceWeight', 'includeCategoryWeight', 'lowerIsBetter'] as const;
 export const runSchema = { type: 'object', required: ['id', 'contextId', 'status', 'phase', 'fetchedCount', 'confirmedCount', 'pendingCount', 'startedAt', 'endedAt', 'errorCode'], properties: {
   id: uuid, contextId: uuid, status: { type: 'string' }, phase: { type: 'string' }, fetchedCount: { type: 'integer' }, confirmedCount: { type: 'integer' }, pendingCount: { type: 'integer' }, startedAt: { type: 'string' }, endedAt: nullableString, errorCode: nullableString,
 } } as const;

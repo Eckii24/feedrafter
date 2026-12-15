@@ -1,9 +1,24 @@
 export type ScoreContext = { includeTitle: boolean; includeContent: boolean; includeCategory: boolean; includeTagWeights: boolean; includeSourceWeight: boolean; includeCategoryWeight: boolean };
 /** `autoSummaryMinScore`: a new result at or above it requests a summary when the article has none; null disables that. */
 export type ScoreDefinitionInput = ScoreContext & { name: string; description: string; prompt: string; active: boolean; autoSummaryMinScore: number | null;
-  /** Display only: colour high values red (a score where less is better). Optional, false when absent. */
-  invertColors?: boolean };
-export type ScoreDefinition = ScoreDefinitionInput & { id: string; deletedAt: Date | null };
+  /** Lower is better: high values coloured red, and the total counts 100 − value. Optional, false when absent. */
+  lowerIsBetter?: boolean;
+  /** Share in the total, 0–5 (0 leaves it out). Optional, 1 when absent. */
+  weight?: number };
+/** `model`: rated by a model with the prompt; `composite`: the total (Gesamtwert), computed from the model scores. */
+export type ScoreKind = 'model' | 'composite';
+export type ScoreDefinition = ScoreDefinitionInput & { id: string; kind: ScoreKind; deletedAt: Date | null };
+export const MAX_SCORE_WEIGHT = 5;
+
+/** Total of model scores: weighted mean, lower-is-better ones as 100 − value; null without any weighted value. */
+export function compositeValue(parts: readonly { value: number | null; weight: number; lowerIsBetter: boolean }[]): number | null {
+  let sum = 0, weights = 0;
+  for (const part of parts) {
+    if (part.value === null || !(part.weight > 0)) continue;
+    sum += part.weight * (part.lowerIsBetter ? 100 - part.value : part.value); weights += part.weight;
+  }
+  return weights > 0 ? Math.min(100, Math.max(0, sum / weights)) : null;
+}
 export type ArticleScore = { articleId: string; scoreId: string; value: number; calculatedAt: Date; contentRevision: number; assignmentRevision: number; condensed: boolean; limited: boolean };
 
 export function validateScore(value: unknown): number {
@@ -14,7 +29,8 @@ export function validateScore(value: unknown): number {
 export function validateScoreDefinition(input: ScoreDefinitionInput): ScoreDefinitionInput {
   if (!input || typeof input.name !== "string" || !input.name.trim() || typeof input.prompt !== "string" || !input.prompt.trim() || typeof input.description !== "string" || [input.active, input.includeTitle, input.includeContent, input.includeCategory, input.includeTagWeights, input.includeSourceWeight, input.includeCategoryWeight].some(value => typeof value !== "boolean")) throw new RangeError("invalid score definition");
   if (input.autoSummaryMinScore !== null) validateScore(input.autoSummaryMinScore);
-  if (input.invertColors !== undefined && typeof input.invertColors !== 'boolean') throw new RangeError("invalid score definition");
+  if (input.lowerIsBetter !== undefined && typeof input.lowerIsBetter !== 'boolean') throw new RangeError("invalid score definition");
+  if (input.weight !== undefined && (typeof input.weight !== 'number' || !Number.isFinite(input.weight) || input.weight < 0 || input.weight > MAX_SCORE_WEIGHT)) throw new RangeError("invalid score definition");
   return input;
 }
 

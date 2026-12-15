@@ -10,7 +10,9 @@ import type { TagRef } from '../../lib/TagPicker';
 export { defaultFilters, filterApplied, sameFilters, toggleFilters, type Filters, type OnFilter, type ReaderView } from './filters';
 
 export type Source = { id: string; title: string | null; iconUrl: string | null };
-export type ScoreOption = { id: string; name: string; active: boolean; deletedAt: string | null; invertColors?: boolean };
+export type ScoreOption = { id: string; name: string; active: boolean; deletedAt: string | null; lowerIsBetter?: boolean; weight?: number;
+  /** `composite`: the total (Gesamtwert), shown as Σ. */
+  kind?: 'model' | 'composite' };
 export const pageSize = 30;
 
 /**

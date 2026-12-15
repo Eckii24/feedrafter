@@ -350,8 +350,8 @@ describe('score colours', () => {
     }
     expect((await inject('GET', '/api/v1/settings/score-colors')).json()).toEqual({ thresholds: [20, 40, 60, 80], colors: ['#fb2c36', '#ff8904', '#ffba00', '#7ccf00', '#00bc7d'] });
     const created = await inject('POST', '/api/v1/scores', { name: `inv-${randomUUID()}`, description: 'd', prompt: 'p', active: true, includeTitle: true, includeContent: true, includeCategory: true, includeTagWeights: false, includeSourceWeight: false });
-    expect(created.json()).toMatchObject({ invertColors: false });
-    expect((await inject('PATCH', `/api/v1/scores/${created.json().id}`, { invertColors: true })).json()).toMatchObject({ invertColors: true });
+    expect(created.json()).toMatchObject({ lowerIsBetter: false, weight: 1, kind: 'model' });
+    expect((await inject('PATCH', `/api/v1/scores/${created.json().id}`, { lowerIsBetter: true, weight: 2 })).json()).toMatchObject({ lowerIsBetter: true, weight: 2 });
   });
 
   it('stores five #rrggbb colours in lower case; without colours the stored ones stay', async () => {
@@ -467,7 +467,9 @@ describe('reader views', () => {
     const views = await list();
     expect(views.map(view => view.name)).toEqual(['Ungelesen', 'Später', 'Alle', 'Gelesen', '★ Favoriten']);
     expect(views.map(view => view.filters.read)).toEqual(['unread', 'unread', 'all', 'read', 'favorites']);
-    expect(views[0]!.filters).toEqual({ ...filters, bookmark: 'without' });
+    // The start list sorts by the total (migration 0048).
+    const total = (await inject('GET', '/api/v1/scores')).json().items.find((item: { kind: string }) => item.kind === 'composite').id as string;
+    expect(views[0]!.filters).toEqual({ ...filters, bookmark: 'without', sort: 'score', scoreId: total });
     expect(views[1]!.filters).toEqual({ ...filters, group: '', groupScoreId: '', bookmark: 'with' });
   });
 

@@ -1,4 +1,5 @@
 import { accessSync, constants, lstatSync } from 'node:fs';
+import { startCompositeSweep } from './infra/composite-sweep.js';
 import type pg from 'pg';
 import type { PgBoss } from 'pg-boss';
 import { servedModels } from '../../../shared/model-settings.js';
@@ -111,9 +112,10 @@ export async function startLocalProcessing(deps: { db: Database; pool: pg.Pool; 
       const explicit = startExplicitPreparationWorker({ db, boss, web, classifier: quality });
       const summaries = summaryEnabled ? startSummaryWorker(db, ai, () => summaryPolicy) : undefined;
       const formatting = formattingEnabled ? startFormattingWorker(db, ai, () => formattingPolicy, summaryEnabled ? new SummaryRequests(db) : undefined) : undefined;
+      const totals = startCompositeSweep(db, pool, summaryEnabled ? new SummaryRequests(db) : undefined);
       return {
         async close() {
-          try { await formatting?.close(); await summaries?.close(); await explicit.close(); await sweeper.close(); await automatic.close(); }
+          try { await totals.close(); await formatting?.close(); await summaries?.close(); await explicit.close(); await sweeper.close(); await automatic.close(); }
           finally { try { await articles.close(); } finally { await scores.close(); } }
         },
       };

@@ -100,9 +100,10 @@ describe("D2 enrichment migration", () => {
     const labels = await database.pool.query("select label from categories order by id");
     expect(labels.rows.map(r => r.label)).toEqual(['Nicht zugeordnet', 'KI & Agenten', 'Softwarearchitektur & Engineering', 'Entwicklerwerkzeuge & Plattformen', 'Homelab, DevOps & Smart Home', 'Produktivität & Wissensmanagement', 'Haus & Wohnen', 'Gesundheit & Fitness', 'Hobbys & Allgemeinwissen']);
     const scores = await database.pool.query("select name, prompt, include_title, include_content, include_category, include_tag_weights, include_source_weight from score_definitions order by id");
-    expect(scores.rows.map(r => r.name)).toEqual(['Hype', 'Facts', 'Signal', 'Persönliche Relevanz']);
+    // The total (Gesamtwert, migration 0048) is computed and has no prompt of its own.
+    expect(scores.rows.map(r => r.name).filter(name => name !== 'Gesamtwert')).toEqual(['Hype', 'Facts', 'Signal', 'Persönliche Relevanz']);
     const spec = await readFile("docs/dev-agentic-news-reader-spec.md", "utf8");
-    for (const row of scores.rows) {
+    for (const row of scores.rows.filter(r => r.name !== 'Gesamtwert')) {
       expect(spec).toContain(`„${row.prompt}“`);
       expect([row.include_title, row.include_content, row.include_category]).toEqual([true, true, true]);
       expect([row.include_tag_weights, row.include_source_weight]).toEqual([row.name === 'Persönliche Relevanz', row.name === 'Persönliche Relevanz']);
@@ -117,7 +118,7 @@ describe("D2 enrichment migration", () => {
     expect((await database.pool.query("select label from categories where id=$1", [fallback])).rows[0].label).toBe('edited category');
     expect((await database.pool.query("select prompt from score_definitions where id=$1", [score])).rows[0].prompt).toBe('edited prompt');
     expect((await database.pool.query("select provider, model from model_roles where role='category'")).rows[0]).toEqual({ provider: 'other', model: 'edited' });
-    expect((await database.pool.query("select count(*)::int n from score_definitions")).rows[0].n).toBe(4);
+    expect((await database.pool.query("select count(*)::int n from score_definitions where kind = 'model'")).rows[0].n).toBe(4);
   });
 
   it("protects fallback and retains archived categories", async () => {
@@ -193,7 +194,7 @@ describe("D2 enrichment migration", () => {
     expect((await store.listScoreDefinitions()).find(s => s.id === definition.id)?.prompt).toBe('edited');
     expect((await store.listScoreCategoryPrompts()).find(p => p.scoreId === definition.id)?.prompt).toBe('override');
     await store.deleteScoreCategoryPrompt(definition.id, '00000000-0000-4000-8000-000000000003');
-    expect((await store.deleteScoreDefinition(definition.id, new Date('2026-01-01Z')))?.active).toBe(false);
+    expect((await store.deleteScoreDefinition(definition.id, new Date('2026-01-01Z')) as { active: boolean } | null)?.active).toBe(false);
     await store.saveModelRole({ role: 'summary', primary: { provider: 'p', model: 'm' }, fallback: null });
     expect((await store.listModelRoles()).find(r => r.role === 'summary')).toMatchObject({ provider: 'p', model: 'm', fallbackProvider: null });
   });

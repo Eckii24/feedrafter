@@ -337,6 +337,13 @@
       "when": 1797334333470,
       "tag": "0047_outbox",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797339771209,
+      "tag": "0048_composite_score",
+      "breakpoints": true
     }
   ]
 }

@@ -43,8 +43,9 @@ describe('context persistence', () => {
       expect(await ready()).toBe(200);
       const legacy = (await db.pool.query('select id,article_id,content_revision,ordinal,start_offset,end_offset,text from content_chunks')).rows;
       expect(legacy).toEqual(before[0]!.rows);
-      // 0012 adds provenance columns and 0030 the input snapshot, with neutral defaults; existing values are untouched.
-      expect((await db.pool.query('select * from article_scores')).rows).toEqual(before[1]!.rows.map(row => ({ ...row, model: null, tags_unavailable: false, input_snapshot: null })));
+      // 0012 adds provenance columns, 0030 the input snapshot and 0048 `provisional`, with neutral defaults; existing values
+      // are untouched. 0048 also adds the total (Gesamtwert) as its own rows.
+      expect((await db.pool.query("select s.* from article_scores s join score_definitions d on d.id = s.score_id where d.kind = 'model'")).rows).toEqual(before[1]!.rows.map(row => ({ ...row, model: null, tags_unavailable: false, input_snapshot: null, provisional: false })));
       expect((await db.pool.query('select * from processing_tasks')).rows).toEqual(before[2]!.rows);
       expect(await new ContentStore(db.db).listChunks(fixture.article, 1)).toHaveLength(1);
       await expect(db.pool.query("insert into content_chunks(article_id,content_revision,ordinal,start_offset,end_offset,text) values ($1,1,0,0,3,'abc')", [fixture.article])).rejects.toThrow();

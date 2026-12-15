@@ -4,7 +4,12 @@
  */
 export const layoutInfos = ['title', 'source', 'date', 'category', 'scores', 'summaryChip', 'feedbackChip', 'states'] as const;
 export const layoutActions = ['read', 'favorite', 'outbox', 'bookmark', 'summarize', 'original', 'vote', 'reevaluate', 'recategorize', 'retag'] as const;
-export type LayoutInfo = typeof layoutInfos[number];
+/** One score's chip on its own (`score:<definition id>`), besides `scores` for all of them. */
+export type ScoreItem = `score:${string}`;
+export type LayoutInfo = typeof layoutInfos[number] | ScoreItem;
+const scoreItemPattern = /^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const isScoreItem = (value: unknown): value is ScoreItem => typeof value === 'string' && scoreItemPattern.test(value);
+export const scoreItem = (definitionId: string): ScoreItem => `score:${definitionId.toLowerCase()}`;
 export type LayoutAction = typeof layoutActions[number];
 export const menuSeparator = '|' as const;
 export type MenuItem = LayoutAction | typeof menuSeparator;
@@ -27,7 +32,7 @@ export const defaultListLayout: ListLayout = {
 };
 
 const MAX_SEPARATORS = 10;
-const isInfo = (value: unknown): value is LayoutInfo => typeof value === 'string' && (layoutInfos as readonly string[]).includes(value);
+const isInfo = (value: unknown): value is LayoutInfo => typeof value === 'string' && ((layoutInfos as readonly string[]).includes(value) || isScoreItem(value));
 const isAction = (value: unknown): value is LayoutAction => typeof value === 'string' && (layoutActions as readonly string[]).includes(value);
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value.slice(0, 50) : [];
 
@@ -75,9 +80,9 @@ export function sameListLayout(a: ListLayout | null, b: ListLayout | null): bool
   return layoutDevices.every(device => !!a[device] && !!b[device] && key(a[device]) === key(b[device]) && Object.keys(b[device]).length === 4);
 }
 
-/** German names for the editor. */
-export const layoutItemText: Record<LayoutInfo | LayoutAction, string> = {
-  title: 'Titel', source: 'Quelle', date: 'Datum', category: 'Kategorie', scores: 'Bewertungen', summaryChip: 'Hinweis „Zusammenfassung“',
+/** German names for the editor (score items are named after their score). */
+export const layoutItemText: Record<typeof layoutInfos[number] | LayoutAction, string> = {
+  title: 'Titel', source: 'Quelle', date: 'Datum', category: 'Kategorie', scores: 'Alle Bewertungen', summaryChip: 'Hinweis „Zusammenfassung“',
   feedbackChip: 'Hinweis „Feedback“', states: 'Status-Symbole (Zusammenfassung, Favorit, Weitergeben, Lesezeichen)',
   read: 'Gelesen/ungelesen', favorite: 'Favorit', outbox: 'Weitergeben', bookmark: 'Lesezeichen', summarize: 'Zusammenfassung anfordern',
   original: 'Original öffnen', vote: 'Artikel bewerten (👍/👎)', reevaluate: 'Bewertungen neu berechnen', recategorize: 'Kategorie neu berechnen', retag: 'Schlagwörter neu berechnen',

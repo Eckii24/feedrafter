@@ -18,11 +18,11 @@ import { defineReadOperation, noInput, type ReadOperation } from '../../../kerne
 const catalogLabel = { type: 'string', description: 'After normalization, 1–200 characters; must not contain NUL.' } as const;
 const catalogCreateBody = { type: 'object', additionalProperties: false, required: ['label'], properties: { label: catalogLabel } } as const;
 const catalogPatchBody = { oneOf: [catalogCreateBody, { type: 'object', additionalProperties: false, required: ['archived'], properties: { archived: { const: true } } }] } as const;
-const scoreProperties = { name: { type: 'string', minLength: 1, maxLength: 200, pattern: '\\S' }, description: { type: 'string', minLength: 1, maxLength: 2000, pattern: '\\S' }, prompt: { type: 'string', minLength: 1, maxLength: 10000, pattern: '\\S' }, autoSummaryMinScore: { type: ['number', 'null'], minimum: 0, maximum: 100 }, ...Object.fromEntries(scoreBooleanFields.map(key => [key, { type: 'boolean' }])) };
-// autoSummaryMinScore (null), includeCategoryWeight and invertColors (false) are optional on creation so clients written before them keep working.
-const scoreBody = { type: 'object', additionalProperties: false, required: Object.keys(scoreProperties).filter(key => !['autoSummaryMinScore', 'includeCategoryWeight', 'invertColors'].includes(key)), properties: scoreProperties };
+const scoreProperties = { name: { type: 'string', minLength: 1, maxLength: 200, pattern: '\\S' }, description: { type: 'string', minLength: 1, maxLength: 2000, pattern: '\\S' }, prompt: { type: 'string', minLength: 1, maxLength: 10000, pattern: '\\S' }, autoSummaryMinScore: { type: ['number', 'null'], minimum: 0, maximum: 100 }, weight: { type: 'number', minimum: 0, maximum: 5, description: 'Share in the total (Gesamtwert); 0 leaves it out' }, ...Object.fromEntries(scoreBooleanFields.map(key => [key, { type: 'boolean' }])) };
+// autoSummaryMinScore (null), includeCategoryWeight and lowerIsBetter (false) and weight (1) are optional on creation so clients written before them keep working.
+const scoreBody = { type: 'object', additionalProperties: false, required: Object.keys(scoreProperties).filter(key => !['autoSummaryMinScore', 'includeCategoryWeight', 'lowerIsBetter', 'weight'].includes(key)), properties: scoreProperties };
 const scorePatchBody = { type: 'object', additionalProperties: false, minProperties: 1, properties: scoreProperties };
-const scoreRecord = { type: 'object', required: ['id', ...Object.keys(scoreProperties), 'deletedAt'], properties: { id: uuid, ...scoreProperties, name: { type: 'string' }, description: { type: 'string' }, prompt: { type: 'string' }, deletedAt: nullableString } };
+const scoreRecord = { type: 'object', required: ['id', 'kind', ...Object.keys(scoreProperties), 'deletedAt'], properties: { id: uuid, kind: { enum: ['model', 'composite'], description: 'composite: the total (Gesamtwert), computed from the model scores; it has no prompt of its own' }, ...scoreProperties, name: { type: 'string' }, description: { type: 'string' }, prompt: { type: 'string' }, deletedAt: nullableString } };
 const catalogRecord = (kind: 'categories' | 'tags') => ({ type: 'object', required: kind === 'tags' ? ['id', 'label', 'key', 'archivedAt'] : ['id', 'label', 'archivedAt'], properties: { id: uuid, label: { type: 'string' }, ...(kind === 'tags' ? { key: { type: 'string' } } : {}), archivedAt: nullableString } });
 const catalogRefSchema = { type: 'object', required: ['id', 'label', 'archivedAt'], properties: { id: uuid, label: { type: 'string' }, archivedAt: nullableString } } as const;
 const sourceDefaultsItemSchema = { type: 'object', required: ['id', 'title', 'iconUrl', 'articleCount', 'unreadCount', 'defaultCategory', 'defaultTags', 'manualOffset'], properties: { id: uuid, title: nullableString, iconUrl: nullableString, articleCount: { type: 'integer' }, unreadCount: { type: 'integer' }, defaultCategory: { oneOf: [{ type: 'null' }, catalogRefSchema] }, defaultTags: { type: 'array', maxItems: MAX_SOURCE_DEFAULT_TAGS, items: catalogRefSchema }, manualOffset: { type: 'number' } } } as const;
@@ -73,7 +73,7 @@ export function registerCatalogRoutes(app: FastifyInstance, deps: CatalogRouteDe
     input: noInput, output: Type.Unsafe<{ items: Awaited<ReturnType<CatalogStore['listScoreDefinitions']>> }>({ type: 'object', required: ['items'], properties: { items: { type: 'array', items: scoreRecord } } }),
   }, async () => ({ items: await catalog.listScoreDefinitions() }));
   bindReadOperation(app, '/api/v1/scores', 'none', listScores, scoreErrors);
-  app.post<{ Body: Omit<ScoreDefinitionInput, 'autoSummaryMinScore' | 'includeCategoryWeight'> & { autoSummaryMinScore?: number | null; includeCategoryWeight?: boolean } }>('/api/v1/scores', { schema: { body: scoreBody, response: { 201: scoreRecord, ...scoreErrors } } }, async (request, reply) => reply.code(201).send(await catalog.createScoreDefinition({ ...request.body, autoSummaryMinScore: request.body.autoSummaryMinScore ?? null, includeCategoryWeight: request.body.includeCategoryWeight ?? false, invertColors: request.body.invertColors ?? false })));
+  app.post<{ Body: Omit<ScoreDefinitionInput, 'autoSummaryMinScore' | 'includeCategoryWeight'> & { autoSummaryMinScore?: number | null; includeCategoryWeight?: boolean } }>('/api/v1/scores', { schema: { body: scoreBody, response: { 201: scoreRecord, ...scoreErrors } } }, async (request, reply) => reply.code(201).send(await catalog.createScoreDefinition({ ...request.body, autoSummaryMinScore: request.body.autoSummaryMinScore ?? null, includeCategoryWeight: request.body.includeCategoryWeight ?? false, lowerIsBetter: request.body.lowerIsBetter ?? false, weight: request.body.weight ?? 1 })));
   // Static path before the :id routes. The display order of the scores that are not deleted.
   app.put<{ Body: { ids: string[] } }>('/api/v1/scores/order', { schema: { body: { type: 'object', additionalProperties: false, required: ['ids'], properties: { ids: { type: 'array', maxItems: 500, items: uuid } } }, response: { 200: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: scoreRecord } } }, ...scoreErrors } } }, async (request, reply) => {
     const items = await catalog.reorderScoreDefinitions(request.body.ids);
@@ -81,6 +81,7 @@ export function registerCatalogRoutes(app: FastifyInstance, deps: CatalogRouteDe
   });
   app.patch<{ Params: { id: string }; Body: Partial<ScoreDefinitionInput> }>('/api/v1/scores/:id', { schema: { params: idParams, body: scorePatchBody, response: { 200: scoreRecord, ...scoreErrors } } }, async (request, reply) => {
     const row = await catalog.updateScoreDefinition(request.params.id, request.body);
+    if (row === 'composite_fixed') return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'The total takes only name, description, active and autoSummaryMinScore', requestId: request.id } });
     if (row) return row;
     const existing = (await catalog.listScoreDefinitions()).find(item => item.id === request.params.id.toLowerCase());
     return existing ? reply.code(409).send({ error: { code: 'DELETED', message: 'Score definition is deleted', requestId: request.id } }) : reply.code(404).send(notFound(request.id));
@@ -89,6 +90,7 @@ export function registerCatalogRoutes(app: FastifyInstance, deps: CatalogRouteDe
   // Document the JSON object clients send without narrowing the existing accepted JSON bodies.
   app.delete<{ Params: { id: string } }>('/api/v1/scores/:id', { schema: scoreDeleteSchema, config: { swaggerTransform: ({ url, schema }) => ({ url, schema: { ...schema, body: { type: 'object' } } }) } }, async (request, reply) => {
     const row = await catalog.deleteScoreDefinition(request.params.id, new Date());
+    if (row === 'composite') return reply.code(409).send({ error: { code: 'COMPOSITE', message: 'The total cannot be deleted; deactivate it instead', requestId: request.id } });
     return row ?? reply.code(404).send(notFound(request.id));
   });
   const overrideRecord = { type: 'object', required: ['scoreId', 'categoryId', 'prompt'], properties: { scoreId: uuid, categoryId: uuid, prompt: { type: 'string' } } };

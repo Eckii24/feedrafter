@@ -47,7 +47,7 @@ describe('usage migration', () => {
       const started = new Date();
       await migrateDatabase(database.pool);
       expect(await ready()).toBe(200);
-      expect((await database.pool.query('select value,input_snapshot from article_scores where article_id=$1', [article])).rows).toEqual([{ value: 42, input_snapshot: null }]);
+      expect((await database.pool.query("select value,input_snapshot from article_scores s join score_definitions d on d.id = s.score_id where article_id=$1 and d.kind = 'model'", [article])).rows).toEqual([{ value: 42, input_snapshot: null }]);
       const after = (await database.pool.query('select * from usage_ledger order by occurred_at')).rows;
       for (let i = 0; i < before.length; i++) {
         const { owner_token, owner_pid, owner_backend_start, settled_at, outcome_code, task_id, turn_id, cost_usd, tokens_source, cost_source, ...oldColumns } = after[i];
@@ -70,8 +70,8 @@ describe('usage migration', () => {
       expect(migratedCategories.map(row => { const copy = { ...row }; delete copy.manual_offset; return copy; })).toEqual(categories);
       expect((await database.pool.query('select count(*)::int as n from category_votes')).rows[0].n).toBe(0);
       // 0012 adds descriptive levels; existing prompts and fields stay unchanged.
-      const migratedScores = (await database.pool.query('select * from score_definitions order by id')).rows;
-      expect(migratedScores.map(row => { const copy = { ...row }; delete copy.levels; delete copy.auto_summary_min_score; delete copy.include_category_weight; delete copy.invert_colors; delete copy.position; return copy; })).toEqual(scores);
+      const migratedScores = (await database.pool.query("select * from score_definitions where kind = 'model' order by id")).rows;
+      expect(migratedScores.map(row => { const copy = { ...row }; delete copy.levels; delete copy.auto_summary_min_score; delete copy.include_category_weight; delete copy.invert_colors; delete copy.position; delete copy.weight; delete copy.kind; return copy; })).toEqual(scores);
       expect(migratedScores.every(row => Array.isArray(row.levels) && row.levels.length === 5)).toBe(true);
       // 0018 adds the automatic summary threshold; existing definitions keep it off.
       expect(migratedScores.every(row => row.auto_summary_min_score === null)).toBe(true);
@@ -143,10 +143,10 @@ describe('usage migration', () => {
     const other = await createUsageDatabase();
     try {
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(48);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(49);
       expect((await other.pool.query("select column_name from information_schema.columns where table_name='usage_ledger' and column_name='owner_token'")).rowCount).toBe(1);
       await migrateDatabase(other.pool);
-      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(48);
+      expect((await other.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(49);
     } finally { await other.dispose(); }
   }, 30000);
 });

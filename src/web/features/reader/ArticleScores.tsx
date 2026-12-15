@@ -5,9 +5,11 @@ import { formatScore } from './formatScore';
 import type { ScoreThresholds } from '../../../shared/grouping';
 import { stateText } from '../../lib/labels';
 import { badgeTone, dotTone } from './score-colors';
+import { compositeBreakdown, type ScoreDefinitionView, type ListScoreResult } from './composite-breakdown';
+export { compositeBreakdown, type ListScoreResult } from './composite-breakdown';
 
-type Definition = { id: string; name: string; invertColors?: boolean };
-export type ListScoreResult = { scoreTargetId: string; value: number | null; stale: boolean | null; latestTask: { state: string } | null };
+type Definition = ScoreDefinitionView;
+
 
 const pendingStates = ['queued', 'running', 'retry_wait', 'waiting_dependency'];
 const badge = 'inline-flex max-w-full items-center gap-1 rounded-md px-2 py-0.5 text-xs ring-1';
@@ -18,7 +20,7 @@ function describe(definition: Definition, scores: ListScoreResult[], thresholds:
   const state = result?.latestTask?.state;
   const value = result?.value;
   const stale = value != null && !!result?.stale;
-  if (value != null) return { badge: badgeTone(value, thresholds, definition.invertColors), dot: dotTone(value, thresholds, definition.invertColors), text: `${formatScore(value)}${stale ? ' (veraltet)' : ''}`, stale };
+  if (value != null) return { badge: badgeTone(value, thresholds, definition.lowerIsBetter), dot: dotTone(value, thresholds, definition.lowerIsBetter), text: `${result?.provisional ? '~' : ''}${formatScore(value)}${stale ? ' (veraltet)' : ''}`, stale };
   if (state && pendingStates.includes(state)) return { badge: 'bg-sky-50 text-sky-800 ring-sky-200', dot: 'animate-pulse bg-sky-400', text: 'läuft', stale };
   if (state === 'failed') return { badge: 'bg-slate-50 text-red-800 ring-red-300', dot: 'ring-2 ring-inset ring-red-500', text: 'fehlgeschlagen', stale };
   return { badge: 'bg-slate-50 text-slate-500 ring-slate-200', dot: 'ring-1 ring-inset ring-slate-400', text: state ? stateText(state) : '–', stale };
@@ -30,29 +32,43 @@ function describe(definition: Definition, scores: ListScoreResult[], thresholds:
  * `dots` is the compact form for narrow screens: one coloured dot per score, in the order of the definitions,
  * with name and value as text for assistive technology and as tooltip.
  */
-export function ArticleScores({ scores, definitions, thresholds, unavailable, dots = false }: { scores: ListScoreResult[] | undefined; definitions: Definition[]; thresholds: ScoreThresholds; unavailable: boolean; dots?: boolean }) {
+export function ArticleScores({ scores, definitions, all = definitions, thresholds, unavailable, dots = false }: { scores: ListScoreResult[] | undefined; definitions: Definition[];
+  /** Every active score, for the breakdown of the total; defaults to `definitions`. */
+  all?: Definition[]; thresholds: ScoreThresholds; unavailable: boolean; dots?: boolean }) {
+  /** The total is Σ; its tooltip names the parts. */
+  const label = (definition: Definition) => definition.kind === 'composite' ? 'Σ' : `${definition.name}:`;
+  const tooltip = (definition: Definition, text: string) => {
+    if (definition.kind !== 'composite' || !scores) return `${definition.name}: ${text}`;
+    const breakdown = compositeBreakdown(all, scores);
+    const provisional = scores.find(item => item.scoreTargetId === definition.id)?.provisional;
+    return [`${definition.name}: ${text}${provisional ? ' (vorläufig, Bewertungen laufen noch)' : ''}`, ...(breakdown?.lines ?? [])].join('\n');
+  };
   if (unavailable) return <span className={dots ? 'sr-only' : 'text-xs text-slate-500'}>Bewertungen nicht verfügbar</span>;
   if (!scores) return <span className={dots ? 'sr-only' : 'text-xs text-slate-500'}>Bewertungen laden…</span>;
   if (dots) return <span className="inline-flex items-center gap-1 align-middle">{definitions.map(definition => {
     const { dot, text, stale } = describe(definition, scores, thresholds);
-    return <span key={definition.id} title={`${definition.name}: ${text}`} className={`size-2.5 shrink-0 rounded-full ${dot} ${stale ? 'opacity-45' : ''}`}>
+    return <span key={definition.id} title={tooltip(definition, text)} className={`${definition.kind === 'composite' ? 'size-3 ring-1 ring-slate-700/40' : 'size-2.5'} shrink-0 rounded-full ${dot} ${stale ? 'opacity-45' : ''}`}>
       <span className="sr-only">{definition.name}: {text}</span>
     </span>;
   })}</span>;
   return <span className="flex flex-wrap gap-1.5">{definitions.map(definition => {
     const { badge: tone, text, stale } = describe(definition, scores, thresholds);
-    return <span key={definition.id} className={`${badge} ${tone} ${stale ? 'border border-dashed' : ''}`}><span className="truncate">{definition.name}:</span>{' '}<span className="font-semibold tabular-nums">{text}</span></span>;
+    return <span key={definition.id} title={tooltip(definition, text)} className={`${badge} ${tone} ${stale ? 'border border-dashed' : ''} ${definition.kind === 'composite' ? 'font-semibold' : ''}`}>
+      {definition.kind === 'composite' ? <><span aria-hidden="true">Σ</span><span className="sr-only">{definition.name}:</span></> : <span className="truncate">{label(definition)}</span>}{' '}<span className="font-semibold tabular-nums">{text}</span>
+    </span>;
   })}</span>;
 }
 
-type DetailedScore = ListScoreResult & { name: string; model: string | null; inputSnapshot?: ScoreInputSnapshot | null };
+type DetailedScore = ListScoreResult & { name: string; model: string | null; kind?: 'model' | 'composite'; inputSnapshot?: ScoreInputSnapshot | null };
 const preferenceNumber = new Intl.NumberFormat('de-DE', { maximumSignificantDigits: 3, signDisplay: 'exceptZero' });
 function preferenceText(weight: NonNullable<ScoreInputSnapshot['categoryWeight']> | null) {
   return weight === null ? 'nicht verfügbar' : `${preferenceNumber.format(weight.preference)} (${weight.signals} ${weight.signals === 1 ? 'Signal' : 'Signale'})`;
 }
 
 /** Mounted only when the reader opens the explanation; the list request stays unchanged. */
-export function ArticleScoreExplanations({ articleId, online, token }: { articleId: string; online: boolean; token: number }) {
+export function ArticleScoreExplanations({ articleId, online, token, definitions = [] }: { articleId: string; online: boolean; token: number;
+  /** Active scores with weight and direction, for the breakdown of the total. */
+  definitions?: Definition[] }) {
   const [scores, setScores] = useState<DetailedScore[] | null>();
   useEffect(() => {
     if (!online) return;
@@ -68,10 +84,20 @@ export function ArticleScoreExplanations({ articleId, online, token }: { article
   return <div className="space-y-2 pb-2 pl-6.5 text-sm text-slate-700">
     <p>Das KI-Modell bewertet nach den damaligen Kriterien und den übermittelten Daten. Die Präferenzen sind Hinweise, keine Rechenformel für den Wert.</p>
     <ul className="space-y-2">{scores?.map(score => <li key={score.scoreTargetId}>
-      <h3 className="font-semibold text-slate-900">{score.name}: {formatScore(score.value!)}{score.stale && ' (veraltet)'}</h3>
-      {score.inputSnapshot ? <ScoreInputDetails input={score.inputSnapshot} model={score.model} /> : <p>Für diese Bewertung wurden keine Eingaben gespeichert.</p>}
+      <h3 className="font-semibold text-slate-900">{score.name}: {score.provisional ? '~' : ''}{formatScore(score.value!)}{score.stale && ' (veraltet)'}{score.provisional && ' (vorläufig)'}</h3>
+      {score.kind === 'composite' ? <CompositeDetails breakdown={compositeBreakdown(definitions, scores ?? [])} />
+        : score.inputSnapshot ? <ScoreInputDetails input={score.inputSnapshot} model={score.model} /> : <p>Für diese Bewertung wurden keine Eingaben gespeichert.</p>}
     </li>)}</ul>
   </div>;
+}
+
+/** The total: weighted mean of the scores, lower-is-better ones turned (100 − value). */
+function CompositeDetails({ breakdown }: { breakdown: ReturnType<typeof compositeBreakdown> }) {
+  if (!breakdown) return <p>Keine gewichteten Bewertungen vorhanden.</p>;
+  return <>
+    <p>Gewichteter Mittelwert der Bewertungen:</p>
+    <ul className="list-disc pl-5">{breakdown.lines.map(line => <li key={line} className="break-words">{line}</li>)}</ul>
+  </>;
 }
 
 function ScoreInputDetails({ input, model }: { input: ScoreInputSnapshot; model: string | null }) {

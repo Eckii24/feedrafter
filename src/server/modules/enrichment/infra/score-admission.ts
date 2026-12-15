@@ -39,7 +39,7 @@ export class ScoreAdmission {
       const [hint] = await tx.select().from(processingTasks).where(eq(processingTasks.id, failedTaskId));
       if (!hint || hint.articleId !== articleId.toLowerCase() || hint.action !== 'scores' || !hint.scoreTargetId) return denied;
       const [definition] = await tx.select().from(scoreDefinitions).where(eq(scoreDefinitions.id, hint.scoreTargetId)).for('share');
-      if (!definition || !definition.active || definition.deletedAt) return denied;
+      if (!definition || !definition.active || definition.deletedAt || definition.kind !== 'model') return denied;
       const [article] = await tx.select().from(articles).where(eq(articles.id, articleId)).for('update');
       if (!article) return denied;
       const history = await tx.select().from(processingTasks).where(and(eq(processingTasks.articleId, article.id),
@@ -68,8 +68,9 @@ export class ScoreAdmission {
       const [epoch] = await tx.select({ id: catalogEpoch.id }).from(catalogEpoch)
         .where(eq(catalogEpoch.id, 1)).for('share');
       if (!epoch) throw new Error('Missing catalog epoch');
+      // Model scores only: the total is computed, never rated.
       const targets = await tx.select({ id: scoreDefinitions.id }).from(scoreDefinitions)
-        .where(and(eq(scoreDefinitions.active, true), isNull(scoreDefinitions.deletedAt)))
+        .where(and(eq(scoreDefinitions.active, true), isNull(scoreDefinitions.deletedAt), eq(scoreDefinitions.kind, 'model')))
         .orderBy(scoreDefinitions.id).for('share');
       const [article] = await tx.select({ id: articles.id }).from(articles)
         .where(eq(articles.id, articleId)).for('update');

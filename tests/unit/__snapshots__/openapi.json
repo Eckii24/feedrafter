@@ -825,6 +825,13 @@
                                 "deleted": {
                                   "type": "boolean"
                                 },
+                                "kind": {
+                                  "description": "composite: the total (Gesamtwert)",
+                                  "enum": [
+                                    "model",
+                                    "composite"
+                                  ]
+                                },
                                 "latestTask": {
                                   "additionalProperties": false,
                                   "nullable": true,
@@ -857,6 +864,10 @@
                                 },
                                 "name": {
                                   "type": "string"
+                                },
+                                "provisional": {
+                                  "description": "Total only: a weighted score is still being calculated",
+                                  "type": "boolean"
                                 },
                                 "scoreTargetId": {
                                   "format": "uuid",
@@ -6256,6 +6267,13 @@
                             ],
                             "type": "object"
                           },
+                          "kind": {
+                            "description": "composite: the total (Gesamtwert)",
+                            "enum": [
+                              "model",
+                              "composite"
+                            ]
+                          },
                           "latestTask": {
                             "additionalProperties": false,
                             "nullable": true,
@@ -6288,6 +6306,10 @@
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "provisional": {
+                            "description": "Total only: a weighted score is still being calculated",
+                            "type": "boolean"
                           },
                           "scoreTargetId": {
                             "format": "uuid",
@@ -17618,7 +17640,14 @@
                           "includeTitle": {
                             "type": "boolean"
                           },
-                          "invertColors": {
+                          "kind": {
+                            "description": "composite: the total (Gesamtwert), computed from the model scores; it has no prompt of its own",
+                            "enum": [
+                              "model",
+                              "composite"
+                            ]
+                          },
+                          "lowerIsBetter": {
                             "type": "boolean"
                           },
                           "name": {
@@ -17626,14 +17655,22 @@
                           },
                           "prompt": {
                             "type": "string"
+                          },
+                          "weight": {
+                            "description": "Share in the total (Gesamtwert); 0 leaves it out",
+                            "maximum": 5,
+                            "minimum": 0,
+                            "type": "number"
                           }
                         },
                         "required": [
                           "id",
+                          "kind",
                           "name",
                           "description",
                           "prompt",
                           "autoSummaryMinScore",
+                          "weight",
                           "active",
                           "includeTitle",
                           "includeContent",
@@ -17641,7 +17678,7 @@
                           "includeTagWeights",
                           "includeSourceWeight",
                           "includeCategoryWeight",
-                          "invertColors",
+                          "lowerIsBetter",
                           "deletedAt"
                         ],
                         "type": "object"
@@ -17875,7 +17912,7 @@
                   "includeTitle": {
                     "type": "boolean"
                   },
-                  "invertColors": {
+                  "lowerIsBetter": {
                     "type": "boolean"
                   },
                   "name": {
@@ -17889,6 +17926,12 @@
                     "minLength": 1,
                     "pattern": "\\S",
                     "type": "string"
+                  },
+                  "weight": {
+                    "description": "Share in the total (Gesamtwert); 0 leaves it out",
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "number"
                   }
                 },
                 "required": [
@@ -17952,7 +17995,14 @@
                     "includeTitle": {
                       "type": "boolean"
                     },
-                    "invertColors": {
+                    "kind": {
+                      "description": "composite: the total (Gesamtwert), computed from the model scores; it has no prompt of its own",
+                      "enum": [
+                        "model",
+                        "composite"
+                      ]
+                    },
+                    "lowerIsBetter": {
                       "type": "boolean"
                     },
                     "name": {
@@ -17960,14 +18010,22 @@
                     },
                     "prompt": {
                       "type": "string"
+                    },
+                    "weight": {
+                      "description": "Share in the total (Gesamtwert); 0 leaves it out",
+                      "maximum": 5,
+                      "minimum": 0,
+                      "type": "number"
                     }
                   },
                   "required": [
                     "id",
+                    "kind",
                     "name",
                     "description",
                     "prompt",
                     "autoSummaryMinScore",
+                    "weight",
                     "active",
                     "includeTitle",
                     "includeContent",
@@ -17975,7 +18033,7 @@
                     "includeTagWeights",
                     "includeSourceWeight",
                     "includeCategoryWeight",
-                    "invertColors",
+                    "lowerIsBetter",
                     "deletedAt"
                   ],
                   "type": "object"
@@ -18235,7 +18293,14 @@
                           "includeTitle": {
                             "type": "boolean"
                           },
-                          "invertColors": {
+                          "kind": {
+                            "description": "composite: the total (Gesamtwert), computed from the model scores; it has no prompt of its own",
+                            "enum": [
+                              "model",
+                              "composite"
+                            ]
+                          },
+                          "lowerIsBetter": {
                             "type": "boolean"
                           },
                           "name": {
@@ -18243,14 +18308,22 @@
                           },
                           "prompt": {
                             "type": "string"
+                          },
+                          "weight": {
+                            "description": "Share in the total (Gesamtwert); 0 leaves it out",
+                            "maximum": 5,
+                            "minimum": 0,
+                            "type": "number"
                           }
                         },
                         "required": [
                           "id",
+                          "kind",
                           "name",
                           "description",
                           "prompt",
                           "autoSummaryMinScore",
+                          "weight",
                           "active",
                           "includeTitle",
                           "includeContent",
@@ -18258,7 +18331,7 @@
                           "includeTagWeights",
                           "includeSourceWeight",
                           "includeCategoryWeight",
-                          "invertColors",
+                          "lowerIsBetter",
                           "deletedAt"
                         ],
                         "type": "object"
@@ -18520,7 +18593,14 @@
                     "includeTitle": {
                       "type": "boolean"
                     },
-                    "invertColors": {
+                    "kind": {
+                      "description": "composite: the total (Gesamtwert), computed from the model scores; it has no prompt of its own",
+                      "enum": [
+                        "model",
+                        "composite"
+                      ]
+                    },
+                    "lowerIsBetter": {
                       "type": "boolean"
                     },
                     "name": {
@@ -18528,14 +18608,22 @@
                     },
                     "prompt": {
                       "type": "string"
+                    },
+                    "weight": {
+                      "description": "Share in the total (Gesamtwert); 0 leaves it out",
+                      "maximum": 5,
+                      "minimum": 0,
+                      "type": "number"
                     }
                   },
                   "required": [
                     "id",
+                    "kind",
                     "name",
                     "description",
                     "prompt",
                     "autoSummaryMinScore",
+                    "weight",
                     "active",
                     "includeTitle",
                     "includeContent",
@@ -18543,7 +18631,7 @@
                     "includeTagWeights",
                     "includeSourceWeight",
                     "includeCategoryWeight",
-                    "invertColors",
+                    "lowerIsBetter",
                     "deletedAt"
                   ],
                   "type": "object"
@@ -18781,7 +18869,7 @@
                   "includeTitle": {
                     "type": "boolean"
                   },
-                  "invertColors": {
+                  "lowerIsBetter": {
                     "type": "boolean"
                   },
                   "name": {
@@ -18795,6 +18883,12 @@
                     "minLength": 1,
                     "pattern": "\\S",
                     "type": "string"
+                  },
+                  "weight": {
+                    "description": "Share in the total (Gesamtwert); 0 leaves it out",
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "number"
                   }
                 },
                 "type": "object"
@@ -18847,7 +18941,14 @@
                     "includeTitle": {
                       "type": "boolean"
                     },
-                    "invertColors": {
+                    "kind": {
+                      "description": "composite: the total (Gesamtwert), computed from the model scores; it has no prompt of its own",
+                      "enum": [
+                        "model",
+                        "composite"
+                      ]
+                    },
+                    "lowerIsBetter": {
                       "type": "boolean"
                     },
                     "name": {
@@ -18855,14 +18956,22 @@
                     },
                     "prompt": {
                       "type": "string"
+                    },
+                    "weight": {
+                      "description": "Share in the total (Gesamtwert); 0 leaves it out",
+                      "maximum": 5,
+                      "minimum": 0,
+                      "type": "number"
                     }
                   },
                   "required": [
                     "id",
+                    "kind",
                     "name",
                     "description",
                     "prompt",
                     "autoSummaryMinScore",
+                    "weight",
                     "active",
                     "includeTitle",
                     "includeContent",
@@ -18870,7 +18979,7 @@
                     "includeTagWeights",
                     "includeSourceWeight",
                     "includeCategoryWeight",
-                    "invertColors",
+                    "lowerIsBetter",
                     "deletedAt"
                   ],
                   "type": "object"

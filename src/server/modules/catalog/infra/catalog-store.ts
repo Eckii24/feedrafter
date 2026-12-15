@@ -3,6 +3,7 @@ import { isProcessableContentQuality } from "../domain/content-quality.js";
 import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { validateModelRoleSettings, type ModelRoleSettings } from "../../../../shared/settings.js";
 import { validateScoreDefinition, type ScoreDefinitionInput } from "../../../../shared/scores.js";
+import { recomputeComposite } from "./composite-score.js";
 import { fallbackCategoryId, normalizeTagLabel } from "../../../../shared/taxonomy.js";
 import { articleFingerprint, decodeHandoffReceiptV1, readHandoffReceipt, type ChainMetadataV1, type HandoffReceiptV1 } from "../domain/article-handoff.js";
 import type { Database } from "../../../kernel/db/client.js";
@@ -90,6 +91,8 @@ async function advanceEpoch(tx: Transaction) {
 const changed = <T extends object>(before: T, after: T, keys: readonly (keyof T)[]) => keys.some(key => before[key] !== after[key]);
 // Fields that change what a score task sends or how it is chosen; edits advance the catalog epoch and stale in-flight tasks.
 // autoSummaryMinScore is read at publication time and changes no score input, so it is deliberately absent.
+/** What the total (composite) accepts in a PATCH; the rest belongs to model scores. */
+const compositeFields = new Set(['name', 'description', 'active', 'autoSummaryMinScore']);
 const scoreFields: (keyof ScoreDefinitionInput)[] = ['name', 'description', 'prompt', 'active', 'includeTitle', 'includeContent', 'includeCategory', 'includeTagWeights', 'includeSourceWeight', 'includeCategoryWeight'];
 
 export class CatalogCollision extends Error {}
@@ -391,12 +394,18 @@ export class CatalogStore {
     validateScoreDefinition(input);
     return this.updateScoreDefinition(id, input);
   }
+  /**
+   * The total takes only display fields and its threshold (`composite_fixed` otherwise). Changes to weight, direction
+   * or activity recompute every total in the same transaction.
+   */
   async updateScoreDefinition(id: string, input: Partial<ScoreDefinitionInput>) {
     return this.db.transaction(async tx => {
       await lockEpoch(tx);
       const [before] = await tx.select().from(scoreDefinitions).where(and(eq(scoreDefinitions.id, id), isNull(scoreDefinitions.deletedAt))).for('update');
+      if (before?.kind === 'composite' && Object.keys(input).some(key => !compositeFields.has(key))) return 'composite_fixed' as const;
       const [row] = await tx.update(scoreDefinitions).set(input).where(and(eq(scoreDefinitions.id, id), isNull(scoreDefinitions.deletedAt))).returning();
       if (row && before && changed(before, row, scoreFields)) await advanceEpoch(tx);
+      if (row && before && (before.weight !== row.weight || before.lowerIsBetter !== row.lowerIsBetter || before.active !== row.active)) await tx.execute(recomputeComposite(null));
       return row ?? null;
     });
   }
@@ -406,7 +415,7 @@ export class CatalogStore {
       await lockEpoch(tx);
       // A new score comes last; the epoch lock serializes concurrent creates.
       const [last] = await tx.select({ next: sql<number>`coalesce(max(${scoreDefinitions.position}) + 1, 0)::int` }).from(scoreDefinitions);
-      const [row] = await tx.insert(scoreDefinitions).values({ ...input, position: last?.next ?? 0 }).returning();
+      const [row] = await tx.insert(scoreDefinitions).values({ ...input, kind: 'model', position: last?.next ?? 0 }).returning();
       await advanceEpoch(tx);
       return row!;
     });
@@ -414,8 +423,10 @@ export class CatalogStore {
   async deleteScoreDefinition(id: string, at: Date) {
     return this.db.transaction(async tx => {
       await lockEpoch(tx);
+      const [target] = await tx.select({ kind: scoreDefinitions.kind }).from(scoreDefinitions).where(eq(scoreDefinitions.id, id));
+      if (target?.kind === 'composite') return 'composite' as const;
       const [row] = await tx.update(scoreDefinitions).set({ active: false, deletedAt: at }).where(and(eq(scoreDefinitions.id, id), isNull(scoreDefinitions.deletedAt))).returning();
-      if (row) { await advanceEpoch(tx); return row; }
+      if (row) { await advanceEpoch(tx); await tx.execute(recomputeComposite(null)); return row; }
       const [existing] = await tx.select().from(scoreDefinitions).where(eq(scoreDefinitions.id, id));
       return existing ?? null;
     });

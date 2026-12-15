@@ -1,11 +1,11 @@
-import { layoutActions, layoutInfos, menuSeparator, type DeviceLayout, type LayoutAction, type LayoutInfo, type MenuItem } from '../../../shared/list-layout.js';
+import { isScoreItem, layoutActions, layoutInfos, menuSeparator, type DeviceLayout, type LayoutAction, type LayoutInfo, type MenuItem, type ScoreItem } from '../../../shared/list-layout.js';
 
 /** Where an item can be put: a side of the title, an information line, the menu or nowhere. */
 export type Zone = 'left' | 'line0' | 'line1' | 'line2' | 'right' | 'menu' | 'hidden';
 export const zoneText: Record<Zone, string> = { left: 'Links vom Titel', line0: 'Zeile 1', line1: 'Zeile 2', line2: 'Zeile 3', right: 'Rechts vom Titel', menu: 'Menü „Weitere Aktionen“', hidden: 'Ausgeblendet' };
 export const infoZones: Zone[] = ['line0', 'line1', 'line2', 'hidden'];
 export const actionZones: Zone[] = ['left', 'right', 'menu', 'hidden'];
-export const isInfo = (id: string): id is LayoutInfo => (layoutInfos as readonly string[]).includes(id);
+export const isInfo = (id: string): id is LayoutInfo => (layoutInfos as readonly string[]).includes(id) || isScoreItem(id);
 
 /** Where an item sits in a device layout, and its index there. */
 function locate(layout: DeviceLayout, id: LayoutInfo | LayoutAction): { zone: Zone; index: number } {
@@ -13,9 +13,10 @@ function locate(layout: DeviceLayout, id: LayoutInfo | LayoutAction): { zone: Zo
   for (const zone of ['left', 'right', 'menu'] as const) { const index = (layout[zone] as string[]).indexOf(id); if (index >= 0) return { zone, index }; }
   return { zone: 'hidden', index: -1 };
 }
-export function zoneItems(layout: DeviceLayout, zone: Zone): (string)[] {
+/** `scoreItems`: the single-score items that exist (one per current score); hidden ones are listed with the rest. */
+export function zoneItems(layout: DeviceLayout, zone: Zone, scoreItems: readonly ScoreItem[] = []): (string)[] {
   if (zone.startsWith('line')) return layout.lines[Number(zone.slice(4))]!;
-  if (zone === 'hidden') return [...layoutInfos, ...layoutActions].filter(id => locate(layout, id).zone === 'hidden');
+  if (zone === 'hidden') return [...layoutInfos, ...scoreItems, ...layoutActions].filter(id => locate(layout, id).zone === 'hidden');
   return layout[zone as 'left' | 'right' | 'menu'];
 }
 /** A copy of the layout with one zone's list replaced. */

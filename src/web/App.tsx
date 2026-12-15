@@ -474,7 +474,7 @@ export default function App() {
         {grouping ? <>
           {grouped.error && <p role="alert" className="mt-2 text-sm text-red-800">{grouped.error} {retry}</p>}
           {grouped.groups && visibleGroups.length === 0 && emptyList}
-          {grouped.groups && <GroupedList filters={filters} thresholds={thresholds} invert={!!scoreOptions.active.find(score => score.id === filters.groupScoreId)?.invertColors} groups={grouped.groups} entries={grouped.entries} collapsed={collapsedGroups.collapsed} online={online}
+          {grouped.groups && <GroupedList filters={filters} thresholds={thresholds} invert={!!scoreOptions.active.find(score => score.id === filters.groupScoreId)?.lowerIsBetter} groups={grouped.groups} entries={grouped.entries} collapsed={collapsedGroups.collapsed} online={online}
             onToggle={collapsedGroups.toggle} onLoad={grouped.load} renderRow={(item, group) => row(item, group)} />}
           {grouped.truncated && <p className="mt-2 text-sm text-slate-600">Es gibt mehr Gruppen; angezeigt werden die größten. Grenze die Liste mit Filtern weiter ein, um die übrigen zu sehen.</p>}
         </> : <>
