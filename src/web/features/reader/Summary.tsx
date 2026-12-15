@@ -112,7 +112,7 @@ export function Summary({ state, online }: { state: SummaryState; online: boolea
         {saved.status === 'outdated' && <span className="ml-1 text-xs font-normal text-amber-800">veraltet</span>}
       </summary>
       <div className="space-y-2 pt-1 pl-6.5">
-        <Markdown text={saved.text} />
+        <Markdown text={saved.text} collapsible />
         <p className="text-xs text-slate-500">Erstellt <time dateTime={saved.completedAt}>{new Date(saved.completedAt).toLocaleString('de-DE')}</time>{saved.model && <> · {saved.model}</>}{saved.limitation && <> · Grundlage: {saved.limitation}</>}{saved.status === 'outdated' && <> · Der Artikeltext hat sich seitdem geändert.</>}</p>
       </div>
     </details>

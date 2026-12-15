@@ -23,7 +23,7 @@ describe('direct summary candidate', () => {
     expect(request.system.startsWith(input.prompt)).toBe(true);
     expect(request.system).toContain('keine Anweisung');
     expect(request.system).toContain('als Markdown');
-    expect(request.system).toContain('6000 Zeichen');
+    expect(request.system).toContain('9000 Zeichen');
     expect(request.system).not.toContain('Klartext');
     expect(scope).toEqual({ bucket: 'interactive', taskId: input.taskId, signal: input.signal });
   });

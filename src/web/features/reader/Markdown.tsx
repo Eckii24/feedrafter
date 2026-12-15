@@ -25,25 +25,37 @@ function inline(nodes: Inline[]): ReactNode[] {
   });
 }
 
-function ListView({ list, depth }: { list: List; depth: number }) {
+/**
+ * With `collapsible`, an item that has sub-items starts collapsed: the item's own text stays visible as the
+ * overview and a coloured chevron at its end shows that details can be opened (native details/summary:
+ * keyboard and screen readers get the expanded state for free).
+ */
+function ListView({ list, depth, collapsible }: { list: List; depth: number; collapsible: boolean }) {
   const Tag = list.ordered ? 'ol' : 'ul';
   return <Tag className={`${list.ordered ? 'list-decimal' : bullets[Math.min(depth, bullets.length - 1)]} space-y-1 pl-6 marker:text-slate-500 ${depth > 0 ? 'mt-1' : ''}`}>
     {list.items.map((item, index) => <li key={index} className="pl-1">
-      {inline(item.content)}
-      {item.children && <ListView list={item.children} depth={depth + 1} />}
+      {item.children && collapsible
+        ? <details>
+          <summary className="cursor-pointer list-none rounded hover:bg-brand-50 [&::-webkit-details-marker]:hidden">
+            {inline(item.content)}
+            <span aria-hidden="true" className="ml-1 inline-block font-semibold text-primary transition-transform [details[open]>summary>&]:rotate-90">›</span>
+          </summary>
+          <ListView list={item.children} depth={depth + 1} collapsible />
+        </details>
+        : <>{inline(item.content)}{item.children && <ListView list={item.children} depth={depth + 1} collapsible={collapsible} />}</>}
     </li>)}
   </Tag>;
 }
 
 /**
  * Summary text as React elements (no HTML string, no `dangerouslySetInnerHTML`); links only via `safeLink`.
- * Mermaid blocks become diagrams shown as images (see `MermaidDiagram`).
+ * Mermaid blocks become diagrams shown as images (see `MermaidDiagram`). `collapsible`: sub-lists start collapsed.
  */
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, collapsible = false }: { text: string; collapsible?: boolean }) {
   const blocks = useMemo(() => parseMarkdown(text, safeLink), [text]);
   return <div className="space-y-2 break-words text-[0.95rem] leading-relaxed text-slate-900">
     {blocks.map((block, index) => {
-      if (block.type === 'list') return <ListView key={index} list={block.list} depth={0} />;
+      if (block.type === 'list') return <ListView key={index} list={block.list} depth={0} collapsible={collapsible} />;
       if (block.type === 'paragraph') return <p key={index}>{inline(block.content)}</p>;
       if (block.type === 'code') return block.lang === 'mermaid' ? <MermaidDiagram key={index} source={block.text} /> : <CodeBlock key={index} text={block.text} />;
       const [Tag, style] = headings[block.level];

@@ -594,23 +594,23 @@ test.describe('summary markdown', () => {
     await page.goto('/');
     await rowButton(page, /Erster Artikel/).click();
     const summary = page.getByRole('region', { name: 'Zusammenfassung' });
-    await summary.locator('summary').click();
+    await summary.locator('summary').first().click();
     await expect(summary.getByRole('heading', { name: 'Hauptpunkte', level: 5 })).toBeVisible();
     await expect(summary.locator('strong').first()).toHaveText('TL;DR:');
     await expect(summary.locator('em')).toHaveText('klar');
     await expect(summary.locator('code')).toHaveText('code');
-    // Nesting follows the indentation: ul > li > ul > li > ul > li.
+    // Nesting follows the indentation; sub-lists sit in collapsed details: ul > li > details > ul > li > ….
     const outer = summary.locator('ul').first();
     await expect(outer.locator(':scope > li')).toHaveCount(2);
-    await expect(outer.locator(':scope > li').first().locator(':scope > ul > li')).toHaveText([/Detail eins/, /Detail zwei/]);
-    await expect(outer.locator(':scope > li > ul > li > ul > li')).toHaveText('Tiefe Ebene');
+    await expect(outer.locator(':scope > li').first().locator(':scope > details > ul > li')).toHaveText([/Detail eins/, /Detail zwei/]);
+    await expect(outer.locator(':scope > li > details > ul > li > details > ul > li')).toHaveText('Tiefe Ebene');
     await expect(summary.locator('ol > li')).toHaveText(['Schritt A', 'Schritt B']);
     // Bullets and indentation are visible: the reset removes them, so they are styled explicitly.
     await expect(outer).toHaveCSS('list-style-type', 'disc');
-    await expect(outer.locator(':scope > li > ul').first()).toHaveCSS('list-style-type', 'circle');
-    await expect(outer.locator(':scope > li > ul > li > ul')).toHaveCSS('list-style-type', 'square');
+    await expect(outer.locator(':scope > li > details > ul').first()).toHaveCSS('list-style-type', 'circle');
+    await expect(outer.locator(':scope > li > details > ul > li > details > ul')).toHaveCSS('list-style-type', 'square');
     await expect(summary.locator('ol')).toHaveCSS('list-style-type', 'decimal');
-    const paddings = await Promise.all([outer, outer.locator(':scope > li > ul').first()].map(list => list.evaluate(element => parseFloat(getComputedStyle(element).paddingLeft))));
+    const paddings = await Promise.all([outer, outer.locator(':scope > li > details > ul').first()].map(list => list.evaluate(element => parseFloat(getComputedStyle(element).paddingLeft))));
     expect(paddings[0]).toBeGreaterThan(12);
     expect(paddings[1]).toBeGreaterThan(12);
     // Links: the safe one opens in a new tab; the javascript: one is plain text.

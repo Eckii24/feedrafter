@@ -51,3 +51,23 @@ test('an invalid mermaid block falls back to its source', async ({ page }) => {
   await expect(summary.getByText('Das Diagramm konnte nicht dargestellt werden')).toBeVisible({ timeout: 15000 });
   await expect(summary.locator('pre')).toContainText('flowchart LR');
 });
+
+test('nested summary points start collapsed behind a chevron and open on click or keyboard', async ({ page }) => {
+  const { summary } = await openSummary(page, '**TL;DR:** Kurz.\n\n- **Erster:** Überblick eins.\n  - **Detail:** Tiefer.\n    - **Feinheit:** Noch tiefer.\n  - **Zweites Detail:** Mehr.\n- **Zweiter:** Ohne Unterpunkte.');
+  const first = summary.locator('li details', { hasText: 'Überblick eins.' }).first();
+  await expect(summary.getByText('Überblick eins.')).toBeVisible();
+  await expect(summary.getByText('Ohne Unterpunkte.')).toBeVisible();
+  await expect(summary.getByText('Detail:', { exact: true })).toBeHidden();
+  // Only items with sub-items get a chevron.
+  await expect(summary.locator('li details > summary span[aria-hidden="true"]')).toHaveCount(2);
+  await first.locator('> summary').click();
+  await expect(summary.getByText('Detail:', { exact: true })).toBeVisible();
+  await expect(summary.getByText('Feinheit:', { exact: true })).toBeHidden();
+  const inner = summary.locator('li details', { hasText: 'Detail:' }).last().locator('> summary');
+  await inner.focus();
+  await page.keyboard.press('Enter');
+  await expect(summary.getByText('Feinheit:', { exact: true })).toBeVisible();
+  // The opened item's chevron turns; a closed one does not.
+  const chevron = first.locator('> summary > span[aria-hidden="true"]');
+  await expect.poll(() => chevron.evaluate(element => getComputedStyle(element).rotate)).toBe('90deg');
+});

@@ -87,7 +87,7 @@ export function registerCatalogRoutes(app: FastifyInstance, deps: CatalogRouteDe
   });
   const scoreDeleteSchema = { params: idParams, response: { 200: scoreRecord, ...scoreErrors } };
   // Document the JSON object clients send without narrowing the existing accepted JSON bodies.
-  app.delete<{ Params: { id: string } }>('/api/v1/scores/:id', { schema: scoreDeleteSchema, config: { swaggerTransform: ({ url }) => ({ url, schema: { ...scoreDeleteSchema, body: { type: 'object' } } }) } }, async (request, reply) => {
+  app.delete<{ Params: { id: string } }>('/api/v1/scores/:id', { schema: scoreDeleteSchema, config: { swaggerTransform: ({ url, schema }) => ({ url, schema: { ...schema, body: { type: 'object' } } }) } }, async (request, reply) => {
     const row = await catalog.deleteScoreDefinition(request.params.id, new Date());
     return row ?? reply.code(404).send(notFound(request.id));
   });

@@ -1,4 +1,5 @@
 import swagger from '@fastify/swagger';
+import { apiDescription, documentRoutes } from './openapi-docs.js';
 import fastifyStatic from '@fastify/static';
 import type { FastifyInstance } from 'fastify';
 import { resolve } from 'node:path';
@@ -9,7 +10,8 @@ import { scoreTextFields } from './schemas.js';
 export const notFound = (requestId: string) => ({ error: { code: 'NOT_FOUND', message: 'Not found', requestId } });
 
 export async function registerSwagger(app: FastifyInstance) {
-  await app.register(swagger, { openapi: { info: { title: 'Feedrafter API', version: '1.0.0' } } });
+  documentRoutes(app);
+  await app.register(swagger, { openapi: { info: { title: 'Feedrafter API', version: '1.0.0', description: apiDescription } } });
 }
 
 /** Live event stream (SSE): connected clients, heartbeat, worker-activity polling and broadcasts. */

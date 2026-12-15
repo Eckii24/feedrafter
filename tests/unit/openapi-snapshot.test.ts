@@ -41,3 +41,18 @@ describe('OpenAPI wire contract', () => {
     } finally { await app.close(); }
   });
 });
+
+describe('OpenAPI for agents', () => {
+  it('every operation has a unique operationId, a tag and a summary; the document explains the conventions', async () => {
+    const app = await buildHttpApp(deps);
+    try {
+      await app.ready();
+      const document = app.swagger() as { info: { description?: string }; paths: Record<string, Record<string, { operationId?: string; tags?: string[]; summary?: string }>> };
+      const operations = Object.entries(document.paths).flatMap(([path, methods]) => Object.entries(methods).map(([method, operation]) => ({ at: `${method.toUpperCase()} ${path}`, ...operation })));
+      expect(operations.filter(operation => !operation.operationId || !operation.tags?.length || !operation.summary).map(operation => operation.at)).toEqual([]);
+      const ids = operations.map(operation => operation.operationId);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(document.info.description).toContain('Content-Type: application/json');
+    } finally { await app.close(); }
+  });
+});

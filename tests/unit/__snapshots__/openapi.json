@@ -3,6 +3,7 @@
     "schemas": {}
   },
   "info": {
+    "description": "HTTP API of Feedrafter, a single-user feed reader with AI scoring, summaries and a reading list.\nEverything the web app can do goes through this API, so an agent can read and manage articles, lists (reader views),\nthe reading list, scores, prompts and settings.\n\nConventions:\n- JSON everywhere. Every POST/PUT/PATCH/DELETE must send `Content-Type: application/json` (an empty object `{}` where no body is needed).\n- PUT replaces a whole resource (send every field), PATCH changes only the fields sent, DELETE removes.\n- Settings live under /api/v1/settings/*; read them with GET, change them with the PUT or PATCH next to it.\n- Errors: `{ \"error\": { \"code\", \"message\", \"requestId\" } }` with 400 (invalid input), 404, 409 (conflict) or 503 (a service is unavailable).\n- Long-running work (summaries, processing, imports) answers 202 with a task or run ID; poll it or listen to /api/v1/events.\n- No user authentication: the instance is reachable only inside the owner's private network. Call it by its configured address\n  (the Host header must match it). Browser requests must come from the app's origin; tools without an Origin header are accepted.\n\nTypical agent tasks: change the summary prompt (GET then PUT /api/v1/settings/summary), manage lists\n(/api/v1/reader-views), bookmark links (POST /api/v1/reading-list/urls), tune scores (/api/v1/scores).",
     "title": "Feedrafter API",
     "version": "1.0.0"
   },
@@ -10,6 +11,7 @@
   "paths": {
     "/api/v1/activity": {
       "get": {
+        "operationId": "getActivity",
         "responses": {
           "200": {
             "content": {
@@ -398,11 +400,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Worker activity: running tasks and failures of the last 24 hours.",
+        "tags": [
+          "System"
+        ]
       }
     },
     "/api/v1/article-groups": {
       "get": {
+        "operationId": "listArticleGroups",
         "parameters": [
           {
             "in": "query",
@@ -757,11 +764,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Group the filtered article list by category, source, tag or score, with counts.",
+        "tags": [
+          "Articles"
+        ]
       }
     },
     "/api/v1/article-scores": {
       "get": {
+        "operationId": "listArticleScores",
         "parameters": [
           {
             "in": "query",
@@ -1036,11 +1048,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the saved scores of several articles at once.",
+        "tags": [
+          "Scores"
+        ]
       }
     },
     "/api/v1/articles": {
       "get": {
+        "operationId": "listArticles",
         "parameters": [
           {
             "in": "query",
@@ -1571,11 +1588,15 @@
             "description": "Default Response"
           }
         },
-        "summary": "Search reader articles by title, optionally filtered by read state, category, tag, or source."
+        "summary": "Search reader articles by title, optionally filtered by read state, category, tag, or source.",
+        "tags": [
+          "Articles"
+        ]
       }
     },
     "/api/v1/articles/read-state": {
       "post": {
+        "operationId": "setArticlesReadState",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1760,11 +1781,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Mark several articles read or unread at once (local only).",
+        "tags": [
+          "Articles"
+        ]
       }
     },
     "/api/v1/articles/{id}": {
       "get": {
+        "operationId": "getArticle",
         "parameters": [
           {
             "in": "path",
@@ -2041,9 +2067,13 @@
             "description": "Default Response"
           }
         },
-        "summary": "Get one reader article’s metadata and reader state by its ID."
+        "summary": "Get one reader article’s metadata and reader state by its ID.",
+        "tags": [
+          "Articles"
+        ]
       },
       "patch": {
+        "operationId": "updateArticleState",
         "parameters": [
           {
             "in": "path",
@@ -2304,11 +2334,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Change the reader state of one article (read, favorite).",
+        "tags": [
+          "Articles"
+        ]
       }
     },
     "/api/v1/articles/{id}/catalog": {
       "get": {
+        "operationId": "getArticleCatalog",
         "parameters": [
           {
             "in": "path",
@@ -2560,11 +2595,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the category and tags assigned to an article.",
+        "tags": [
+          "Catalog"
+        ]
       }
     },
     "/api/v1/articles/{id}/category": {
       "patch": {
+        "operationId": "setArticleCategory",
         "parameters": [
           {
             "in": "path",
@@ -2787,11 +2827,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Assign a category to an article.",
+        "tags": [
+          "Catalog"
+        ]
       }
     },
     "/api/v1/articles/{id}/content": {
       "get": {
+        "operationId": "getArticleContent",
         "parameters": [
           {
             "in": "path",
@@ -2915,11 +2960,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the raw and the formatted text of an article.",
+        "tags": [
+          "Articles"
+        ]
       }
     },
     "/api/v1/articles/{id}/content-opened": {
       "post": {
+        "operationId": "recordContentOpened",
         "parameters": [
           {
             "in": "path",
@@ -3100,11 +3150,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Record that the text was opened (implicit feedback; idempotent).",
+        "tags": [
+          "Articles"
+        ]
       }
     },
     "/api/v1/articles/{id}/feedback": {
       "get": {
+        "operationId": "getArticleFeedback",
         "parameters": [
           {
             "in": "path",
@@ -3349,9 +3404,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "List the votes on the article and on its tags, source and category.",
+        "tags": [
+          "Articles"
+        ]
       },
       "post": {
+        "operationId": "addArticleFeedback",
         "parameters": [
           {
             "in": "path",
@@ -3646,11 +3706,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Vote on a tag, the source or the category of an article.",
+        "tags": [
+          "Articles"
+        ]
       }
     },
     "/api/v1/articles/{id}/feedback/{kind}/{targetId}": {
       "delete": {
+        "operationId": "removeArticleFeedback",
         "parameters": [
           {
             "in": "path",
@@ -3840,11 +3905,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Remove a vote on a tag, the source or the category of an article.",
+        "tags": [
+          "Articles"
+        ]
       }
     },
     "/api/v1/articles/{id}/mail-selection": {
       "put": {
+        "operationId": "setArticleMailSelection",
         "parameters": [
           {
             "in": "path",
@@ -4138,11 +4208,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Select or deselect an article for the mail queue.",
+        "tags": [
+          "Mail"
+        ]
       }
     },
     "/api/v1/articles/{id}/opened": {
       "post": {
+        "operationId": "recordArticleOpened",
         "parameters": [
           {
             "in": "path",
@@ -4323,11 +4398,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Record that the article was expanded (implicit feedback; idempotent).",
+        "tags": [
+          "Articles"
+        ]
       }
     },
     "/api/v1/articles/{id}/pipeline/retry": {
       "post": {
+        "operationId": "retryArticlePipeline",
         "parameters": [
           {
             "in": "path",
@@ -4535,11 +4615,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Retry a failed pipeline step of an article.",
+        "tags": [
+          "Processing"
+        ]
       }
     },
     "/api/v1/articles/{id}/processing": {
       "get": {
+        "operationId": "getArticleProcessing",
         "parameters": [
           {
             "in": "path",
@@ -4771,9 +4856,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the processing state of an article (text, category, tags, scores).",
+        "tags": [
+          "Processing"
+        ]
       },
       "post": {
+        "operationId": "processArticle",
         "parameters": [
           {
             "in": "path",
@@ -4977,11 +5067,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Prepare an article (fetch text, classify, score); asynchronous.",
+        "tags": [
+          "Processing"
+        ]
       }
     },
     "/api/v1/articles/{id}/processing/retry": {
       "post": {
+        "operationId": "retryArticlePreparation",
         "parameters": [
           {
             "in": "path",
@@ -5193,11 +5288,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Retry the failed preparation of an article.",
+        "tags": [
+          "Processing"
+        ]
       }
     },
     "/api/v1/articles/{id}/reading-list": {
       "delete": {
+        "operationId": "unbookmarkArticle",
         "parameters": [
           {
             "in": "path",
@@ -5378,9 +5478,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Remove the bookmark of an article.",
+        "tags": [
+          "Reading list"
+        ]
       },
       "post": {
+        "operationId": "bookmarkArticle",
         "parameters": [
           {
             "in": "path",
@@ -5566,11 +5671,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Bookmark an article (adds it to the reading list; never marks it read).",
+        "tags": [
+          "Reading list"
+        ]
       }
     },
     "/api/v1/articles/{id}/reclassify": {
       "post": {
+        "operationId": "reclassifyArticle",
         "parameters": [
           {
             "in": "path",
@@ -5777,11 +5887,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Recalculate category and/or tags of an article, then its scores.",
+        "tags": [
+          "Processing"
+        ]
       }
     },
     "/api/v1/articles/{id}/reevaluations": {
       "post": {
+        "operationId": "reevaluateArticle",
         "parameters": [
           {
             "in": "path",
@@ -5985,11 +6100,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Score an article again with every active score definition.",
+        "tags": [
+          "Scores"
+        ]
       }
     },
     "/api/v1/articles/{id}/scores": {
       "get": {
+        "operationId": "getArticleScores",
         "parameters": [
           {
             "in": "path",
@@ -6380,11 +6500,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the saved scores and latest attempts of an article.",
+        "tags": [
+          "Scores"
+        ]
       }
     },
     "/api/v1/articles/{id}/scores/retry": {
       "post": {
+        "operationId": "retryArticleScore",
         "parameters": [
           {
             "in": "path",
@@ -6599,11 +6724,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Retry a failed score of an article.",
+        "tags": [
+          "Scores"
+        ]
       }
     },
     "/api/v1/articles/{id}/summary": {
       "get": {
+        "operationId": "getArticleSummary",
         "parameters": [
           {
             "in": "path",
@@ -7002,9 +7132,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the saved summary of an article.",
+        "tags": [
+          "Summaries"
+        ]
       },
       "post": {
+        "operationId": "requestArticleSummary",
         "parameters": [
           {
             "in": "path",
@@ -7220,11 +7355,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Request a (new) summary of an article; asynchronous.",
+        "tags": [
+          "Summaries"
+        ]
       }
     },
     "/api/v1/articles/{id}/summary-opened": {
       "post": {
+        "operationId": "recordSummaryOpened",
         "parameters": [
           {
             "in": "path",
@@ -7405,11 +7545,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Record that the summary was opened (implicit feedback; idempotent).",
+        "tags": [
+          "Articles"
+        ]
       }
     },
     "/api/v1/articles/{id}/tags/{tagId}": {
       "delete": {
+        "operationId": "removeArticleTag",
         "parameters": [
           {
             "in": "path",
@@ -7621,9 +7766,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Detach a tag from an article.",
+        "tags": [
+          "Catalog"
+        ]
       },
       "put": {
+        "operationId": "addArticleTag",
         "parameters": [
           {
             "in": "path",
@@ -7835,11 +7985,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Attach a tag to an article.",
+        "tags": [
+          "Catalog"
+        ]
       }
     },
     "/api/v1/articles/{id}/vote": {
       "delete": {
+        "operationId": "removeArticleVote",
         "parameters": [
           {
             "in": "path",
@@ -8084,9 +8239,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Remove the vote on the article itself.",
+        "tags": [
+          "Articles"
+        ]
       },
       "put": {
+        "operationId": "voteArticle",
         "parameters": [
           {
             "in": "path",
@@ -8354,11 +8514,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Vote on the article itself (up or down).",
+        "tags": [
+          "Articles"
+        ]
       }
     },
     "/api/v1/categories": {
       "get": {
+        "operationId": "listCategories",
         "responses": {
           "200": {
             "content": {
@@ -8467,9 +8632,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "List the categories.",
+        "tags": [
+          "Catalog"
+        ]
       },
       "post": {
+        "operationId": "createCategory",
         "requestBody": {
           "content": {
             "application/json": {
@@ -8655,11 +8825,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Create a category.",
+        "tags": [
+          "Catalog"
+        ]
       }
     },
     "/api/v1/categories/{id}": {
       "patch": {
+        "operationId": "updateCategory",
         "parameters": [
           {
             "in": "path",
@@ -8908,11 +9083,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Rename or archive a category.",
+        "tags": [
+          "Catalog"
+        ]
       }
     },
     "/api/v1/categories/{id}/preference": {
       "patch": {
+        "operationId": "adjustCategoryPreference",
         "parameters": [
           {
             "in": "path",
@@ -9103,20 +9283,30 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Set the manual preference adjustment of a category.",
+        "tags": [
+          "Preferences"
+        ]
       }
     },
     "/api/v1/events": {
       "get": {
+        "operationId": "streamEvents",
         "responses": {
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Server-sent events about changed articles, settings and activity.",
+        "tags": [
+          "System"
+        ]
       }
     },
     "/api/v1/health/live": {
       "get": {
+        "operationId": "getLiveness",
         "responses": {
           "200": {
             "content": {
@@ -9138,11 +9328,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Liveness of the web process.",
+        "tags": [
+          "System"
+        ]
       }
     },
     "/api/v1/health/ready": {
       "get": {
+        "operationId": "getReadiness",
         "responses": {
           "200": {
             "content": {
@@ -9300,11 +9495,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Readiness: database migrated and reachable.",
+        "tags": [
+          "System"
+        ]
       }
     },
     "/api/v1/mail-queue": {
       "get": {
+        "operationId": "listMailQueue",
         "parameters": [
           {
             "in": "query",
@@ -9657,11 +9857,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "List the articles selected for mail (for an external sender).",
+        "tags": [
+          "Mail"
+        ]
       }
     },
     "/api/v1/mail-queue/acknowledgements": {
       "post": {
+        "operationId": "acknowledgeMail",
         "requestBody": {
           "content": {
             "application/json": {
@@ -9877,20 +10082,30 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Confirm that articles were mailed.",
+        "tags": [
+          "Mail"
+        ]
       }
     },
     "/api/v1/openapi.json": {
       "get": {
+        "operationId": "getOpenApi",
         "responses": {
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "This OpenAPI document.",
+        "tags": [
+          "System"
+        ]
       }
     },
     "/api/v1/operations": {
       "get": {
+        "operationId": "listReadOperations",
         "responses": {
           "200": {
             "content": {
@@ -10077,11 +10292,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Catalog of the read operations with their parameters.",
+        "tags": [
+          "System"
+        ]
       }
     },
     "/api/v1/pipeline/runs": {
       "post": {
+        "operationId": "startImport",
         "requestBody": {
           "content": {
             "application/json": {
@@ -10257,11 +10477,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Start a FreshRSS import (or return the active run); asynchronous.",
+        "tags": [
+          "Import"
+        ]
       }
     },
     "/api/v1/pipeline/runs/{id}": {
       "get": {
+        "operationId": "getImportRun",
         "parameters": [
           {
             "in": "path",
@@ -10468,11 +10693,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the state and counts of an import run.",
+        "tags": [
+          "Import"
+        ]
       }
     },
     "/api/v1/preferences/categories": {
       "get": {
+        "operationId": "listCategoryPreferences",
         "parameters": [
           {
             "in": "query",
@@ -10764,11 +10994,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "List the learned preference per category.",
+        "tags": [
+          "Preferences"
+        ]
       }
     },
     "/api/v1/preferences/categories/{id}/explanation": {
       "get": {
+        "operationId": "explainCategoryPreference",
         "parameters": [
           {
             "in": "path",
@@ -11162,11 +11397,15 @@
             "description": "Default Response"
           }
         },
-        "summary": "Explain the current preference of one category: its signals, manual adjustment, baseline and rank."
+        "summary": "Explain the current preference of one category: its signals, manual adjustment, baseline and rank.",
+        "tags": [
+          "Preferences"
+        ]
       }
     },
     "/api/v1/preferences/categories/{id}/votes": {
       "get": {
+        "operationId": "listCategoryVotes",
         "parameters": [
           {
             "in": "path",
@@ -11378,11 +11617,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "List the votes behind the preference of one category.",
+        "tags": [
+          "Preferences"
+        ]
       }
     },
     "/api/v1/preferences/sources": {
       "get": {
+        "operationId": "listSourcePreferences",
         "parameters": [
           {
             "in": "query",
@@ -11674,11 +11918,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "List the learned preference per source.",
+        "tags": [
+          "Preferences"
+        ]
       }
     },
     "/api/v1/preferences/sources/{id}/explanation": {
       "get": {
+        "operationId": "explainSourcePreference",
         "parameters": [
           {
             "in": "path",
@@ -12072,11 +12321,15 @@
             "description": "Default Response"
           }
         },
-        "summary": "Explain the current preference of one source: its signals, manual adjustment, baseline and rank."
+        "summary": "Explain the current preference of one source: its signals, manual adjustment, baseline and rank.",
+        "tags": [
+          "Preferences"
+        ]
       }
     },
     "/api/v1/preferences/sources/{id}/votes": {
       "get": {
+        "operationId": "listSourceVotes",
         "parameters": [
           {
             "in": "path",
@@ -12288,11 +12541,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "List the votes behind the preference of one source.",
+        "tags": [
+          "Preferences"
+        ]
       }
     },
     "/api/v1/preferences/tags": {
       "get": {
+        "operationId": "listTagPreferences",
         "parameters": [
           {
             "in": "query",
@@ -12584,11 +12842,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "List the learned preference per tag.",
+        "tags": [
+          "Preferences"
+        ]
       }
     },
     "/api/v1/preferences/tags/{id}/explanation": {
       "get": {
+        "operationId": "explainTagPreference",
         "parameters": [
           {
             "in": "path",
@@ -12982,11 +13245,15 @@
             "description": "Default Response"
           }
         },
-        "summary": "Explain the current preference of one tag: its signals, manual adjustment, baseline and rank."
+        "summary": "Explain the current preference of one tag: its signals, manual adjustment, baseline and rank.",
+        "tags": [
+          "Preferences"
+        ]
       }
     },
     "/api/v1/preferences/tags/{id}/votes": {
       "get": {
+        "operationId": "listTagVotes",
         "parameters": [
           {
             "in": "path",
@@ -13198,11 +13465,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "List the votes behind the preference of one tag.",
+        "tags": [
+          "Preferences"
+        ]
       }
     },
     "/api/v1/processing-tasks/{id}": {
       "get": {
+        "operationId": "getProcessingTask",
         "parameters": [
           {
             "in": "path",
@@ -13572,11 +13844,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the state of one processing task.",
+        "tags": [
+          "Processing"
+        ]
       }
     },
     "/api/v1/reader-views": {
       "get": {
+        "operationId": "listReaderViews",
         "responses": {
           "200": {
             "content": {
@@ -14086,9 +14363,13 @@
             "description": "Default Response"
           }
         },
-        "summary": "List the saved reader views (name and complete list filter) in display order; the first is the start view."
+        "summary": "List the saved reader views (name and complete list filter) in display order; the first is the start view.",
+        "tags": [
+          "Reader views"
+        ]
       },
       "post": {
+        "operationId": "createReaderView",
         "requestBody": {
           "content": {
             "application/json": {
@@ -14978,11 +15259,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Create a saved reader view from a name, a complete filter and an optional row layout.",
+        "tags": [
+          "Reader views"
+        ]
       }
     },
     "/api/v1/reader-views/counts": {
       "get": {
+        "operationId": "countReaderViews",
         "responses": {
           "200": {
             "content": {
@@ -15155,11 +15441,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Count the articles in each saved reader view.",
+        "tags": [
+          "Reader views"
+        ]
       }
     },
     "/api/v1/reader-views/order": {
       "put": {
+        "operationId": "reorderReaderViews",
         "requestBody": {
           "content": {
             "application/json": {
@@ -15692,11 +15983,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Replace the display order of the saved reader views.",
+        "tags": [
+          "Reader views"
+        ]
       }
     },
     "/api/v1/reader-views/{id}": {
       "delete": {
+        "operationId": "deleteReaderView",
         "parameters": [
           {
             "in": "path",
@@ -15877,9 +16173,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Delete a saved reader view.",
+        "tags": [
+          "Reader views"
+        ]
       },
       "patch": {
+        "operationId": "updateReaderView",
         "parameters": [
           {
             "in": "path",
@@ -16743,11 +17044,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Change name, filter or row layout of a saved reader view.",
+        "tags": [
+          "Reader views"
+        ]
       }
     },
     "/api/v1/reading-list": {
       "get": {
+        "operationId": "getReadingListSettings",
         "responses": {
           "200": {
             "content": {
@@ -16909,9 +17215,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the reading-list settings (Karakeep mirror).",
+        "tags": [
+          "Reading list"
+        ]
       },
       "put": {
+        "operationId": "updateReadingListSettings",
         "requestBody": {
           "content": {
             "application/json": {
@@ -17092,11 +17403,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Replace the reading-list settings (Karakeep mirror on or off).",
+        "tags": [
+          "Reading list"
+        ]
       }
     },
     "/api/v1/reading-list/urls": {
       "post": {
+        "operationId": "addReadingListUrl",
         "requestBody": {
           "content": {
             "application/json": {
@@ -17300,11 +17616,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Add a link (or shared text containing one) to the reading list as a bookmarked article.",
+        "tags": [
+          "Reading list"
+        ]
       }
     },
     "/api/v1/scores": {
       "get": {
+        "operationId": "listScores",
         "responses": {
           "200": {
             "content": {
@@ -17563,9 +17884,13 @@
             "description": "Default Response"
           }
         },
-        "summary": "List the score definitions (including inactive and deleted ones) in display order, with their prompts and settings."
+        "summary": "List the score definitions (including inactive and deleted ones) in display order, with their prompts and settings.",
+        "tags": [
+          "Scores"
+        ]
       },
       "post": {
+        "operationId": "createScore",
         "requestBody": {
           "content": {
             "application/json": {
@@ -17884,11 +18209,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Create a score definition.",
+        "tags": [
+          "Scores"
+        ]
       }
     },
     "/api/v1/scores/order": {
       "put": {
+        "operationId": "reorderScores",
         "requestBody": {
           "content": {
             "application/json": {
@@ -18170,11 +18500,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Replace the display order of the score definitions.",
+        "tags": [
+          "Scores"
+        ]
       }
     },
     "/api/v1/scores/{id}": {
       "delete": {
+        "operationId": "deleteScore",
         "parameters": [
           {
             "in": "path",
@@ -18442,9 +18777,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Delete a score definition.",
+        "tags": [
+          "Scores"
+        ]
       },
       "patch": {
+        "operationId": "updateScore",
         "parameters": [
           {
             "in": "path",
@@ -18764,11 +19104,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Change a score definition (name, prompt, activity, automatic summary threshold, ...).",
+        "tags": [
+          "Scores"
+        ]
       }
     },
     "/api/v1/scores/{id}/category-prompts": {
       "get": {
+        "operationId": "listScoreCategoryPrompts",
         "parameters": [
           {
             "in": "path",
@@ -18990,11 +19335,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "List the per-category prompt additions of a score.",
+        "tags": [
+          "Scores"
+        ]
       }
     },
     "/api/v1/scores/{id}/category-prompts/{categoryId}": {
       "delete": {
+        "operationId": "removeScoreCategoryPrompt",
         "parameters": [
           {
             "in": "path",
@@ -19218,9 +19568,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Remove the prompt addition of a score for one category.",
+        "tags": [
+          "Scores"
+        ]
       },
       "put": {
+        "operationId": "setScoreCategoryPrompt",
         "parameters": [
           {
             "in": "path",
@@ -19462,11 +19817,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Set the prompt addition of a score for one category.",
+        "tags": [
+          "Scores"
+        ]
       }
     },
     "/api/v1/settings/budgets": {
       "get": {
+        "operationId": "listBudgets",
         "responses": {
           "200": {
             "content": {
@@ -19714,11 +20074,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the AI request budgets per bucket with today's usage.",
+        "tags": [
+          "Settings"
+        ]
       }
     },
     "/api/v1/settings/budgets/{bucket}": {
       "patch": {
+        "operationId": "updateBudget",
         "parameters": [
           {
             "in": "path",
@@ -19996,11 +20361,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Change the budget of one bucket.",
+        "tags": [
+          "Settings"
+        ]
       }
     },
     "/api/v1/settings/budgets/{bucket}/today-extra": {
       "post": {
+        "operationId": "grantTodayExtra",
         "parameters": [
           {
             "in": "path",
@@ -20273,11 +20643,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Allow 25 more requests in one bucket for today (UTC).",
+        "tags": [
+          "Settings"
+        ]
       }
     },
     "/api/v1/settings/formatting": {
       "get": {
+        "operationId": "getFormattingSettings",
         "responses": {
           "200": {
             "content": {
@@ -20486,9 +20861,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the formatting instructions and faithfulness thresholds for bookmarked articles.",
+        "tags": [
+          "Summaries"
+        ]
       },
       "put": {
+        "operationId": "updateFormattingSettings",
         "requestBody": {
           "content": {
             "application/json": {
@@ -20737,11 +21117,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Replace the formatting instructions and thresholds (prompt null: built-in instructions).",
+        "tags": [
+          "Summaries"
+        ]
       }
     },
     "/api/v1/settings/import": {
       "get": {
+        "operationId": "getImportSettings",
         "responses": {
           "200": {
             "content": {
@@ -20910,9 +21295,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the import settings (interval, FreshRSS read acknowledgement).",
+        "tags": [
+          "Import"
+        ]
       },
       "patch": {
+        "operationId": "updateImportSettings",
         "requestBody": {
           "content": {
             "application/json": {
@@ -21106,11 +21496,925 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Change the import settings.",
+        "tags": [
+          "Import"
+        ]
+      }
+    },
+    "/api/v1/settings/integrations": {
+      "get": {
+        "operationId": "getIntegrations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "freshrss": {
+                      "properties": {
+                        "active": {
+                          "description": "Enabled in the running processes",
+                          "type": "boolean"
+                        },
+                        "baseUrl": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "email": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "environment": {
+                          "properties": {
+                            "baseUrl": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "configured": {
+                              "type": "boolean"
+                            },
+                            "email": {
+                              "nullable": true,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "configured",
+                            "baseUrl"
+                          ],
+                          "type": "object"
+                        },
+                        "mode": {
+                          "description": "environment: the deployment decides; off; settings: the saved access below",
+                          "enum": [
+                            "environment",
+                            "off",
+                            "settings"
+                          ],
+                          "type": "string"
+                        },
+                        "secretSaved": {
+                          "description": "A secret is saved (never returned)",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "baseUrl",
+                        "secretSaved",
+                        "environment",
+                        "active"
+                      ],
+                      "type": "object"
+                    },
+                    "karakeep": {
+                      "properties": {
+                        "active": {
+                          "description": "Enabled in the running processes",
+                          "type": "boolean"
+                        },
+                        "baseUrl": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "environment": {
+                          "properties": {
+                            "baseUrl": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "configured": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "configured",
+                            "baseUrl"
+                          ],
+                          "type": "object"
+                        },
+                        "mode": {
+                          "description": "environment: the deployment decides; off; settings: the saved access below",
+                          "enum": [
+                            "environment",
+                            "off",
+                            "settings"
+                          ],
+                          "type": "string"
+                        },
+                        "secretSaved": {
+                          "description": "A secret is saved (never returned)",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "baseUrl",
+                        "secretSaved",
+                        "environment",
+                        "active"
+                      ],
+                      "type": "object"
+                    },
+                    "restarting": {
+                      "description": "Saved access differs from what the processes started with; they restart within seconds",
+                      "type": "boolean"
+                    },
+                    "sealing": {
+                      "description": "The worker has published its key, so new secrets can be saved",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "freshrss",
+                    "karakeep",
+                    "sealing",
+                    "restarting"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Get the FreshRSS and Karakeep access in effect (secrets are never returned).",
+        "tags": [
+          "Settings"
+        ]
+      }
+    },
+    "/api/v1/settings/integrations/freshrss": {
+      "put": {
+        "operationId": "updateFreshrssIntegration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "baseUrl": {
+                    "maxLength": 2000,
+                    "type": "string"
+                  },
+                  "email": {
+                    "maxLength": 320,
+                    "type": "string"
+                  },
+                  "mode": {
+                    "description": "environment: the deployment decides; off; settings: the saved access below",
+                    "enum": [
+                      "environment",
+                      "off",
+                      "settings"
+                    ],
+                    "type": "string"
+                  },
+                  "password": {
+                    "maxLength": 1000,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "freshrss": {
+                      "properties": {
+                        "active": {
+                          "description": "Enabled in the running processes",
+                          "type": "boolean"
+                        },
+                        "baseUrl": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "email": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "environment": {
+                          "properties": {
+                            "baseUrl": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "configured": {
+                              "type": "boolean"
+                            },
+                            "email": {
+                              "nullable": true,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "configured",
+                            "baseUrl"
+                          ],
+                          "type": "object"
+                        },
+                        "mode": {
+                          "description": "environment: the deployment decides; off; settings: the saved access below",
+                          "enum": [
+                            "environment",
+                            "off",
+                            "settings"
+                          ],
+                          "type": "string"
+                        },
+                        "secretSaved": {
+                          "description": "A secret is saved (never returned)",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "baseUrl",
+                        "secretSaved",
+                        "environment",
+                        "active"
+                      ],
+                      "type": "object"
+                    },
+                    "karakeep": {
+                      "properties": {
+                        "active": {
+                          "description": "Enabled in the running processes",
+                          "type": "boolean"
+                        },
+                        "baseUrl": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "environment": {
+                          "properties": {
+                            "baseUrl": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "configured": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "configured",
+                            "baseUrl"
+                          ],
+                          "type": "object"
+                        },
+                        "mode": {
+                          "description": "environment: the deployment decides; off; settings: the saved access below",
+                          "enum": [
+                            "environment",
+                            "off",
+                            "settings"
+                          ],
+                          "type": "string"
+                        },
+                        "secretSaved": {
+                          "description": "A secret is saved (never returned)",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "baseUrl",
+                        "secretSaved",
+                        "environment",
+                        "active"
+                      ],
+                      "type": "object"
+                    },
+                    "restarting": {
+                      "description": "Saved access differs from what the processes started with; they restart within seconds",
+                      "type": "boolean"
+                    },
+                    "sealing": {
+                      "description": "The worker has published its key, so new secrets can be saved",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "freshrss",
+                    "karakeep",
+                    "sealing",
+                    "restarting"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Replace the FreshRSS access (environment, off, or own access); restarts the services.",
+        "tags": [
+          "Settings"
+        ]
+      }
+    },
+    "/api/v1/settings/integrations/karakeep": {
+      "put": {
+        "operationId": "updateKarakeepIntegration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "baseUrl": {
+                    "maxLength": 2000,
+                    "type": "string"
+                  },
+                  "mode": {
+                    "description": "environment: the deployment decides; off; settings: the saved access below",
+                    "enum": [
+                      "environment",
+                      "off",
+                      "settings"
+                    ],
+                    "type": "string"
+                  },
+                  "token": {
+                    "maxLength": 4000,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "freshrss": {
+                      "properties": {
+                        "active": {
+                          "description": "Enabled in the running processes",
+                          "type": "boolean"
+                        },
+                        "baseUrl": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "email": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "environment": {
+                          "properties": {
+                            "baseUrl": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "configured": {
+                              "type": "boolean"
+                            },
+                            "email": {
+                              "nullable": true,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "configured",
+                            "baseUrl"
+                          ],
+                          "type": "object"
+                        },
+                        "mode": {
+                          "description": "environment: the deployment decides; off; settings: the saved access below",
+                          "enum": [
+                            "environment",
+                            "off",
+                            "settings"
+                          ],
+                          "type": "string"
+                        },
+                        "secretSaved": {
+                          "description": "A secret is saved (never returned)",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "baseUrl",
+                        "secretSaved",
+                        "environment",
+                        "active"
+                      ],
+                      "type": "object"
+                    },
+                    "karakeep": {
+                      "properties": {
+                        "active": {
+                          "description": "Enabled in the running processes",
+                          "type": "boolean"
+                        },
+                        "baseUrl": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "environment": {
+                          "properties": {
+                            "baseUrl": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "configured": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "configured",
+                            "baseUrl"
+                          ],
+                          "type": "object"
+                        },
+                        "mode": {
+                          "description": "environment: the deployment decides; off; settings: the saved access below",
+                          "enum": [
+                            "environment",
+                            "off",
+                            "settings"
+                          ],
+                          "type": "string"
+                        },
+                        "secretSaved": {
+                          "description": "A secret is saved (never returned)",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "baseUrl",
+                        "secretSaved",
+                        "environment",
+                        "active"
+                      ],
+                      "type": "object"
+                    },
+                    "restarting": {
+                      "description": "Saved access differs from what the processes started with; they restart within seconds",
+                      "type": "boolean"
+                    },
+                    "sealing": {
+                      "description": "The worker has published its key, so new secrets can be saved",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "freshrss",
+                    "karakeep",
+                    "sealing",
+                    "restarting"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Replace the Karakeep access (environment, off, or own access); restarts the services.",
+        "tags": [
+          "Settings"
+        ]
       }
     },
     "/api/v1/settings/list-layout": {
       "get": {
+        "operationId": "getListLayout",
         "responses": {
           "200": {
             "content": {
@@ -21455,9 +22759,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the default row layout of the article list (desktop and mobile).",
+        "tags": [
+          "Settings"
+        ]
       },
       "put": {
+        "operationId": "updateListLayout",
         "requestBody": {
           "content": {
             "application/json": {
@@ -22006,11 +23315,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Replace the default row layout (null: built-in layout).",
+        "tags": [
+          "Settings"
+        ]
       }
     },
     "/api/v1/settings/models": {
       "get": {
+        "operationId": "listModelRoles",
         "responses": {
           "200": {
             "content": {
@@ -22296,11 +23610,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the model per processing role and the selectable models.",
+        "tags": [
+          "Settings"
+        ]
       }
     },
     "/api/v1/settings/models/{role}": {
       "patch": {
+        "operationId": "updateModelRole",
         "parameters": [
           {
             "in": "path",
@@ -22626,11 +23945,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Choose the model of one processing role.",
+        "tags": [
+          "Settings"
+        ]
       }
     },
     "/api/v1/settings/preferences": {
       "get": {
+        "operationId": "getPreferenceSettings",
         "responses": {
           "200": {
             "content": {
@@ -22841,9 +24165,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the signal weights and half-life of the learned preferences.",
+        "tags": [
+          "Preferences"
+        ]
       },
       "patch": {
+        "operationId": "updatePreferenceSettings",
         "requestBody": {
           "content": {
             "application/json": {
@@ -23116,11 +24445,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Change signal weights or half-life of the learned preferences.",
+        "tags": [
+          "Preferences"
+        ]
       }
     },
     "/api/v1/settings/reader": {
       "get": {
+        "operationId": "getReaderSettings",
         "responses": {
           "200": {
             "content": {
@@ -23303,9 +24637,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the reader defaults (read state, sort, score, direction).",
+        "tags": [
+          "Settings"
+        ]
       },
       "put": {
+        "operationId": "updateReaderSettings",
         "requestBody": {
           "content": {
             "application/json": {
@@ -23533,11 +24872,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Replace the reader defaults.",
+        "tags": [
+          "Settings"
+        ]
       }
     },
     "/api/v1/settings/score-colors": {
       "get": {
+        "operationId": "getScoreColors",
         "responses": {
           "200": {
             "content": {
@@ -23711,9 +25055,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the colour bands of score chips.",
+        "tags": [
+          "Settings"
+        ]
       },
       "put": {
+        "operationId": "updateScoreColors",
         "requestBody": {
           "content": {
             "application/json": {
@@ -23922,11 +25271,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Replace the colour bands of score chips.",
+        "tags": [
+          "Settings"
+        ]
       }
     },
     "/api/v1/settings/source-permissions": {
       "get": {
+        "operationId": "getSourcePermissions",
         "responses": {
           "200": {
             "content": {
@@ -24135,11 +25489,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get which sources and hosts may be fetched for full text.",
+        "tags": [
+          "Sources"
+        ]
       }
     },
     "/api/v1/settings/source-permissions/host": {
       "put": {
+        "operationId": "setHostFetchPermission",
         "requestBody": {
           "content": {
             "application/json": {
@@ -24325,11 +25684,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Allow or forbid full-text fetching for one host.",
+        "tags": [
+          "Sources"
+        ]
       }
     },
     "/api/v1/settings/sources": {
       "get": {
+        "operationId": "listSourceDefaults",
         "responses": {
           "200": {
             "content": {
@@ -24568,11 +25932,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "List the default category and tags per source.",
+        "tags": [
+          "Sources"
+        ]
       }
     },
     "/api/v1/settings/summary": {
       "get": {
+        "operationId": "getSummarySettings",
         "responses": {
           "200": {
             "content": {
@@ -24733,9 +26102,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the summary prompt and the built-in default prompt.",
+        "tags": [
+          "Summaries"
+        ]
       },
       "put": {
+        "operationId": "updateSummarySettings",
         "requestBody": {
           "content": {
             "application/json": {
@@ -24917,11 +26291,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Replace the summary prompt used for all future summaries.",
+        "tags": [
+          "Summaries"
+        ]
       }
     },
     "/api/v1/settings/tag-policy": {
       "get": {
+        "operationId": "getTagPolicy",
         "responses": {
           "200": {
             "content": {
@@ -25092,9 +26471,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the tag policy (catalog limit, new tags per article, cleanup target).",
+        "tags": [
+          "Settings"
+        ]
       },
       "patch": {
+        "operationId": "updateTagPolicy",
         "requestBody": {
           "content": {
             "application/json": {
@@ -25294,11 +26678,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Change the tag policy.",
+        "tags": [
+          "Settings"
+        ]
       }
     },
     "/api/v1/sources": {
       "get": {
+        "operationId": "listSources",
         "responses": {
           "200": {
             "content": {
@@ -25477,11 +26866,15 @@
             "description": "Default Response"
           }
         },
-        "summary": "List the feed sources (up to 1000, by title) with their IDs and icon URLs."
+        "summary": "List the feed sources (up to 1000, by title) with their IDs and icon URLs.",
+        "tags": [
+          "Sources"
+        ]
       }
     },
     "/api/v1/sources/{id}/defaults": {
       "put": {
+        "operationId": "setSourceDefaults",
         "parameters": [
           {
             "in": "path",
@@ -25751,11 +27144,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Replace the default category and tags of a source.",
+        "tags": [
+          "Sources"
+        ]
       }
     },
     "/api/v1/sources/{id}/fallback-permission": {
       "patch": {
+        "operationId": "setSourceFetchPermission",
         "parameters": [
           {
             "in": "path",
@@ -25944,11 +27342,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Allow, forbid or inherit full-text fetching for one source.",
+        "tags": [
+          "Sources"
+        ]
       }
     },
     "/api/v1/sources/{id}/icon": {
       "get": {
+        "operationId": "getSourceIcon",
         "parameters": [
           {
             "in": "path",
@@ -26097,11 +27500,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Get the favicon of a source (image).",
+        "tags": [
+          "Sources"
+        ]
       }
     },
     "/api/v1/sources/{id}/preference": {
       "patch": {
+        "operationId": "adjustSourcePreference",
         "parameters": [
           {
             "in": "path",
@@ -26292,11 +27700,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Set the manual preference adjustment of a source.",
+        "tags": [
+          "Preferences"
+        ]
       }
     },
     "/api/v1/tags": {
       "get": {
+        "operationId": "listTags",
         "responses": {
           "200": {
             "content": {
@@ -26409,9 +27822,14 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "List the tags.",
+        "tags": [
+          "Catalog"
+        ]
       },
       "post": {
+        "operationId": "createTag",
         "requestBody": {
           "content": {
             "application/json": {
@@ -26601,11 +28019,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Create a tag.",
+        "tags": [
+          "Catalog"
+        ]
       }
     },
     "/api/v1/tags/merge": {
       "post": {
+        "operationId": "mergeTags",
         "requestBody": {
           "content": {
             "application/json": {
@@ -26861,11 +28284,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Merge tags into one target tag.",
+        "tags": [
+          "Catalog"
+        ]
       }
     },
     "/api/v1/tags/merge-suggestions": {
       "get": {
+        "operationId": "listTagMergeSuggestions",
         "responses": {
           "200": {
             "content": {
@@ -27065,11 +28493,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "List the merge suggestions of the tag cleanup.",
+        "tags": [
+          "Catalog"
+        ]
       }
     },
     "/api/v1/tags/{id}": {
       "patch": {
+        "operationId": "updateTag",
         "parameters": [
           {
             "in": "path",
@@ -27322,11 +28755,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Rename or archive a tag.",
+        "tags": [
+          "Catalog"
+        ]
       }
     },
     "/api/v1/tags/{id}/preference": {
       "patch": {
+        "operationId": "adjustTagPreference",
         "parameters": [
           {
             "in": "path",
@@ -27517,11 +28955,16 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "Set the manual preference adjustment of a tag.",
+        "tags": [
+          "Preferences"
+        ]
       }
     },
     "/api/v1/usage": {
       "get": {
+        "operationId": "getUsage",
         "parameters": [
           {
             "in": "query",
@@ -27752,7 +29195,11 @@
             },
             "description": "Default Response"
           }
-        }
+        },
+        "summary": "AI request usage per day and bucket.",
+        "tags": [
+          "System"
+        ]
       }
     }
   }
