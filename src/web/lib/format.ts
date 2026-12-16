@@ -6,6 +6,36 @@ export function dateText(value: string | null): string {
   return Number.isNaN(time) ? 'Datum unbekannt' : new Date(time).toLocaleDateString('de-DE');
 }
 
+const dateTimeFormat = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+/** "16.12.26, 14:03"; empty for invalid or missing values. */
+export function dateTimeText(value: string | null | undefined): string {
+  const time = value ? Date.parse(value) : Number.NaN;
+  return Number.isNaN(time) ? '' : dateTimeFormat.format(time);
+}
+/** "12 s", "3 min", "2 h 5 min" between two timestamps; empty when one is missing or the order is wrong. */
+export function durationText(from: string | null | undefined, to: string | null | undefined): string {
+  const ms = from && to ? Date.parse(to) - Date.parse(from) : Number.NaN;
+  if (!Number.isFinite(ms) || ms < 0) return '';
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.round(seconds / 60);
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
+}
+
+const dayFormat = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+/** The local calendar day `offset` days from now, as YYYY-MM-DD. */
+function localDay(offset: number, now: Date): string {
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+}
+/** Label of a day group (YYYY-MM-DD in local time): "Heute", "Gestern", else "Mo., 14. Dez. 2026". */
+export function dayLabel(day: string, now = new Date()): string {
+  if (day === localDay(0, now)) return 'Heute';
+  if (day === localDay(-1, now)) return 'Gestern';
+  const [y, m, d] = day.split('-').map(Number);
+  return dayFormat.format(new Date(y!, m! - 1, d!));
+}
+
 /** "vor 3 Minuten"; used for activity timestamps. */
 export function relativeTime(value: string | null, now = Date.now()): string {
   const time = value ? Date.parse(value) : Number.NaN;

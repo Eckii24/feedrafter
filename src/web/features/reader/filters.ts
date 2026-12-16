@@ -98,7 +98,7 @@ export function normalizeFilters(value: unknown): Filters {
   const sort = oneOf(raw.sort, ['date', 'title', 'score'] as const, 'date');
   const scoreId = typeof raw.scoreId === 'string' ? raw.scoreId : '';
   const scored = sort === 'score' && scoreId !== '';
-  const group = oneOf(raw.group, ['', 'category', 'source', 'tag', 'score'] as const, '');
+  const group = oneOf(raw.group, ['', 'category', 'source', 'tag', 'score', 'day'] as const, '');
   const groupScoreId = typeof raw.groupScoreId === 'string' ? raw.groupScoreId : '';
   const groupScored = group === 'score' && groupScoreId !== '';
   return {
@@ -119,7 +119,7 @@ export function normalizeFilters(value: unknown): Filters {
 }
 
 /** Name of a grouping in labels, e.g. "gruppiert nach Kategorie". */
-export const groupText: Record<Exclude<Filters['group'], ''>, string> = { category: 'Kategorie', source: 'Quelle', tag: 'Schlagwort', score: 'Bewertung' };
+export const groupText: Record<Exclude<Filters['group'], ''>, string> = { category: 'Kategorie', source: 'Quelle', tag: 'Schlagwort', score: 'Bewertung', day: 'Tag' };
 
 /** Time window of the `since` condition. */
 export const sinceText: Record<Exclude<Filters['since'], ''>, string> = { '1': 'letzte 24 Stunden', '7': 'letzte 7 Tage', '30': 'letzte 30 Tage', '365': 'letztes Jahr' };

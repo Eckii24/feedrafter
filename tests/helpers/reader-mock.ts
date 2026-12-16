@@ -171,8 +171,9 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
       if (by === 'category') return [`category:${item.category?.id ?? 'none'}`];
       if (by === 'source') return [`source:${item.sourceId ?? 'none'}`];
       if (by === 'tag') { const ids = state.attached[item.id] ?? []; return ids.length ? ids.map(id => `tag:${id}`) : ['tag:none']; }
+      if (by === 'day') return [`day:${(item.publishedAt ?? item.importedAt).slice(0, 10)}`];
       const value = scoreRows(state, item.id).find(row => row.scoreTargetId === scoreId)?.value ?? null;
-      return [`score:${scoreId}:${value === null ? 'none' : [20, 40, 60, 80].filter(bound => value >= bound).length}`];
+      return [`score:${scoreId}:${value === null ? 'none' : Math.min(9, Math.floor(value / 10))}`];
     };
     if (method === 'GET' && path === '/api/v1/articles') {
       const limit = Number(url.searchParams.get('limit') ?? 50);
@@ -206,7 +207,8 @@ export async function mockReader(page: Page, articles: MockArticle[]): Promise<R
         return null;
       };
       const items = by === 'score'
-        ? ['4', '3', '2', '1', '0', 'none'].map(band => ({ key: `score:${scoreId}:${band}`, id: band, label: null, count: counts.get(`score:${scoreId}:${band}`) ?? 0 }))
+        ? ['9', '8', '7', '6', '5', '4', '3', '2', '1', '0', 'none'].map(band => ({ key: `score:${scoreId}:${band}`, id: band, label: null, count: counts.get(`score:${scoreId}:${band}`) ?? 0 }))
+        : by === 'day' ? [...counts].map(([key, count]) => ({ key, id: key.slice(4), label: null, count })).sort((a, b) => b.id.localeCompare(a.id))
         : [...counts].map(([key, count]) => ({ key, id: key.endsWith(':none') ? null : key.split(':')[1]!, label: label(key), count }))
           .sort((a, b) => Number(a.id === null) - Number(b.id === null) || (a.label ?? '').localeCompare(b.label ?? ''));
       return json({ items, truncated: false });

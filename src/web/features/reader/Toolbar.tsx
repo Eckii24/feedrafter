@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { defaultFilters, type Filters, type ReaderView, type ScoreOption, type Source } from './data';
-import { MailIcon, MailOpenIcon } from '../../lib/icons';
+import { MailOpenIcon } from '../../lib/icons';
 import { FilterConditions, readText } from './FilterConditions';
-import { sinceText } from './filters';
+import { groupText, sinceText } from './filters';
 import { ViewSettings } from './ViewSettings';
 import type { TagRef } from '../../lib/TagPicker';
 import type { ListLayout } from '../../../shared/list-layout';
@@ -66,8 +66,12 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
   const added = (key: 'sources' | 'tags' | 'categories') => filters[key].filter(id => !base[key].includes(id));
   const changed = <K extends keyof Filters>(key: K) => filters[key] !== base[key] && filters[key] !== defaultFilters[key];
   const chips: { key: string; name: string; value: string; clear: Partial<Filters> }[] = [
-    // Read/unread shows in the letter toggles; only "Favoriten" needs a chip.
+    // Read/unread shows in the letter toggle; only "Favoriten" needs a chip.
     ...(filters.read === 'favorites' && base.read !== 'favorites' ? [{ key: 'read', name: 'Status', value: readText[filters.read], clear: { read: base.read } }] : []),
+    // A grouping other than the list's own, "Keine" included when the list is grouped.
+    ...(filters.group !== base.group || filters.groupScoreId !== base.groupScoreId ? [{ key: 'group', name: 'Gruppierung',
+      value: filters.group === 'score' ? `Bewertung ${scores.find(score => score.id === filters.groupScoreId)?.name ?? ''}`.trim() : filters.group ? groupText[filters.group] : 'Keine',
+      clear: { group: base.group, groupScoreId: base.groupScoreId } }] : []),
     ...(changed('bookmark') && filters.bookmark ? [{ key: 'bookmark', name: 'Lesezeichen', value: withState[filters.bookmark], clear: { bookmark: base.bookmark } }] : []),
     ...((filters.sort !== base.sort || filters.scoreId !== base.scoreId || filters.direction !== base.direction) ? [{ key: 'sort', name: 'Sortierung', value: `${sortName} ${filters.direction === 'asc' ? '↑' : '↓'}`, clear: { sort: base.sort, scoreId: base.scoreId, direction: base.direction } }] : []),
     ...added('sources').map(id => ({ key: `source:${id}`, name: 'Quelle', value: sourceLabel(id), clear: { sources: filters.sources.filter(item => item !== id) } })),
@@ -86,20 +90,13 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
   const resetAll: Partial<Filters> = { ...base };
   return <section aria-label="Filter und Sortierung" className="space-y-2">
     <div className="flex items-center gap-2">
-      {/* Like FreshRSS: show read articles (open letter) and/or unread ones (closed letter); at least one stays on. */}
-      <div role="group" aria-label="Lesestatus" className="flex shrink-0 gap-1">
-        {([['read', 'Gelesene anzeigen', <MailOpenIcon key="read" />], ['unread', 'Ungelesene anzeigen', <MailIcon key="unread" />]] as const).map(([kind, label, icon]) => {
-          const showRead = filters.read !== 'unread';
-          const showUnread = filters.read !== 'read';
-          const on = kind === 'read' ? showRead : showUnread;
-          const other = kind === 'read' ? showUnread : showRead;
-          const next = (read: boolean, unread: boolean): Filters['read'] => read && unread ? 'all' : read ? 'read' : 'unread';
-          return <button key={kind} type="button" aria-pressed={on} aria-label={label} disabled={on && !other}
-            title={on && !other ? `${label}: mindestens eine Art bleibt eingeblendet` : on ? `${label}: ausblenden` : `${label}: einblenden`}
-            onClick={() => onChange({ read: kind === 'read' ? next(!showRead, showUnread) : next(showRead, !showUnread) })}
-            className={`grid size-11 place-items-center rounded-lg border sm:size-9 ${on ? 'border-red-300 bg-red-50 text-red-600' : 'border-slate-300 bg-surface text-slate-500 hover:bg-slate-50'} disabled:cursor-default`}>{icon}</button>;
-        })}
-      </div>
+      {/* Unread articles are always shown; the open letter adds the read ones. */}
+      {(() => {
+        const on = filters.read !== 'unread';
+        return <button type="button" aria-pressed={on} aria-label="Gelesene anzeigen" title={on ? 'Gelesene ausblenden' : 'Gelesene zusätzlich anzeigen'}
+          onClick={() => onChange({ read: on ? 'unread' : 'all' })}
+          className={`grid size-11 shrink-0 place-items-center rounded-lg border sm:size-9 ${on ? 'border-red-300 bg-red-50 text-red-600' : 'border-slate-300 bg-surface text-slate-500 hover:bg-slate-50'}`}><MailOpenIcon /></button>;
+      })()}
       <input type="search" aria-label="Suchen" title="Sucht in Titel, Zusammenfassung und Text; -wort schließt aus" maxLength={200} value={titleDraft} onChange={event => setTitleDraft(event.target.value)} placeholder="Suchen…"
         className={`${field} flex-1`} />
     </div>
@@ -126,7 +123,7 @@ export function Toolbar({ filters, views, viewId, online, sources, tags, categor
           if (value.startsWith('score:')) onChange({ group: 'score', groupScoreId: value.slice('score:'.length) });
           else onChange({ group: value as Filters['group'], groupScoreId: '' });
         }} className={field}>
-          <option value="">Keine</option><option value="category">Kategorie</option><option value="source">Quelle</option><option value="tag">Schlagwort</option>
+          <option value="">Keine</option><option value="category">Kategorie</option><option value="source">Quelle</option><option value="tag">Schlagwort</option><option value="day">Tag</option>
           {scores.map(score => <option key={score.id} value={`score:${score.id}`}>Bewertung: {score.name}</option>)}
         </select>
       </label>

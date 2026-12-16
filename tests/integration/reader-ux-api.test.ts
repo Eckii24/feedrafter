@@ -308,8 +308,14 @@ describe('grouping', () => {
     expect((await groups('by=category')).items.map(g => [g.key, g.count])).toEqual([[`category:${c1}`, 2], [`category:${fallbackCategoryId}`, 2]]);
     // An article with two tags counts in both; articles without tags form the last group. Labels sort alphabetically.
     expect((await groups('by=tag')).items.map(g => [g.key, g.count])).toEqual([[`tag:${t2}`, 1], [`tag:${t1}`, 2], ['tag:none', 2]]);
-    // Default colour bounds 20/40/60/80: 90 → band 4, 70 → band 3, 39.5 → band 1.
-    expect((await groups(`by=score&scoreId=${score}`)).items.map(g => [g.key, g.count])).toEqual([[`score:${score}:4`, 1], [`score:${score}:3`, 1], [`score:${score}:2`, 0], [`score:${score}:1`, 1], [`score:${score}:0`, 0], [`score:${score}:none`, 1]]);
+    // Bands of ten, independent of the colour bounds: 90 → band 9, 70 → band 7, 39.5 → band 3.
+    expect((await groups(`by=score&scoreId=${score}`)).items.map(g => [g.key, g.count])).toEqual(
+      [...['9', '8', '7', '6', '5', '4', '3', '2', '1', '0', 'none'].map(band => [`score:${score}:${band}`, { '9': 1, '7': 1, '3': 1, none: 1 }[band] ?? 0])]);
+    // Calendar days of the article date in the requested time zone, newest first.
+    expect((await groups('by=day')).items.map(g => [g.key, g.count])).toEqual([['day:2026-09-04', 1], ['day:2026-09-03', 1], ['day:2026-09-02', 1], ['day:2026-09-01', 1]]);
+    expect((await groups('by=day&tz=America/New_York')).items.map(g => g.key)).toEqual(['day:2026-09-03', 'day:2026-09-02', 'day:2026-09-01', 'day:2026-08-31']);
+    expect(await titles('day:2026-09-02')).toEqual(['b']);
+    expect(await titles('day:2026-09-02&tz=America/New_York')).toEqual(['c']);
     expect((await inject('GET', `/api/v1/article-groups?by=source&read=unread&source=${beta}`)).json().items.map((g: { count: number }) => g.count)).toEqual([1]);
     expect(await titles(`tag:${t1}`)).toEqual(['b', 'a']);
     expect(await titles('tag:none')).toEqual(['d', 'c']);
@@ -317,14 +323,9 @@ describe('grouping', () => {
     expect(await titles(`category:${fallbackCategoryId}`)).toEqual(['d', 'b']);
     expect(await titles('category:none')).toEqual([]);
     expect(await titles(`source:${alpha}`)).toEqual(['b', 'a']);
-    expect(await titles(`score:${score}:4`)).toEqual(['a']);
-    expect(await titles(`score:${score}:1`)).toEqual(['c']);
+    expect(await titles(`score:${score}:9`)).toEqual(['a']);
+    expect(await titles(`score:${score}:3`)).toEqual(['c']);
     expect(await titles(`score:${score}:none`)).toEqual(['d']);
-    // The bands follow the stored colour bounds.
-    expect((await inject('PUT', '/api/v1/settings/score-colors', { thresholds: [10, 30, 50, 70] })).json()).toMatchObject({ thresholds: [10, 30, 50, 70] });
-    expect((await groups(`by=score&scoreId=${score}`)).items.map(g => g.count)).toEqual([2, 0, 1, 0, 0, 1]);
-    expect(await titles(`score:${score}:4`)).toEqual(['b', 'a']);
-    expect((await inject('PUT', '/api/v1/settings/score-colors', { thresholds: [20, 40, 60, 80] })).statusCode).toBe(200);
   });
 
   it('binds cursors to the group and rejects malformed groupings', async () => {
@@ -333,10 +334,10 @@ describe('grouping', () => {
     expect(first.nextCursor).toBeTruthy();
     expect((await inject('GET', `/api/v1/articles?${scope}&group=source:${alpha}&limit=1&cursor=${first.nextCursor}`)).json().items.map((x: { title: string }) => x.title)).toEqual(['a']);
     expect((await inject('GET', `/api/v1/articles?${scope}&group=source:${beta}&limit=1&cursor=${first.nextCursor}`)).statusCode).toBe(400);
-    for (const query of ['group=source:x', 'group=score:none', `group=score:${alpha}`, `group=score:${alpha}:high`, `group=kind:${alpha}`]) {
+    for (const query of ['group=source:x', 'group=score:none', `group=score:${alpha}`, `group=score:${alpha}:high`, `group=kind:${alpha}`, 'group=day:2026-02-30', 'group=day:2026-09-01&tz=Mars/Olympus', 'group=day:2026-09-01&tz=a%20b']) {
       expect((await inject('GET', `/api/v1/articles?${scope}&${query}`)).statusCode, query).toBe(400);
     }
-    for (const query of ['by=kind', 'by=score', `by=source&scoreId=${randomUUID()}`, `by=score&scoreId=${randomUUID()}`, '']) {
+    for (const query of ['by=kind', 'by=score', `by=source&scoreId=${randomUUID()}`, `by=score&scoreId=${randomUUID()}`, 'by=day&tz=Mars/Olympus', '']) {
       expect((await inject('GET', `/api/v1/article-groups?${scope}&${query}`)).statusCode, query).toBe(400);
     }
   });

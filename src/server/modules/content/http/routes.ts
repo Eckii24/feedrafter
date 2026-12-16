@@ -23,13 +23,15 @@ export function registerContentRoutes(app: FastifyInstance, deps: ContentRouteDe
   app.get<{ Params: { id: string } }>('/api/v1/articles/:id/processing', { schema: { params: idParams, response: { 200: { type: 'object', required: ['eligibility', 'tasks'], properties: {
     eligibility: { enum: ['eligible', 'ineligible', 'already_started', 'unavailable'] },
     retryFailedTaskId: nullableString,
-    tasks: { type: 'array', items: { type: 'object', required: ['id', 'action', 'generation', 'state', 'errorCode', 'scoreTargetId', 'createdAt', 'updatedAt', 'endedAt'], properties: { id: uuid, action: { enum: ['prepare', 'category', 'tags', 'scores'] }, generation: { type: 'integer' }, state: { type: 'string' }, errorCode: nullableString, scoreTargetId: nullableString, createdAt: { type: 'string' }, updatedAt: { type: 'string' }, endedAt: nullableString } } },
+    tasks: { type: 'array', items: { type: 'object', required: ['id', 'action', 'generation', 'state', 'errorCode', 'scoreTargetId', 'createdAt', 'updatedAt', 'startedAt', 'endedAt'], properties: { id: uuid, action: { type: 'string', description: 'prepare, category, tags, scores, summary, format or karakeep' }, generation: { type: 'integer' }, state: { type: 'string' }, errorCode: nullableString, scoreTargetId: nullableString, createdAt: { type: 'string' }, updatedAt: { type: 'string' }, startedAt: nullableString, endedAt: nullableString } } },
   } }, ...commonResponses } } }, async (request, reply) => {
     const rows = await readProcessingState(deps.pool, request.params.id);
     const article = rows[0];
     if (!article) return reply.code(404).send(notFound(request.id));
-    const history = rows.filter(row => row.task_id !== null).map(row => ({ id: row.task_id, action: row.action, generation: row.generation, state: row.state, errorCode: row.error_code, scoreTargetId: row.score_target_id, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString(), endedAt: row.ended_at?.toISOString() ?? null }));
-    const eligibility = !['article', 'video'].includes(article.kind) || !article.url ? 'ineligible' : history.length || article.content_revision !== 0 ? 'already_started' : !deps.processArticles ? 'unavailable' : 'eligible';
+    const history = rows.filter(row => row.task_id !== null).map(row => ({ id: row.task_id, action: row.action, generation: row.generation, state: row.state, errorCode: row.error_code, scoreTargetId: row.score_target_id, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString(), startedAt: row.started_at?.toISOString() ?? null, endedAt: row.ended_at?.toISOString() ?? null }));
+    // Only the pipeline (not a summary, formatting or Karakeep task) counts as a started processing.
+    const started = history.some(task => ['prepare', 'category', 'tags', 'scores'].includes(task.action));
+    const eligibility = !['article', 'video'].includes(article.kind) || !article.url ? 'ineligible' : started || article.content_revision !== 0 ? 'already_started' : !deps.processArticles ? 'unavailable' : 'eligible';
     const prepares = history.filter(task => task.action === 'prepare').sort((a, b) => b.generation - a.generation);
     const last = prepares[0];
     const retryFailedTaskId = deps.retryPreparation && ['article', 'video'].includes(article.kind) && article.url && article.content_revision === 0 && !article.has_content && !article.has_conflicting_task && last && last.generation < 2147483647 && prepares.every(task => task.state === 'failed' && task.endedAt && task.generation >= 1) && new Set(prepares.map(task => task.generation)).size === prepares.length ? last.id : null;

@@ -1,22 +1,29 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Article } from '../../lib/api';
-import type { ScoreBand, ScoreLevel, ScoreThresholds } from '../../../shared/grouping';
+import { bandRange, type ScoreBand, type ScoreThresholds } from '../../../shared/grouping';
 import type { Filters } from './filters';
 import type { Group, GroupEntry } from './grouped';
 import { ChevronIcon } from '../../lib/icons';
-import { levelDot, levelRange } from './score-colors';
+import { dotTone } from './score-colors';
+import { dayLabel } from '../../lib/format';
 
 const noneText: Record<'category' | 'source' | 'tag', string> = { category: 'Ohne Kategorie', source: 'Ohne Quelle', tag: 'Ohne Schlagwörter' };
-// The same colours as the score dots and badges of the rows.
-const bandDot = (band: ScoreBand, invert: boolean) => band === 'none' ? 'ring-1 ring-inset ring-slate-400' : levelDot(Number(band) as ScoreLevel, invert);
+// The same colours as the score dots and badges of the rows: the colour of the band's lowest value.
+const bandDot = (band: ScoreBand, thresholds: ScoreThresholds, invert: boolean) => band === 'none' ? 'ring-1 ring-inset ring-slate-400' : dotTone(bandRange(band)[0], thresholds, invert);
 
-export function groupLabel(by: Filters['group'], group: Group, thresholds: ScoreThresholds): string {
-  if (by === 'score') return group.id === 'none' ? 'Ohne Wert' : levelRange(Number(group.id) as ScoreLevel, thresholds);
+export function groupLabel(by: Filters['group'], group: Group): string {
+  if (by === 'score') {
+    if (group.id === 'none') return 'Ohne Wert';
+    const [min, max] = bandRange(group.id as Exclude<ScoreBand, 'none'>);
+    return `${min}–${max === null ? 100 : max - 1}`;
+  }
+  if (by === 'day') return group.id ? dayLabel(group.id) : 'Ohne Datum';
   if (group.id === null) return noneText[by as keyof typeof noneText];
   return group.label?.trim() || (by === 'source' ? 'Unbenannte Quelle' : 'Ohne Namen');
 }
 
-const storageKey = (filters: Filters) => `feedrafter.groups.collapsed.${filters.group}${filters.group === 'score' ? `.${filters.groupScoreId}` : ''}`;
+// Score groups are bands of ten since `score10`; the former colour-band choices do not carry over.
+const storageKey = (filters: Filters) => `feedrafter.groups.collapsed.${filters.group === 'score' ? `score10.${filters.groupScoreId}` : filters.group}`;
 function readCollapsed(key: string): Set<string> {
   try { const value: unknown = JSON.parse(localStorage.getItem(key) ?? '[]'); return new Set(Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []); }
   catch { return new Set(); }
@@ -51,7 +58,7 @@ type Props = {
 /** The grouped reader list: one collapsible card per group, its header sticky below the app header. */
 export function GroupedList({ filters, thresholds, invert, groups, entries, collapsed, online, onToggle, onLoad, renderRow }: Props) {
   return <div className="mt-2 space-y-3">
-    {groups.filter(group => group.count > 0).map(group => <GroupSection key={group.key} group={group} label={groupLabel(filters.group, group, thresholds)} band={filters.group === 'score' ? bandDot(group.id as ScoreBand, invert) : null}
+    {groups.filter(group => group.count > 0).map(group => <GroupSection key={group.key} group={group} label={groupLabel(filters.group, group)} band={filters.group === 'score' ? bandDot(group.id as ScoreBand, thresholds, invert) : null}
       entry={entries[group.key]} open={!collapsed.has(group.key)} online={online} onToggle={() => onToggle(group.key)} onLoad={onLoad} renderRow={renderRow} />)}
   </div>;
 }

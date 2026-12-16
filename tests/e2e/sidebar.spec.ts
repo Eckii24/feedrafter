@@ -78,24 +78,17 @@ test('phone: a swipe from the left edge drags the drawer in; a short one lets it
   await expect(drawer).toHaveCount(0);
 });
 
-test('two letter toggles show read and/or unread articles; at least one stays on', async ({ page }) => {
+test('unread articles always show; one letter toggle adds the read ones', async ({ page }) => {
   await mockReader(page, [article(1, { title: 'Neu' }), article(2, { title: 'Alt', isRead: true })]);
   await page.goto('/');
   const read = page.getByRole('button', { name: 'Gelesene anzeigen', exact: true });
-  const unread = page.getByRole('button', { name: 'Ungelesene anzeigen', exact: true });
-  // Default: unread only; the last one on cannot be switched off.
+  await expect(page.getByRole('button', { name: 'Ungelesene anzeigen', exact: true })).toHaveCount(0);
   await expect(read).toHaveAttribute('aria-pressed', 'false');
-  await expect(unread).toHaveAttribute('aria-pressed', 'true');
-  await expect(unread).toBeDisabled();
-  await expect(unread).toHaveClass(/text-red-600/);
   await expect(page.locator('li[data-article-id]')).toHaveText([/Neu/]);
   await read.click();
+  await expect(read).toHaveAttribute('aria-pressed', 'true');
+  await expect(read).toHaveClass(/text-red-600/);
   await expect(page.locator('li[data-article-id]')).toHaveCount(2);
-  await expect(unread).toBeEnabled();
-  await unread.click();
-  await expect(page.locator('li[data-article-id]')).toHaveText([/Alt/]);
-  await expect(read).toBeDisabled();
-  await unread.click();
   await read.click();
   await expect(page.locator('li[data-article-id]')).toHaveText([/Neu/]);
 });

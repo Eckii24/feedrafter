@@ -102,7 +102,7 @@ export function useArticleActions({ article, online, busy, onRead, onFavorite, o
     retag: { label: 'Schlagwörter neu berechnen', hint: 'Danach auch die Bewertungen; bestehende Schlagwörter bleiben', icon: <TagIcon />, run: () => void recalculate('tags') },
   } as const;
 
-    /** The action as an entry of "Weitere Aktionen"; null when it does not apply to this article. */
+  /** The action as an entry of "Weitere Aktionen" (always icon and name, details only as tooltip); null when it does not apply to this article. */
   function entry(id: LayoutAction): MenuEntry | null {
     switch (id) {
       case 'read': return { label: article.isRead ? 'Als ungelesen markieren' : 'Als gelesen markieren', icon: article.isRead ? <MailOpenIcon /> : <MailIcon />, disabled, onSelect: () => onRead(article) };
@@ -112,13 +112,13 @@ export function useArticleActions({ article, online, busy, onRead, onFavorite, o
       case 'bookmark': return !readingList ? null : readingList.state === 'none'
         ? { label: readingListTitle.none, icon: <BookmarkIcon />, disabled: disabled || readingList.busy, onSelect: () => readingList.onSave(article) }
         : { label: removeReadingListTitle, icon: <BookmarkIcon filled />, disabled: disabled || readingList.busy, onSelect: () => readingList.onRemove(article) };
-      case 'summarize': return { label: summaryLabel, icon: <SparklesIcon />, disabled: !online || working, hint: article.hasSummary ? cost : undefined, onSelect: () => void summarize() };
+      case 'summarize': return { label: summaryLabel, icon: <SparklesIcon />, disabled: !online || working, tooltip: article.hasSummary ? cost : undefined, onSelect: () => void summarize() };
       case 'original': return link ? { kind: 'link', label: 'Externen Link öffnen', href: link, icon: <ExternalLinkIcon /> } : null;
       case 'vote': return { kind: 'row', label: 'Artikel bewerten', items: [
         { label: 'Artikel: gefällt mir', icon: <ThumbUpIcon filled={vote?.value === 1} />, pressed: vote?.value === 1, disabled: !online || working || vote === undefined, tone: 'text-emerald-700', onSelect: () => void voteArticle(1) },
         { label: 'Artikel: gefällt mir nicht', icon: <ThumbDownIcon filled={vote?.value === -1} />, pressed: vote?.value === -1, disabled: !online || working || vote === undefined, tone: 'text-red-700', onSelect: () => void voteArticle(-1) },
       ] };
-      default: { const r = recalculations[id]; return { label: r.label, disabled: !online || working, hint: r.hint, onSelect: r.run }; }
+      default: { const r = recalculations[id]; return { label: r.label, icon: r.icon, disabled: !online || working, tooltip: r.hint, onSelect: r.run }; }
     }
   }
 

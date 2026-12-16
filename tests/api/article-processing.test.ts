@@ -15,8 +15,11 @@ it('exposes durable preparation diagnostics and first-time eligibility without p
     rows = [{ ...rows[0], task_id: taskId, action: 'prepare', generation: 1, state: 'failed', error_code: 'content_unusable', score_target_id: null, created_at: new Date('2026-01-01T00:00:00Z'), updated_at: new Date('2026-01-01T00:00:00Z'), ended_at: null, result: { secret: 'private' } }];
     const response = await get();
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ eligibility: 'already_started', retryFailedTaskId: null, tasks: [{ id: taskId, action: 'prepare', generation: 1, state: 'failed', errorCode: 'content_unusable', scoreTargetId: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', endedAt: null }] });
+    expect(response.json()).toEqual({ eligibility: 'already_started', retryFailedTaskId: null, tasks: [{ id: taskId, action: 'prepare', generation: 1, state: 'failed', errorCode: 'content_unusable', scoreTargetId: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', startedAt: null, endedAt: null }] });
     expect(response.body).not.toContain('private');
+    // Summary, formatting and Karakeep runs are listed as events too, but do not count as a started processing.
+    rows = [{ kind: 'article', url: 'https://example.test', content_revision: 0, task_id: taskId, action: 'summary', generation: 2, state: 'succeeded', error_code: null, score_target_id: null, created_at: new Date('2026-01-02T00:00:00Z'), updated_at: new Date('2026-01-02T00:01:00Z'), started_at: new Date('2026-01-02T00:00:30Z'), ended_at: new Date('2026-01-02T00:01:00Z') }];
+    expect((await get()).json()).toMatchObject({ eligibility: 'eligible', tasks: [{ action: 'summary', generation: 2, startedAt: '2026-01-02T00:00:30.000Z', endedAt: '2026-01-02T00:01:00.000Z' }] });
     rows = [{ kind: 'video', url: 'https://example.test/video', content_revision: 0, task_id: null }];
     expect((await get()).json().eligibility).toBe('eligible');
     rows = [{ kind: 'video', url: null, content_revision: 0, task_id: null }];

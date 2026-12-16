@@ -793,12 +793,15 @@ test.describe('grouping', () => {
 
   test('score bands group by the chosen score, load more on request and are kept in a saved view', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    // Facts is n % 100 in the mock; the default colour bounds are 20/40/60/80.
-    const state = await mockReader(page, Array.from({ length: 20 }, (_, i) => article(i + 80, { title: `Hoch ${i + 80}` })).concat([article(75, { title: 'Gut' }), article(10, { title: 'Niedrig' })]));
+    // Facts is n % 100 in the mock: twenty articles at 90–99, one at 75 and one at 10. Bands are steps of ten.
+    const high20 = Array.from({ length: 20 }, (_, i) => i < 10 ? 90 + i : 190 + i - 10);
+    const state = await mockReader(page, high20.map(n => article(n, { title: `Hoch ${n}` })).concat([article(75, { title: 'Gut' }), article(10, { title: 'Niedrig' })]));
     await page.goto('/');
     await groupBy(page, 'Bewertung: Facts');
-    await expect(page.getByRole('heading', { level: 3 })).toHaveText([/^ab 80\s*,?\s*20/, /^60 bis unter 80\s*,?\s*1/, /^unter 20\s*,?\s*1/]);
-    const high = group(page, /^ab 80/);
+    await expect(page.getByRole('heading', { level: 3 })).toHaveText([/^90–100\s*,?\s*20/, /^70–79\s*,?\s*1/, /^10–19\s*,?\s*1/]);
+    // A grouping the list does not have shows as a filter chip; removing it ungroups.
+    await expect(page.getByRole('list', { name: 'Aktive Filter' })).toContainText('Gruppierung: Bewertung Facts');
+    const high = group(page, /^90–100/);
     await expect(high.locator('li[data-article-id]')).toHaveCount(15);
     await high.getByRole('button', { name: 'Weitere laden (5)' }).click();
     await expect(high.locator('li[data-article-id]')).toHaveCount(20);
@@ -808,6 +811,23 @@ test.describe('grouping', () => {
     await page.getByRole('button', { name: 'Als neue Ansicht speichern', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Nach Facts' })).toBeVisible();
     expect(state.views.at(-1)!.filters).toMatchObject({ group: 'score', groupScoreId: uuid(101) });
+  });
+
+  test('groups by day, newest first, and the grouping chip returns to the list without groups', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const state = await mockReader(page, [article(1, { title: 'Alt', publishedAt: '2026-11-30T10:00:00Z' }), article(2, { title: 'Neu', publishedAt: '2026-12-04T10:00:00Z' }), article(3, { title: 'Auch neu', publishedAt: '2026-12-04T11:00:00Z' })]);
+    const groupQueries: URLSearchParams[] = [];
+    page.on('request', request => { const url = new URL(request.url()); if (url.pathname === '/api/v1/article-groups') groupQueries.push(url.searchParams); });
+    await page.goto('/');
+    await groupBy(page, 'Tag');
+    await expect(page.getByRole('heading', { level: 3 })).toHaveText([/4\. Dez\. 2026\s*,?\s*2/, /30\. Nov\. 2026\s*,?\s*1/]);
+    expect(groupQueries.at(-1)!.get('by')).toBe('day');
+    expect(groupQueries.at(-1)!.get('tz')).toBeTruthy();
+    const chip = page.getByRole('button', { name: 'Filter entfernen: Gruppierung Tag' });
+    await chip.click();
+    await expect(page.getByRole('heading', { level: 3 })).toHaveCount(0);
+    await expect(page.locator('li[data-article-id]')).toHaveCount(3);
+    expect(state.calls.filter(call => call === 'GET /api/v1/article-groups')).toHaveLength(1);
   });
 });
 
@@ -825,6 +845,9 @@ test.describe('article actions', () => {
     // Summary, original, the article vote in one line, a separator, then the recalculations. Editing lives in the chips.
     await expect(menu.getByRole('menuitem')).toHaveText([/Zusammenfassung anfordern/, /Externen Link öffnen/, /Bewertungen neu berechnen/, /Kategorie neu berechnen/, /Schlagwörter neu berechnen/]);
     await expect(menu.getByRole('separator')).toHaveCount(1);
+    // Every entry the same way: an icon and its name, no description below.
+    for (const item of await menu.getByRole('menuitem').all()) await expect(item.locator('svg')).toHaveCount(1);
+    await expect(menu.getByRole('menuitem', { name: 'Bewertungen neu berechnen' })).toHaveText('Bewertungen neu berechnen');
     const up = menu.getByRole('menuitemcheckbox', { name: 'Artikel: gefällt mir', exact: true });
     await expect(up).toBeEnabled();
     // Arrow keys move inside the menu; left and right along the vote line.

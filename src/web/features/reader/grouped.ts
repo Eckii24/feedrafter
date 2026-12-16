@@ -16,9 +16,13 @@ const scoreBatch = 30;
 
 const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
 
+/** The browser's time zone: day groups follow the reader's calendar. */
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
 function listQuery(filters: Filters, key: string, limit: number, cursor: string | null) {
   const query = filterQuery(filters);
   query.set('sort', filters.sort); query.set('direction', filters.direction); query.set('limit', String(limit)); query.set('group', key);
+  if (key.startsWith('day:')) query.set('tz', timeZone());
   if (filters.sort === 'score') query.set('scoreId', filters.scoreId);
   if (cursor) query.set('cursor', cursor);
   return query;
@@ -70,6 +74,7 @@ export function useGroupedList(filters: Filters, online: boolean, reload: number
     const groupQuery = filterQuery(filters);
     groupQuery.set('by', filters.group);
     if (filters.group === 'score') groupQuery.set('scoreId', filters.groupScoreId);
+    if (filters.group === 'day') groupQuery.set('tz', timeZone());
     setLoading(true);
     (async () => {
       try {

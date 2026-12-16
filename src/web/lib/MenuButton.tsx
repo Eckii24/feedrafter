@@ -2,8 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { createPortal } from 'react-dom';
 import { MoreIcon } from './icons';
 
-/** A menu command. `pressed` makes it a checkbox item (favourite, outbox). */
-export type MenuItem = { label: string; onSelect(): void; disabled?: boolean; hint?: string; icon?: ReactNode; pressed?: boolean; tone?: string };
+/** A menu command: icon and name, `tooltip` adds details on hover only. `pressed` makes it a checkbox item (favourite, outbox). */
+export type MenuItem = { label: string; onSelect(): void; disabled?: boolean; tooltip?: string; icon?: ReactNode; pressed?: boolean; tone?: string };
 /** One icon button of a row; the label is its accessible name and tooltip. */
 export type MenuRowItem = { label: string; icon: ReactNode; onSelect(): void; pressed?: boolean; disabled?: boolean; tone?: string };
 export type MenuEntry = ({ kind?: 'item' } & MenuItem)
@@ -94,7 +94,7 @@ export function MenuButton({ label, items, children, className = '', onOpen }: {
       if (item.kind === 'separator') return <div key={key} role="separator" className="mx-2 my-1 border-t border-slate-200" />;
       if (item.kind === 'note') return <div key={key} className={`${entry} cursor-default hover:bg-transparent ${item.tone ?? 'text-slate-500'}`}>{item.icon}<span className="font-medium">{item.label}</span></div>;
       if (item.kind === 'link') return <a key={key} role="menuitem" href={item.href} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)} className={entry}>
-        {item.icon && <span className="text-brand-700">{item.icon}</span>}<span className="font-medium">{item.label}</span>
+        {item.icon && <span className="text-slate-500">{item.icon}</span>}<span className="font-medium">{item.label}</span>
       </a>;
       if (item.kind === 'row') return <div key={key} role="group" aria-label={item.label} data-menu-row="" className="flex items-center gap-1 px-1 py-0.5">
         {item.items.map(button => <button key={button.label} type="button" role="menuitemcheckbox" aria-checked={!!button.pressed} aria-label={button.label} title={button.label} disabled={button.disabled}
@@ -104,12 +104,9 @@ export function MenuButton({ label, items, children, className = '', onOpen }: {
         </button>)}
       </div>;
       return <button key={key} type="button" role={item.pressed === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.pressed} disabled={item.disabled}
-        aria-label={item.label} aria-describedby={item.hint ? `${id}-hint-${index}` : undefined} onClick={() => run(item.onSelect)} className={entry}>
+        aria-label={item.label} title={item.tooltip} onClick={() => run(item.onSelect)} className={entry}>
         {item.icon && <span className={item.tone ?? 'text-slate-500'}>{item.icon}</span>}
-        <span className="flex min-w-0 flex-col">
-          <span className="font-medium">{item.label}</span>
-          {item.hint && <span id={`${id}-hint-${index}`} className="text-xs text-slate-500">{item.hint}</span>}
-        </span>
+        <span className="min-w-0 font-medium">{item.label}</span>
       </button>;
     })}
   </div>;

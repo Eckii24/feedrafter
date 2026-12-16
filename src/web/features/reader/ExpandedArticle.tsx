@@ -31,8 +31,9 @@ const linkButton = 'inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 te
 
 /**
  * Detail under a list row, in sections divided by lines: the actions (narrow screens: favourite, outbox, reading list; always:
- * the original and the reading list status), the video, the summary (or the button to request one), the metadata (scores on
- * narrow screens, the article vote, source, category and tags), then the raw text and the history (both collapsed).
+ * the original and the reading list status), the video, the summary (or the button to request one) with the text right below
+ * it (collapsed), the metadata (scores on narrow screens, the article vote, source, category and tags), then the score
+ * explanations and the history (both collapsed).
  * The other actions live in the row's "Weitere Aktionen" menu.
  */
 export function ExpandedArticle({ article, online, token, actions, scores, scoreBadges, readingList, filters, sourceIcon, onFilter, onCategoryChanged, onFeedbackChanged }: Props) {
@@ -58,7 +59,17 @@ export function ExpandedArticle({ article, online, token, actions, scores, score
       <p role="status" aria-live="polite" className="text-sm text-slate-600 empty:hidden">{statusText}</p>
     </div>}
     {article.kind === 'video' && <div className={section}><VideoPlayer url={article.url} title={article.title} /></div>}
-    <div className={section}><Summary state={summary} online={online} /></div>
+    <div className={`${section} space-y-1`}>
+      <Summary state={summary} online={online} />
+      <details onToggle={event => {
+        const next = event.currentTarget.open;
+        setRawOpen(next);
+        if (next) reportOpened(article.id, 'content-opened', online);
+      }} className="group">
+        <summary className={disclosure}><span aria-hidden="true" className="text-slate-500 transition-transform group-open:rotate-90"><ChevronIcon /></span>Text</summary>
+        {rawOpen && <div id={`raw-${article.id}`} className="pt-1 pl-6.5"><ArticleContent articleId={article.id} online={online} token={token} /></div>}
+      </details>
+    </div>
     <div className={`${section} space-y-2`}>
       {!wide && scoreBadges && <div role="group" aria-label="Bewertungen" className="flex flex-wrap items-center gap-1.5">{scoreBadges}</div>}
       <VoteChips article={article} online={online} token={token} version={catalogVersion} filters={filters} sourceIcon={sourceIcon} onFilter={onFilter} onFeedbackChanged={onFeedbackChanged}
@@ -69,15 +80,7 @@ export function ExpandedArticle({ article, online, token, actions, scores, score
         <summary className={disclosure}><span aria-hidden="true" className="text-slate-500 transition-transform group-open:rotate-90"><ChevronIcon /></span>Bewertungen erklären</summary>
         {scoresOpen && <ArticleScoreExplanations articleId={article.id} online={online} token={token} definitions={scores} />}
       </details>
-      <details onToggle={event => {
-        const next = event.currentTarget.open;
-        setRawOpen(next);
-        if (next) reportOpened(article.id, 'content-opened', online);
-      }} className="group">
-        <summary className={disclosure}><span aria-hidden="true" className="text-slate-500 transition-transform group-open:rotate-90"><ChevronIcon /></span>Text</summary>
-        {rawOpen && <div id={`raw-${article.id}`} className="pt-1 pl-6.5"><ArticleContent articleId={article.id} online={online} token={token} /></div>}
-      </details>
-      <ArticleProcessing articleId={article.id} online={online} token={token} scores={scores} />
+      <ArticleProcessing articleId={article.id} importedAt={article.importedAt} online={online} token={token} scores={scores} />
     </div>
   </div>;
 }

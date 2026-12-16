@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { HttpError, isAbort, mutation, request } from '../../lib/api';
-import { relativeTime } from '../../lib/format';
+import { dateTimeText, durationText, relativeTime } from '../../lib/format';
 import { ChevronIcon } from '../../lib/icons';
 import { actionText, errorText, stateText } from '../../lib/labels';
 
-type Task = { id: string; action: string; generation: number; state: string; errorCode: string | null; scoreTargetId: string | null; endedAt?: string | null };
+type Task = { id: string; action: string; generation: number; state: string; errorCode: string | null; scoreTargetId: string | null; createdAt?: string; startedAt?: string | null; endedAt?: string | null };
 type History = { eligibility: 'eligible' | 'ineligible' | 'already_started' | 'unavailable'; retryFailedTaskId?: string | null; tasks: Task[] };
 type Admission = { kind: string };
 const activeStates = ['queued', 'running', 'retry_wait', 'waiting_dependency'];
@@ -12,9 +12,11 @@ const attentionStates = ['needs_input', 'paused_auth', 'paused_budget'];
 
 /**
  * "Verlauf": collapsed by default, its summary line names the processing state (amber when it needs a look).
- * Open, it lists open problems, the retry actions and every step, newest first.
+ * Open, it lists open problems, the retry actions and the event history, newest first: every run of every step
+ * (content, category, tags, each score, summary, formatting, Karakeep) with its time and duration, a repeated
+ * request as an event of its own, and the import at the end.
  */
-export function ArticleProcessing({ articleId, online, token, scores }: { articleId: string; online: boolean; token: number; scores: { id: string; name: string }[] }) {
+export function ArticleProcessing({ articleId, importedAt, online, token, scores }: { articleId: string; importedAt?: string; online: boolean; token: number; scores: { id: string; name: string }[] }) {
   const [history, setHistory] = useState<History | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [status, setStatus] = useState('');
@@ -69,8 +71,11 @@ export function ArticleProcessing({ articleId, online, token, scores }: { articl
   const attention = !!history && (latest.some(task => ['failed', 'needs_input', 'paused_auth'].includes(task.state)) || !!pipelineCandidate || !!history.retryFailedTaskId);
   const button = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-9';
   const process = <button type="button" className={button} disabled={!online || busy} onClick={() => void act('/processing', {}, null, { ok: 'Verarbeitung angenommen. Das Ergebnis erscheint, sobald sie fertig ist.', rejected: 'Verarbeitung abgelehnt', unconfirmed: 'Verarbeitung nicht bestätigt. Sie läuft eventuell schon.', kinds: { queued: 'Verarbeitung angenommen. Das Ergebnis erscheint, sobald sie fertig ist.' } })}>{busy ? 'Startet…' : 'Artikel verarbeiten'}</button>;
-  // Newest first: the latest attempt of each step is what counts.
+  // Newest first: the server lists the tasks in the order they were created.
   const steps = [...(history?.tasks ?? [])].reverse();
+  /** When the event happened: its start, else (still waiting) when it was asked for. */
+  const at = (task: Task) => task.startedAt ?? task.createdAt ?? null;
+  const time = (value: string | null | undefined) => value ? <time dateTime={value} title={relativeTime(value)} className="w-30 shrink-0 text-xs tabular-nums text-slate-500">{dateTimeText(value)}</time> : <span className="w-30 shrink-0" />;
   return <section aria-labelledby={`processing-${articleId}`}>
     <details className="group">
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm sm:min-h-9 [&::-webkit-details-marker]:hidden">
@@ -94,12 +99,16 @@ export function ArticleProcessing({ articleId, online, token, scores }: { articl
         {pipelineCandidate && <p className="text-xs text-slate-500">Eine Wiederholung sendet den Inhalt in neuen Anfragen an externe KI-Dienste und kann erneut Kosten verursachen.</p>}
         {history?.eligibility === 'ineligible' && <p className="text-slate-600">Nur Artikel und Videos mit Adresse können verarbeitet werden.</p>}
         {history?.eligibility === 'unavailable' && <p className="text-slate-600">Die KI-Verarbeitung ist auf diesem Server ausgeschaltet.</p>}
-        {history && (steps.length > 0 ? <ol aria-label="Schritte" className="divide-y divide-slate-200 border-y border-slate-200">{steps.map(task => <li key={task.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5">
-          <span className="font-medium text-slate-900">{taskName(task)}</span>
+        {history && <ol aria-label="Ereignisse" className="divide-y divide-slate-200 border-y border-slate-200">{steps.map(task => <li key={task.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5">
+          {time(at(task))}
+          <span className="font-medium text-slate-900">{taskName(task)}{task.generation > 1 && <span className="font-normal text-slate-500"> · {task.generation}. Durchlauf</span>}</span>
           <span className={task.state === 'failed' ? 'text-red-800' : task.state === 'succeeded' ? 'text-slate-600' : 'text-slate-700'}>{stateText(task.state)}{task.errorCode && <> · {errorText(task.errorCode)}</>}</span>
-          <span className="text-xs text-slate-500">Versuch {task.generation}{task.endedAt && <> · {relativeTime(task.endedAt)}</>}</span>
+          {task.endedAt && durationText(at(task), task.endedAt) && <span className="text-xs text-slate-500">Dauer {durationText(at(task), task.endedAt)}</span>}
         {scoreRetry(task) && <button type="button" className={`${button} ml-auto px-2`} disabled={!online || busy || fenced(task.id)} onClick={() => void act('/scores/retry', { failedTaskId: task.id }, task.id, { ok: 'Neue Bewertung angenommen. Das Ergebnis erscheint, sobald sie fertig ist.', rejected: 'Neue Bewertung abgelehnt', unconfirmed: 'Neue Bewertung nicht bestätigt. Sie läuft eventuell schon; prüfe den Verlauf.', kinds: { not_eligible: 'Neue Bewertung nicht möglich; der Verlauf hat sich eventuell geändert.' } })}>Bewertung wiederholen</button>}
-        </li>)}</ol> : <p className="text-slate-600">Noch keine Verarbeitungsschritte.</p>)}
+        </li>)}
+          {importedAt && <li className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5">{time(importedAt)}<span className="font-medium text-slate-900">Importiert</span></li>}
+          {!steps.length && <li className="py-1.5 text-slate-600">Noch keine Verarbeitungsschritte.</li>}
+        </ol>}
         {steps.some(task => task.action === 'scores' && task.state === 'failed') && <p className="text-xs text-slate-500">„Bewertung wiederholen“ sendet den Inhalt erneut an externe KI-Dienste und kann Kosten verursachen.</p>}
       </div>
     </details>

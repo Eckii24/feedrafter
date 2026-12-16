@@ -4,7 +4,7 @@ import { ReaderSettingsStore, readScoreColors, writeScoreColors, type ReaderSett
 import { ReaderStore } from '../infra/reader-store.js';
 import { ReaderViewStore, MAX_READER_VIEWS, readListLayout, viewFilterQuery, writeListLayout, type ReaderViewFilters } from '../infra/reader-view-store.js';
 import { isNormalListLayout, layoutActions, layoutInfos, menuSeparator, type ListLayout } from '../../../../shared/list-layout.js';
-import { groupByValues, scoreColorPattern, validColors, validThresholds, type GroupBy, type ScoreThresholds } from '../../../../shared/grouping.js';
+import { groupByValues, scoreColorPattern, timeZonePattern, validColors, validThresholds, type GroupBy, type ScoreThresholds } from '../../../../shared/grouping.js';
 import type pg from 'pg';
 import type { Database } from '../../../kernel/db/client.js';
 import { notFound, type EventHub } from '../../../kernel/http/plumbing.js';
@@ -22,7 +22,8 @@ export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database;
   bindReadOperation(app, '/api/v1/articles', 'querystring', operations.search);
   // Groups of the filtered reader list with article counts over the whole result; each group is then listed with `group=<key>`.
   app.get<{ Querystring: Omit<ReaderQuery, 'sort' | 'direction' | 'limit' | 'cursor' | 'scoreId' | 'group'> & { by: GroupBy; scoreId?: string } }>('/api/v1/article-groups', { schema: { querystring: { type: 'object', additionalProperties: false, required: ['by'], properties: {
-    by: { enum: [...groupByValues] }, scoreId: { ...uuid, description: 'Required for by=score: an active score whose value bands (70–100, 40–69, 0–39, none) are the groups' },
+    by: { enum: [...groupByValues] }, scoreId: { ...uuid, description: 'Required for by=score: an active score whose value bands of ten (90–100, 80–89, …, 0–9, none) are the groups' },
+    tz: { type: 'string', maxLength: 64, pattern: timeZonePattern, description: 'IANA time zone of the calendar days for by=day (default UTC)' },
     read: { enum: ['unread', 'read', 'all'], default: 'unread' }, source: uuidList('Articles from any of these sources'), kind: { enum: ['article', 'video'] }, title: { type: 'string', minLength: 1, maxLength: 200 }, favorite: { type: 'boolean' }, feedback: { type: 'boolean' }, tag: uuidList('Articles carrying any of these tags'), category: uuidList('Articles in any of these categories'), summary: { type: 'boolean' },
     readingList: { type: 'boolean', description: 'true: only bookmarked articles; false: only articles without a bookmark' },
   minScoreId: { ...uuid, description: 'Score of the minScore filter (together with minScore)' }, minScore: { type: 'number', minimum: 0, maximum: 100, description: 'Only articles whose minScoreId value is at least this' },

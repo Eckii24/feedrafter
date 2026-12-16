@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { activitySummary } from '../../src/web/features/activity/activity.js';
 import { defaultFilters, describeFilters, filterApplied, filtersFromSearch, filtersToSearch, normalizeFilters, sameFilters, toggleFilters } from '../../src/web/features/reader/filters.js';
-import { bandRange, defaultScoreThresholds, parseGroupKey, scoreBand, validThresholds } from '../../src/shared/grouping.js';
-import { relativeTime } from '../../src/web/lib/format.js';
+import { bandRange, parseGroupKey, scoreBand, validThresholds } from '../../src/shared/grouping.js';
+import { dateTimeText, dayLabel, durationText, relativeTime } from '../../src/web/lib/format.js';
 
 const idle = { worker: { state: 'online' as const }, counts: { running: 0, queued: 0, waiting: 0, paused: 0 } };
 
@@ -33,6 +33,17 @@ describe('relativeTime', () => {
   it('picks the largest fitting unit', () => {
     expect(relativeTime('2026-12-05T10:00:00Z', now)).toBe('vor 5 Minuten');
     expect(relativeTime('2026-12-05T08:05:00Z', now)).toBe('vor 2 Stunden');
+    expect(dateTimeText(null)).toBe('');
+    expect(dateTimeText('x')).toBe('');
+    expect(durationText('2026-12-05T10:00:00Z', '2026-12-05T10:00:12Z')).toBe('12 s');
+    expect(durationText('2026-12-05T10:00:00Z', '2026-12-05T10:03:20Z')).toBe('3 min');
+    expect(durationText('2026-12-05T10:00:00Z', '2026-12-05T12:05:00Z')).toBe('2 h 5 min');
+    expect(durationText('2026-12-05T10:00:00Z', '2026-12-05T09:00:00Z')).toBe('');
+    expect(durationText(null, '2026-12-05T09:00:00Z')).toBe('');
+    const local = new Date(2026, 11, 16, 9, 0);
+    expect(dayLabel('2026-12-16', local)).toBe('Heute');
+    expect(dayLabel('2026-12-15', local)).toBe('Gestern');
+    expect(dayLabel('2026-12-14', local)).toMatch(/14\. Dez\. 2026/);
   });
 });
 
@@ -90,16 +101,17 @@ describe('grouping', () => {
     expect(describeFilters({ ...defaultFilters, group: 'score', groupScoreId: score }, () => 'Signal')).toContain('gruppiert nach Bewertung Signal');
   });
 
-  it('parses group keys and bands scores like the badges', () => {
+  it('parses group keys and bands scores in steps of ten', () => {
     expect(parseGroupKey(`tag:${score}`)).toEqual({ by: 'tag', id: score });
     expect(parseGroupKey('source:none')).toEqual({ by: 'source', id: null });
     expect(parseGroupKey(`score:${score}:3`)).toEqual({ by: 'score', scoreId: score, band: '3' });
-    for (const bad of ['tag:x', 'score:none', `score:${score}`, `kind:${score}`, `category:${score}:4`, `score:${score}:5`, `score:${score}:high`]) expect(parseGroupKey(bad), bad).toBeNull();
-    expect([null, 0, 19.9, 20, 59.9, 60, 80, 100].map(value => scoreBand(value, defaultScoreThresholds))).toEqual(['none', '0', '0', '1', '2', '3', '4', '4']);
-    expect([7, 50, 95].map(value => scoreBand(value, [5, 10, 90, 95]))).toEqual(['1', '2', '4']);
-    expect(bandRange('0', defaultScoreThresholds)).toEqual([null, 20]);
-    expect(bandRange('2', defaultScoreThresholds)).toEqual([40, 60]);
-    expect(bandRange('4', defaultScoreThresholds)).toEqual([80, null]);
+    expect(parseGroupKey(`score:${score}:9`)).toEqual({ by: 'score', scoreId: score, band: '9' });
+    expect(parseGroupKey('day:2026-12-16')).toEqual({ by: 'day', day: '2026-12-16' });
+    for (const bad of ['tag:x', 'score:none', `score:${score}`, `kind:${score}`, `category:${score}:4`, `score:${score}:10`, `score:${score}:high`, 'day:2026-02-30', 'day:2026-13-01', 'day:26-12-16', 'day:none']) expect(parseGroupKey(bad), bad).toBeNull();
+    expect([null, 0, 9.9, 10, 39.5, 59.9, 60, 89.99, 90, 100].map(value => scoreBand(value))).toEqual(['none', '0', '0', '1', '3', '5', '6', '8', '9', '9']);
+    expect(bandRange('0')).toEqual([0, 10]);
+    expect(bandRange('4')).toEqual([40, 50]);
+    expect(bandRange('9')).toEqual([90, null]);
     for (const bad of [[20, 40, 60], [0, 40, 60, 80], [20, 20, 60, 80], [20, 40, 60, 101], [20, 40, 60, Number.NaN], 'x']) expect(validThresholds(bad), String(bad)).toBeNull();
     expect(validThresholds([10, 30, 50, 100])).toEqual([10, 30, 50, 100]);
   });

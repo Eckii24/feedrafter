@@ -3,7 +3,7 @@ import { importContextKinds } from '../../../kernel/db/schema/index.js';
 import type { Database } from '../../../kernel/db/client.js';
 import { idParams, nullableString, uuid, uuidList } from '../../../kernel/http/schemas.js';
 import { defineReadOperation } from '../../../kernel/operations.js';
-import { groupKeyPattern } from '../../../../shared/grouping.js';
+import { groupKeyPattern, timeZonePattern } from '../../../../shared/grouping.js';
 import { listReaderArticles, type ReaderQuery } from '../infra/reader-query.js';
 import { ReaderStore } from '../infra/reader-store.js';
 import { articleDto, articleSchema } from './article-schema.js';
@@ -19,6 +19,7 @@ const searchInput = Type.Unsafe<Partial<ReaderQuery>>({ type: 'object', addition
   since: { type: 'integer', minimum: 1, maximum: 3650, description: 'Only articles published (or imported) within the last this many days' },
   q: { type: 'string', minLength: 1, maxLength: 200, description: 'Full-text search over title, summary and text; every word as a prefix, -word excludes' },
   group: { type: 'string', pattern: groupKeyPattern, description: 'Only the articles of one group from /api/v1/article-groups (its key)' },
+  tz: { type: 'string', maxLength: 64, pattern: timeZonePattern, description: 'IANA time zone of a day group (group=day:…); default UTC' },
 } });
 
 function articleDetail(row: NonNullable<Awaited<ReturnType<ReaderStore['getArticle']>>>) {
