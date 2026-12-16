@@ -74,11 +74,13 @@ export class OutboxStore {
   /**
    * Marked articles ready for pick-up, oldest marking first. With summaries enabled, an article waits until its
    * summary exists or can no longer come (request failed, text missing or unusable); `waiting` counts those held back.
-   * `readingList` true/false keeps only articles with/without an active bookmark (also for `waiting`).
+   * Filters (also applied to `waiting`): `readingList` true/false keeps only articles with/without an active bookmark,
+   * `read` only read or unread ones.
    */
-  async list(limit: number, cursor: string | undefined, summariesEnabled: boolean, readingList?: boolean) {
+  async list(limit: number, cursor: string | undefined, summariesEnabled: boolean, filter: { readingList?: boolean | undefined; read?: 'read' | 'unread' | 'all' } = {}) {
     const anchor = cursor ? decodeCursor(cursor) : null;
-    const bookmark = readingList === undefined ? '' : ` and ${readingList ? '' : 'not '}exists (select 1 from reading_list_items r where r.article_id = a.id and r.archived_at is null)`;
+    const bookmark = (filter.readingList === undefined ? '' : ` and ${filter.readingList ? '' : 'not '}exists (select 1 from reading_list_items r where r.article_id = a.id and r.archived_at is null)`)
+      + (filter.read === 'read' ? ' and a.is_read' : filter.read === 'unread' ? ' and not a.is_read' : '');
     const pending = summariesEnabled ? summaryPending.replace('$QUALITIES', '$4') : 'false';
     const params = [anchor?.markedAt ?? null, anchor?.id ?? null, limit + 1, ...(summariesEnabled ? [summarizableContentQualities] : [])];
     const result = await this.pool.query(`select a.id, a.url, a.title, a.source_id as "sourceId", s.title as "sourceTitle", a.author,

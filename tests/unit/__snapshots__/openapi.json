@@ -9761,6 +9761,20 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "description": "Only read or unread articles; all: no filter",
+            "in": "query",
+            "name": "read",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "read",
+                "unread",
+                "all"
+              ]
+            }
           }
         ],
         "responses": {

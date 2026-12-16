@@ -88,8 +88,14 @@ describe('outbox contract', () => {
       const ofFilter = async (value: boolean) => (await get(`/api/v1/outbox?limit=100&readingList=${value}`)).json();
       expect(await ofFilter(true)).toEqual({ items: [expect.objectContaining({ id: ids[2] })], nextCursor: null, waiting: 0 });
       expect((await ofFilter(false)).items.map((item: { id: string }) => item.id)).toEqual(ids.slice(0, 2).sort());
+      // Read filter (ids[1] is read), alone and combined with the bookmark filter.
+      const ofQuery = async (query: string) => (await get(`/api/v1/outbox?limit=100&${query}`)).json().items.map((item: { id: string }) => item.id);
+      expect(await ofQuery('read=read')).toEqual([ids[1]]);
+      expect(await ofQuery('read=unread')).toEqual([ids[0], ids[2]].sort());
+      expect(await ofQuery('read=all')).toEqual(ids.slice(0, 3).sort());
+      expect(await ofQuery('read=unread&readingList=false')).toEqual([ids[0]]);
       await database.pool.query('delete from reading_list_items where article_id = any($1::uuid[])', [[ids[0], ids[2]]]);
-      for (const query of ['limit=0', 'limit=101', 'cursor=invalid', 'readingList=maybe']) expect((await get(`/api/v1/outbox?${query}`)).statusCode).toBe(400);
+      for (const query of ['limit=0', 'limit=101', 'cursor=invalid', 'readingList=maybe', 'read=yes']) expect((await get(`/api/v1/outbox?${query}`)).statusCode).toBe(400);
       const unknown = randomUUID();
       const first = await ack([ids[0]!, ids[0]!.toUpperCase(), ids[3]!, unknown]);
       expect(first.json()).toEqual({ confirmed: [ids[0]], alreadyConfirmed: [], rejected: [{ id: ids[3], code: 'NOT_MARKED' }, { id: unknown, code: 'NOT_FOUND' }] });
