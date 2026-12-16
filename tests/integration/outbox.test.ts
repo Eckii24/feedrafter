@@ -83,7 +83,13 @@ describe('outbox contract', () => {
       expect(collected.find(x => x.id === ids[0]).content).toMatchObject({ status: 'limited', text: 'partial text', limitation: 'paywall' });
       expect(collected.find(x => x.id === ids[2]).content).toMatchObject({ status: 'available', text: 'complete text' });
       expect(collected.find(x => x.id === ids[1])).toMatchObject({ content: { status: 'missing', text: null, formattedText: null }, summary: { status: 'missing', text: null, failureCode: null }, sourceTitle: 'Feed' });
-      for (const query of ['limit=0', 'limit=101', 'cursor=invalid']) expect((await get(`/api/v1/outbox?${query}`)).statusCode).toBe(400);
+      // Bookmark filter: an archived bookmark counts as none; `waiting` follows the filter too.
+      await database.pool.query("insert into reading_list_items (article_id, added_via, archived_at) values ($1, 'article', null), ($2, 'article', now())", [ids[2], ids[0]]);
+      const ofFilter = async (value: boolean) => (await get(`/api/v1/outbox?limit=100&readingList=${value}`)).json();
+      expect(await ofFilter(true)).toEqual({ items: [expect.objectContaining({ id: ids[2] })], nextCursor: null, waiting: 0 });
+      expect((await ofFilter(false)).items.map((item: { id: string }) => item.id)).toEqual(ids.slice(0, 2).sort());
+      await database.pool.query('delete from reading_list_items where article_id = any($1::uuid[])', [[ids[0], ids[2]]]);
+      for (const query of ['limit=0', 'limit=101', 'cursor=invalid', 'readingList=maybe']) expect((await get(`/api/v1/outbox?${query}`)).statusCode).toBe(400);
       const unknown = randomUUID();
       const first = await ack([ids[0]!, ids[0]!.toUpperCase(), ids[3]!, unknown]);
       expect(first.json()).toEqual({ confirmed: [ids[0]], alreadyConfirmed: [], rejected: [{ id: ids[3], code: 'NOT_MARKED' }, { id: unknown, code: 'NOT_FOUND' }] });

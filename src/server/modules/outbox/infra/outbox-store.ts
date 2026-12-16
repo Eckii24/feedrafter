@@ -74,9 +74,11 @@ export class OutboxStore {
   /**
    * Marked articles ready for pick-up, oldest marking first. With summaries enabled, an article waits until its
    * summary exists or can no longer come (request failed, text missing or unusable); `waiting` counts those held back.
+   * `readingList` true/false keeps only articles with/without an active bookmark (also for `waiting`).
    */
-  async list(limit: number, cursor: string | undefined, summariesEnabled: boolean) {
+  async list(limit: number, cursor: string | undefined, summariesEnabled: boolean, readingList?: boolean) {
     const anchor = cursor ? decodeCursor(cursor) : null;
+    const bookmark = readingList === undefined ? '' : ` and ${readingList ? '' : 'not '}exists (select 1 from reading_list_items r where r.article_id = a.id and r.archived_at is null)`;
     const pending = summariesEnabled ? summaryPending.replace('$QUALITIES', '$4') : 'false';
     const params = [anchor?.markedAt ?? null, anchor?.id ?? null, limit + 1, ...(summariesEnabled ? [summarizableContentQualities] : [])];
     const result = await this.pool.query(`select a.id, a.url, a.title, a.source_id as "sourceId", s.title as "sourceTitle", a.author,
@@ -89,9 +91,9 @@ export class OutboxStore {
       from articles a left join sources s on s.id = a.source_id left join article_contents c on c.article_id = a.id
       left join article_formatted_contents fc on fc.article_id = a.id and fc.content_revision = a.content_revision
       left join article_summaries sm on sm.article_id = a.id
-      where a.outbox_state = 'marked' and not (${pending}) and ($1::timestamptz is null or (a.outbox_marked_at, a.id) > ($1::timestamptz, $2::uuid))
+      where a.outbox_state = 'marked'${bookmark} and not (${pending}) and ($1::timestamptz is null or (a.outbox_marked_at, a.id) > ($1::timestamptz, $2::uuid))
       order by a.outbox_marked_at, a.id limit $3`, params);
-    const waiting = summariesEnabled ? Number((await this.pool.query<{ n: number }>(`select count(*)::int as n from articles a where a.outbox_state = 'marked' and (${summaryPending.replace('$QUALITIES', '$1')})`, [summarizableContentQualities])).rows[0]?.n ?? 0) : 0;
+    const waiting = summariesEnabled ? Number((await this.pool.query<{ n: number }>(`select count(*)::int as n from articles a where a.outbox_state = 'marked'${bookmark} and (${summaryPending.replace('$QUALITIES', '$1')})`, [summarizableContentQualities])).rows[0]?.n ?? 0) : 0;
     const rows = result.rows; const page = rows.slice(0, limit); const last = page.at(-1);
     return {
       items: page.map(row => ({ id: row.id, url: row.url, title: row.title, sourceId: row.sourceId, sourceTitle: row.sourceTitle, author: row.author, publishedAt: row.publishedAt, importedAt: row.importedAt, kind: row.kind, markedAt: row.markedAt,

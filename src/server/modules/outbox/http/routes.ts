@@ -46,13 +46,14 @@ export function registerOutboxRoutes(app: FastifyInstance, deps: OutboxRouteDepe
     if (!row) return reply.code(404).send(notFound(request.id));
     broadcast('article.changed', row.id); return articleDto(row);
   });
-  app.get<{ Querystring: { limit: number; cursor?: string } }>('/api/v1/outbox', { schema: {
-    querystring: { type: 'object', additionalProperties: false, properties: { limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, cursor: { type: 'string', minLength: 1, maxLength: 1024 } } },
+  app.get<{ Querystring: { limit: number; cursor?: string; readingList?: boolean } }>('/api/v1/outbox', { schema: {
+    querystring: { type: 'object', additionalProperties: false, properties: { limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, cursor: { type: 'string', minLength: 1, maxLength: 1024 },
+      readingList: { type: 'boolean', description: 'true: only bookmarked articles; false: only articles without a bookmark' } } },
     response: { 200: { type: 'object', required: ['items', 'nextCursor', 'waiting'], properties: {
       items: { type: 'array', items: itemSchema }, nextCursor: nullableString,
       waiting: { type: 'integer', description: 'Marked articles held back until their summary is done' },
     } }, ...commonResponses },
-  } }, async request => outbox.list(request.query.limit, request.query.cursor, Boolean(deps.summaries)));
+  } }, async request => outbox.list(request.query.limit, request.query.cursor, Boolean(deps.summaries), request.query.readingList));
   app.post<{ Body: { articleIds: string[] } }>('/api/v1/outbox/acknowledgements', { schema: {
     body: { type: 'object', additionalProperties: false, required: ['articleIds'], properties: { articleIds: { type: 'array', minItems: 1, maxItems: 100, items: uuid } } },
     response: { 200: { type: 'object', required: ['confirmed', 'alreadyConfirmed', 'rejected'], properties: { confirmed: { type: 'array', items: uuid }, alreadyConfirmed: { type: 'array', items: uuid },

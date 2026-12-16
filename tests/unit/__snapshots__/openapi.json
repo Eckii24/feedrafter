@@ -9752,6 +9752,15 @@
               "minLength": 1,
               "type": "string"
             }
+          },
+          {
+            "description": "true: only bookmarked articles; false: only articles without a bookmark",
+            "in": "query",
+            "name": "readingList",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
