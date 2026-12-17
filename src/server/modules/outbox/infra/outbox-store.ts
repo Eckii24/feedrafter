@@ -71,6 +71,43 @@ export class OutboxStore {
     }
   }
 
+  /** Acknowledge one observed generation only while its bookmark and exact summary still exist. */
+  async acknowledgeConditional(id: string, markedAt: string, summaryText: string) {
+    for (let attempt = 0; ; attempt++) {
+      const client = await this.pool.connect();
+      try {
+        await client.query('begin');
+        const article = await client.query<{ state: OutboxState; markedAt: string | null }>(`select outbox_state as state,
+          to_char(outbox_marked_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "markedAt"
+          from articles where id = $1::uuid for update`, [id]);
+        const row = article.rows[0];
+        let status: 'confirmed' | 'already_confirmed' | 'not_found' | 'not_marked' | 'stale' | 'not_bookmarked' | 'summary_changed';
+        if (!row) status = 'not_found';
+        else if (row.markedAt !== markedAt) status = 'stale';
+        else if (row.state === 'done') status = 'already_confirmed';
+        else if (row.state !== 'marked') status = 'not_marked';
+        else {
+          // Lock the actual bookmark row: an archive concurrent with this transaction must serialize.
+          const bookmark = await client.query<{ archived_at: Date | null }>('select archived_at from reading_list_items where article_id = $1::uuid for update', [id]);
+          if (!bookmark.rows[0] || bookmark.rows[0].archived_at !== null) status = 'not_bookmarked';
+          else {
+            const summary = await client.query<{ text: string }>('select text from article_summaries where article_id = $1::uuid for update', [id]);
+            if (!summaryText.trim() || summary.rows[0]?.text !== summaryText) status = 'summary_changed';
+            else {
+              await client.query("update articles set outbox_state = 'done' where id = $1::uuid", [id]);
+              status = 'confirmed';
+            }
+          }
+        }
+        await client.query('commit');
+        return { status };
+      } catch (error) {
+        await client.query('rollback');
+        if (attempt >= 2 || !(error instanceof Error) || !('code' in error) || error.code !== '40P01') throw error;
+      } finally { client.release(); }
+    }
+  }
+
   /**
    * Marked articles ready for pick-up, oldest marking first. With summaries enabled, an article waits until its
    * summary exists or can no longer come (request failed, text missing or unusable); `waiting` counts those held back.

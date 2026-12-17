@@ -125,6 +125,7 @@ export const operationDocs: Record<string, Doc> = {
   // Outbox
   'PUT /api/v1/articles/:id/outbox': ['setArticleOutbox', O, 'Mark an article for the outbox (Weitergeben) or unmark it; marking asks for its summary.'],
   'GET /api/v1/outbox': ['listOutbox', O, 'Pick up the marked articles whose summary is ready (or can no longer come), with text and summary.'],
+  'POST /api/v1/outbox/conditional-acknowledgements': ['conditionallyAcknowledgeOutbox', O, 'Confirm the exact marking only while its bookmark and summary still match.'],
   'POST /api/v1/outbox/acknowledgements': ['acknowledgeOutbox', O, 'Confirm that marked articles were picked up (state done; they can be marked again).'],
   // System
   'GET /api/v1/openapi.json': ['getOpenApi', SY, 'This OpenAPI document.'],

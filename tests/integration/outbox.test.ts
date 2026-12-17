@@ -1,8 +1,9 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, copyFile, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
@@ -112,6 +113,86 @@ describe('outbox contract', () => {
       expect((await database.pool.query('select * from freshrss_acknowledgements order by id')).rows).toEqual(acknowledgementsBefore);
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally { fetchSpy.mockRestore(); }
+  });
+
+  it('conditionally acknowledges the exact marked generation and unchanged bookmarked summary', async () => {
+    const imports = new ImportStore(database.db);
+    const context = await imports.ensureContext('conditional-outbox', 'account');
+    const [id] = await imports.importPage(context.id, [{ ...entry, id: 'conditional-one' }], new Date());
+    if (!id) throw new Error('missing test id');
+    const store = new OutboxStore(database.pool);
+    await store.mark(id, true);
+    await database.pool.query("insert into reading_list_items (article_id, added_via) values ($1, 'article')", [id]);
+    await database.pool.query("insert into article_summaries (article_id, text, content_revision, completed_at) values ($1, 'Original', 1, now())", [id]);
+    const get = async () => (await app.inject({ url: '/api/v1/outbox?readingList=true&read=all', headers })).json().items.find((x: { id: string }) => x.id === id);
+    const ack = async (markedAt: string, summaryText = 'Original') => app.inject({ method: 'POST', url: '/api/v1/outbox/conditional-acknowledgements', headers, payload: { articleId: id, markedAt, summaryText } });
+    const first = await get();
+    expect((await ack('bad')).statusCode).toBe(400);
+    expect((await ack(first.markedAt, 'Other')).json()).toEqual({ status: 'summary_changed' });
+    await database.pool.query('update reading_list_items set archived_at = now() where article_id = $1', [id]);
+    expect((await ack(first.markedAt)).json()).toEqual({ status: 'not_bookmarked' });
+    await database.pool.query('update reading_list_items set archived_at = null where article_id = $1', [id]);
+    expect((await ack(first.markedAt)).json()).toEqual({ status: 'confirmed' });
+    expect((await ack(first.markedAt)).json()).toEqual({ status: 'already_confirmed' });
+    await store.mark(id, true);
+    const second = await get();
+    expect(second.markedAt).not.toEqual(first.markedAt);
+    expect((await ack(first.markedAt)).json()).toEqual({ status: 'stale' });
+    expect((await get()).id).toBe(id);
+    expect((await ack(second.markedAt)).json()).toEqual({ status: 'confirmed' });
+    const row = (await database.pool.query('select a.is_read, a.outbox_state, r.archived_at from articles a join reading_list_items r on r.article_id = a.id where a.id = $1', [id])).rows[0];
+    expect(row).toEqual({ is_read: false, outbox_state: 'done', archived_at: null });
+  });
+
+  it('waits for a concurrent bookmark removal and refuses acknowledgement', async () => {
+    const imports = new ImportStore(database.db);
+    const context = await imports.ensureContext('conditional-race', 'account');
+    const [id] = await imports.importPage(context.id, [{ ...entry, id: 'bookmark-race' }], new Date());
+    if (!id) throw new Error('missing test id');
+    const store = new OutboxStore(database.pool);
+    await store.mark(id, true);
+    await database.pool.query("insert into reading_list_items (article_id, added_via) values ($1, 'article')", [id]);
+    await database.pool.query("insert into article_summaries (article_id, text, content_revision, completed_at) values ($1, 'Original', 1, now())", [id]);
+    const markedAt = (await store.list(100, undefined, false, { readingList: true })).items.find(x => x.id === id)!.markedAt as string;
+    const name = `conditional-race-${randomUUID()}`;
+    const pool = new pg.Pool({ connectionString: database.pool.options.connectionString, application_name: name, options: '-c statement_timeout=10000' });
+    const client = await database.pool.connect();
+    try {
+      await client.query('begin');
+      await client.query('update reading_list_items set archived_at = now() where article_id = $1', [id]);
+      const acknowledgement = new OutboxStore(pool).acknowledgeConditional(id, markedAt, 'Original');
+      void acknowledgement.catch(() => {});
+      let waiting = false;
+      for (let i = 0; i < 100; i++) {
+        if ((await database.pool.query("select 1 from pg_stat_activity where application_name = $1 and wait_event_type = 'Lock'", [name])).rowCount) { waiting = true; break; }
+        await delay(20);
+      }
+      expect(waiting).toBe(true);
+      await client.query('commit');
+      expect(await acknowledgement).toEqual({ status: 'not_bookmarked' });
+      expect((await database.pool.query('select outbox_state from articles where id = $1', [id])).rows[0].outbox_state).toBe('marked');
+    } finally { await client.query('rollback'); client.release(); await pool.end(); }
+  });
+
+  it.skipIf(!process.env.FEEDRAFTER_IMPORTER_PATH)('runs the configured Wiki importer against the real HTTP app and disposable database', async () => {
+    const imports = new ImportStore(database.db);
+    const context = await imports.ensureContext('conditional-http-e2e', 'account');
+    const [id] = await imports.importPage(context.id, [{ ...entry, id: 'http-e2e' }], new Date());
+    if (!id) throw new Error('missing test id');
+    await new OutboxStore(database.pool).mark(id, true);
+    await database.pool.query("insert into reading_list_items (article_id, added_via) values ($1, 'article')", [id]);
+    await database.pool.query("insert into article_summaries (article_id, text, content_revision, completed_at) values ($1, 'Original\\n- Detail', 1, now())", [id]);
+    const directory = await mkdtemp(join(tmpdir(), 'feedrafter-importer-e2e-'));
+    try {
+      const address = await app.listen({ port: 0, host: '127.0.0.1' });
+      const python = `import importlib.util, json, pathlib, sys, urllib.request\nspec = importlib.util.spec_from_file_location('importer', sys.argv[1])\nm = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\nclass TestApi(m.Api):\n def __init__(self): pass\n def request(self, path, body=None):\n  data = None if body is None else json.dumps(body).encode()\n  request = urllib.request.Request(sys.argv[2] + path, data=data, headers={'Host':'localhost:3000','Content-Type':'application/json'})\n  with urllib.request.urlopen(request, timeout=10) as response: return json.load(response)\ncounts, details = m.process(TestApi(), pathlib.Path(sys.argv[3]))\nprint(json.dumps([counts,details]))\n`;
+      const fixture = join(directory, 'fixture.py');
+      await writeFile(fixture, python);
+      const { stdout } = await promisify(execFile)('python3', [fixture, process.env.FEEDRAFTER_IMPORTER_PATH!, address, directory]);
+      expect(JSON.parse(stdout)[0]).toEqual({ confirmed: 1, missing: 0, failed: 0, waiting: 0 });
+      const row = (await database.pool.query('select a.is_read, a.outbox_state, r.archived_at from articles a join reading_list_items r on r.article_id = a.id where a.id = $1', [id])).rows[0];
+      expect(row).toEqual({ is_read: false, outbox_state: 'done', archived_at: null });
+    } finally { await rm(directory, { recursive: true, force: true }); }
   });
 
   it('retries an acknowledgement deadlocked by a concurrent reimport', async () => {

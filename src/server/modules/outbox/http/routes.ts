@@ -55,6 +55,17 @@ export function registerOutboxRoutes(app: FastifyInstance, deps: OutboxRouteDepe
       waiting: { type: 'integer', description: 'Marked articles held back until their summary is done' },
     } }, ...commonResponses },
   } }, async request => outbox.list(request.query.limit, request.query.cursor, Boolean(deps.summaries), { readingList: request.query.readingList, read: request.query.read }));
+  app.post<{ Body: { articleId: string; markedAt: string; summaryText: string } }>('/api/v1/outbox/conditional-acknowledgements', { schema: {
+    body: { type: 'object', additionalProperties: false, required: ['articleId', 'markedAt', 'summaryText'], properties: {
+      articleId: uuid, markedAt: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$' },
+      summaryText: { type: 'string', minLength: 1, maxLength: 500000 },
+    } },
+    response: { 200: { type: 'object', required: ['status'], properties: { status: { enum: ['confirmed', 'already_confirmed', 'not_found', 'not_marked', 'stale', 'not_bookmarked', 'summary_changed'] } } }, ...commonResponses },
+  } }, async request => {
+    const result = await outbox.acknowledgeConditional(request.body.articleId, request.body.markedAt, request.body.summaryText);
+    if (result.status === 'confirmed') broadcast('article.changed', request.body.articleId);
+    return result;
+  });
   app.post<{ Body: { articleIds: string[] } }>('/api/v1/outbox/acknowledgements', { schema: {
     body: { type: 'object', additionalProperties: false, required: ['articleIds'], properties: { articleIds: { type: 'array', minItems: 1, maxItems: 100, items: uuid } } },
     response: { 200: { type: 'object', required: ['confirmed', 'alreadyConfirmed', 'rejected'], properties: { confirmed: { type: 'array', items: uuid }, alreadyConfirmed: { type: 'array', items: uuid },
