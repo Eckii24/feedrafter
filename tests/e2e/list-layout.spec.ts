@@ -21,7 +21,7 @@ test('settings: move actions and information, add a menu separator, see the prev
   await expect(preview.getByRole('button', { name: 'Aus der Leseliste entfernen' })).toBeVisible();
   await section.getByRole('button', { name: 'Zeilenaufbau speichern' }).click();
   await expect(section.getByText('Zeilenaufbau gespeichert.')).toBeVisible();
-  expect(state.listLayout!.desktop).toEqual({ lines: [['source', 'category', 'summaryChip', 'feedbackChip'], ['title', 'scores'], ['date']], left: [], right: ['bookmark', 'outbox'],
+  expect(state.listLayout!.desktop).toEqual({ lines: [['source', 'duration', 'category', 'summaryChip', 'feedbackChip'], ['title', 'scores'], ['date']], left: [], right: ['bookmark', 'outbox'],
     menu: ['summarize', 'original', 'vote', '|', 'reevaluate', 'recategorize', 'retag', 'favorite', '|', 'read'] });
   // The reader uses it: no read toggle and no star in the row, both in the menu.
   await page.getByRole('button', { name: 'Zurück zur Liste' }).click();

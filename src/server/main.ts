@@ -10,8 +10,10 @@ import { provisionQueues } from './queues.js';
 import { startWorker } from './worker.js';
 import { importActiveKarakeepBookmarks, KarakeepClient } from './modules/reading-list/index.js';
 import { prepareBookmarkedArticle } from './modules/enrichment/index.js';
+import { backfillVideoDurations } from './modules/content/index.js';
+import { createPublicWeb } from './kernel/net/request.js';
 
-const commands = ['serve', 'worker', 'migrate', 'import-karakeep'] as const;
+const commands = ['serve', 'worker', 'migrate', 'import-karakeep', 'backfill-durations'] as const;
 
 /**
  * Stops once on signal or on loss of the worker lock; a second signal is ignored while stopping.
@@ -66,6 +68,15 @@ async function main() {
       // Own messages only (no response bodies or secrets); anything else stays generic.
       console.error(error instanceof Error && /^(Karakeep|Unexpected Karakeep)/.test(error.message) ? error.message : 'Karakeep takeover failed');
       process.exitCode = 1;
+    } finally { await database.close(); }
+    return;
+  }
+  if (command === 'backfill-durations') {
+    // One-time: the length of unread videos prepared before it was recorded (YouTube player details only).
+    const database = createDatabase(loadServeConfig(process.env).databaseUrl);
+    try {
+      const report = await backfillVideoDurations(database.db, createPublicWeb(), { pauseMs: 1000 });
+      console.log(`Video lengths: ${report.updated} added, ${report.failed} not available`);
     } finally { await database.close(); }
     return;
   }

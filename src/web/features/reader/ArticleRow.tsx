@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Article } from '../../lib/api';
 import { ArticleScores, type ListScoreResult } from './ArticleScores';
-import { dateText } from '../../lib/format';
+import { dateText, timeCostText } from '../../lib/format';
 import type { Filters, OnFilter, ScoreOption } from './data';
 import { BookmarkIcon, ChevronIcon, OutboxDoneIcon, OutboxIcon, SparklesIcon, StarIcon } from '../../lib/icons';
 import { ArticleMenu, readingListTitle, useArticleActions, type ReadingListAction } from './ArticleMenu';
@@ -33,7 +33,7 @@ const quiet = 'inline-flex size-11 shrink-0 items-center justify-center rounded-
 /** Actions the expanded detail repeats at its top when the row does not show them. */
 const detailActions: LayoutAction[] = ['favorite', 'outbox', 'bookmark'];
 /** Plain text items that get a "·" between them. */
-const textInfos: LayoutInfo[] = ['source', 'date', 'category'];
+const textInfos: LayoutInfo[] = ['source', 'date', 'duration', 'category'];
 
 /** Filter chip: a separate button next to the title (never inside the expand button) that toggles one list filter. */
 function FilterChip({ label, aria, pressed, disabled, tone, ring, onClick }: { label: string; aria: string; pressed: boolean; disabled: boolean; tone: string; ring: string; onClick(): void }) {
@@ -141,6 +141,11 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
           <SourceIcon key={sourceIcon ?? ''} src={sourceIcon} /><span className="min-w-0 wrap-anywhere">{sourceName}</span>
         </button> : <span key="source" className="inline-flex min-h-7 items-center gap-1.5 font-medium"><SourceIcon src={null} />{sourceName}</span>;
       case 'date': return <span key="date" className="shrink-0">{date}</span>;
+      case 'duration': {
+        const text = timeCostText(article.kind, article.durationSeconds);
+        const label = article.kind === 'video' ? `Videolänge ${text}` : `Lesezeit etwa ${text}`;
+        return text ? <span key="duration" className="shrink-0 tabular-nums" title={label} aria-label={label}>{text}</span> : null;
+      }
       case 'category':
         if (!article.category) return null;
         if (!wide) return <span key="category" className="min-w-0 shrink-[3] truncate text-brand-800">{article.category.label}</span>;

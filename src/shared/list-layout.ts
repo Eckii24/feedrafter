@@ -2,7 +2,7 @@
  * Layout of a reader list row, per device: three lines of information (in order, the title in one of them), actions left
  * or right of that block, in the "Weitere Aktionen" menu (with own separators) or hidden (not listed anywhere).
  */
-export const layoutInfos = ['title', 'source', 'date', 'category', 'scores', 'summaryChip', 'feedbackChip', 'states'] as const;
+export const layoutInfos = ['title', 'source', 'date', 'duration', 'category', 'scores', 'summaryChip', 'feedbackChip', 'states'] as const;
 export const layoutActions = ['read', 'favorite', 'outbox', 'bookmark', 'summarize', 'original', 'vote', 'reevaluate', 'recategorize', 'retag'] as const;
 /** One score's chip on its own (`score:<definition id>`), besides `scores` for all of them. */
 export type ScoreItem = `score:${string}`;
@@ -17,15 +17,15 @@ export type DeviceLayout = { lines: [LayoutInfo[], LayoutInfo[], LayoutInfo[]]; 
 export type ListLayout = { mobile: DeviceLayout; desktop: DeviceLayout };
 export const layoutDevices = ['mobile', 'desktop'] as const;
 
-/** The built-in layout: the reader as it looked before layouts were configurable. */
+/** The built-in layout: the reader as it looked before layouts were configurable, plus the time cost after the date. */
 export const defaultListLayout: ListLayout = {
   desktop: {
-    lines: [['source', 'date', 'category', 'summaryChip', 'feedbackChip'], ['title', 'scores'], []],
+    lines: [['source', 'date', 'duration', 'category', 'summaryChip', 'feedbackChip'], ['title', 'scores'], []],
     left: ['read'], right: ['favorite', 'outbox', 'bookmark'],
     menu: ['summarize', 'original', 'vote', '|', 'reevaluate', 'recategorize', 'retag'],
   },
   mobile: {
-    lines: [['source', 'date', 'category', 'states'], ['title', 'scores'], []],
+    lines: [['source', 'date', 'duration', 'category', 'states'], ['title', 'scores'], []],
     left: ['read'], right: [],
     menu: ['favorite', 'outbox', 'bookmark', '|', 'summarize', 'original', 'vote', '|', 'reevaluate', 'recategorize', 'retag'],
   },
@@ -82,7 +82,7 @@ export function sameListLayout(a: ListLayout | null, b: ListLayout | null): bool
 
 /** German names for the editor (score items are named after their score). */
 export const layoutItemText: Record<typeof layoutInfos[number] | LayoutAction, string> = {
-  title: 'Titel', source: 'Quelle', date: 'Datum', category: 'Kategorie', scores: 'Alle Bewertungen', summaryChip: 'Hinweis „Zusammenfassung“',
+  title: 'Titel', source: 'Quelle', date: 'Datum', duration: 'Zeitaufwand (Lesezeit bzw. Videolänge)', category: 'Kategorie', scores: 'Alle Bewertungen', summaryChip: 'Hinweis „Zusammenfassung“',
   feedbackChip: 'Hinweis „Feedback“', states: 'Status-Symbole (Zusammenfassung, Favorit, Weitergeben, Lesezeichen)',
   read: 'Gelesen/ungelesen', favorite: 'Favorit', outbox: 'Weitergeben', bookmark: 'Lesezeichen', summarize: 'Zusammenfassung anfordern',
   original: 'Original öffnen', vote: 'Artikel bewerten (👍/👎)', reevaluate: 'Bewertungen neu berechnen', recategorize: 'Kategorie neu berechnen', retag: 'Schlagwörter neu berechnen',

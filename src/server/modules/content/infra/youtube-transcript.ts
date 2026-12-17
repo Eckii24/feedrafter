@@ -48,11 +48,10 @@ function target(url: string, path: string, id: string): void {
   if (parsed.protocol !== 'https:' || parsed.hostname !== 'www.youtube.com' || parsed.pathname !== path || ids.length !== 1 || ids[0] !== id) throw new Error('youtube_target_rejected');
 }
 
-/** Retrieves only public YouTube captions. No subprocess, cookies or authenticated requests. */
-export async function fetchYouTubeTranscript(web: PublicWeb, input: string, callerSignal?: AbortSignal): Promise<{ videoId: string; sourceUrl: string; text: string; language: string; method: 'human' | 'automatic'; duration: number; cues: readonly TranscriptCue[] }> {
-  const id = videoId(input);
-  const signal = callerSignal ? AbortSignal.any([callerSignal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000);
-  const sourceUrl = `https://www.youtube.com/watch?v=${id}`;
+const deadline = (callerSignal?: AbortSignal) => callerSignal ? AbortSignal.any([callerSignal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000);
+
+/** The public player response of a video and its validated length in seconds. */
+async function loadPlayer(web: PublicWeb, id: string, sourceUrl: string, signal: AbortSignal): Promise<{ player: Record<string, unknown>; duration: number }> {
   const watch = await web.get(sourceUrl, signal, { maxBytes: MAX_PAGE, timeoutMs: 20_000, maxRedirects: 3, authorizeTarget: async url => target(url, '/watch', id) });
   if (watch.status !== 200 || watch.body.length > MAX_PAGE) throw new Error('youtube_fetch_failed');
   target(watch.finalUrl, '/watch', id);
@@ -76,6 +75,26 @@ export async function fetchYouTubeTranscript(web: PublicWeb, input: string, call
   const details = object(player.videoDetails);
   const duration = Number(details.lengthSeconds);
   if (details.videoId !== id || !Number.isFinite(duration) || duration <= 0 || duration > 86400) throw new Error('youtube_response_invalid');
+  return { player, duration };
+}
+
+/** Length of a public video in whole seconds (player details only, no captions). */
+export async function fetchYouTubeDuration(web: PublicWeb, input: string, callerSignal?: AbortSignal): Promise<number> {
+  const id = videoId(input);
+  const { duration } = await loadPlayer(web, id, `https://www.youtube.com/watch?v=${id}`, deadline(callerSignal));
+  return Math.max(1, Math.round(duration));
+}
+
+/**
+ * Retrieves only public YouTube captions. No subprocess, cookies or authenticated requests. `onDuration` receives the
+ * video's length as soon as it is known, so it is kept even when the captions then turn out to be missing or unusable.
+ */
+export async function fetchYouTubeTranscript(web: PublicWeb, input: string, callerSignal?: AbortSignal, onDuration?: (seconds: number) => void): Promise<{ videoId: string; sourceUrl: string; text: string; language: string; method: 'human' | 'automatic'; duration: number; cues: readonly TranscriptCue[] }> {
+  const id = videoId(input);
+  const signal = deadline(callerSignal);
+  const sourceUrl = `https://www.youtube.com/watch?v=${id}`;
+  const { player, duration } = await loadPlayer(web, id, sourceUrl, signal);
+  onDuration?.(Math.max(1, Math.round(duration)));
   const captions = object(object(player.captions).playerCaptionsTracklistRenderer).captionTracks;
   if (!Array.isArray(captions) || captions.length > 100) throw new Error('youtube_captions_missing');
   const tracks = captions.map(object).filter(t => typeof t.baseUrl === 'string' && typeof t.languageCode === 'string' && /^(?:de|en)(?:-[a-z0-9]+)*$/i.test(t.languageCode) && (t.kind === undefined || t.kind === 'asr'));

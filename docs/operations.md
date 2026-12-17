@@ -173,6 +173,14 @@ Take over the active Karakeep bookmarks once, after migrating and with the worke
 docker compose run --rm --no-deps worker import-karakeep
 ```
 
+## Migration 0049 (time cost)
+
+0049 adds `article_contents.media_seconds` (a video's length, recorded during preparation even when the captions are unusable) and the generated `word_count` (computed for every stored text while migrating), and adds the „Zeitaufwand“ item after the date to every stored row layout. Afterwards fill in the length of unread videos prepared before (YouTube player details only, one per second, no model calls; a rerun skips what is filled in):
+
+```sh
+docker compose run --rm --no-deps worker backfill-durations
+```
+
 ## Recovery after a stop or crash
 
 Nothing queued is deleted. When a worker starts, before any claim loop, it recovers work that a stopped process left mid-flight:

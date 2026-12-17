@@ -1351,6 +1351,11 @@
                             "format": "uuid",
                             "type": "string"
                           },
+                          "durationSeconds": {
+                            "description": "Time cost in seconds: video length for videos, estimated reading time for articles; null when unknown",
+                            "nullable": true,
+                            "type": "integer"
+                          },
                           "freshrssId": {
                             "type": "string"
                           },
@@ -1459,6 +1464,7 @@
                           "hasFeedback",
                           "karakeepState",
                           "origin",
+                          "durationSeconds",
                           "category"
                         ],
                         "type": "object"
@@ -1851,6 +1857,11 @@
                       "format": "uuid",
                       "type": "string"
                     },
+                    "durationSeconds": {
+                      "description": "Time cost in seconds: video length for videos, estimated reading time for articles; null when unknown",
+                      "nullable": true,
+                      "type": "integer"
+                    },
                     "freshrssId": {
                       "type": "string"
                     },
@@ -1958,7 +1969,8 @@
                     "hasSummary",
                     "hasFeedback",
                     "karakeepState",
-                    "origin"
+                    "origin",
+                    "durationSeconds"
                   ],
                   "type": "object"
                 }
@@ -10313,6 +10325,210 @@
         ]
       }
     },
+    "/api/v1/outbox/conditional-acknowledgements": {
+      "post": {
+        "operationId": "conditionallyAcknowledgeOutbox",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "articleId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "markedAt": {
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$",
+                    "type": "string"
+                  },
+                  "summaryText": {
+                    "maxLength": 500000,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "articleId",
+                  "markedAt",
+                  "summaryText"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "confirmed",
+                        "already_confirmed",
+                        "not_found",
+                        "not_marked",
+                        "stale",
+                        "not_bookmarked",
+                        "summary_changed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Confirm the exact marking only while its bookmark and summary still match.",
+        "tags": [
+          "Outbox"
+        ]
+      }
+    },
     "/api/v1/pipeline/runs": {
       "post": {
         "operationId": "startImport",
@@ -14062,6 +14278,7 @@
                                           "title",
                                           "source",
                                           "date",
+                                          "duration",
                                           "category",
                                           "scores",
                                           "summaryChip",
@@ -14069,7 +14286,7 @@
                                           "states"
                                         ]
                                       },
-                                      "maxItems": 8,
+                                      "maxItems": 9,
                                       "type": "array"
                                     },
                                     "maxItems": 3,
@@ -14150,6 +14367,7 @@
                                           "title",
                                           "source",
                                           "date",
+                                          "duration",
                                           "category",
                                           "scores",
                                           "summaryChip",
@@ -14157,7 +14375,7 @@
                                           "states"
                                         ]
                                       },
-                                      "maxItems": 8,
+                                      "maxItems": 9,
                                       "type": "array"
                                     },
                                     "maxItems": 3,
@@ -14572,6 +14790,7 @@
                                   "title",
                                   "source",
                                   "date",
+                                  "duration",
                                   "category",
                                   "scores",
                                   "summaryChip",
@@ -14579,7 +14798,7 @@
                                   "states"
                                 ]
                               },
-                              "maxItems": 8,
+                              "maxItems": 9,
                               "type": "array"
                             },
                             "maxItems": 3,
@@ -14660,6 +14879,7 @@
                                   "title",
                                   "source",
                                   "date",
+                                  "duration",
                                   "category",
                                   "scores",
                                   "summaryChip",
@@ -14667,7 +14887,7 @@
                                   "states"
                                 ]
                               },
-                              "maxItems": 8,
+                              "maxItems": 9,
                               "type": "array"
                             },
                             "maxItems": 3,
@@ -14935,6 +15155,7 @@
                                     "title",
                                     "source",
                                     "date",
+                                    "duration",
                                     "category",
                                     "scores",
                                     "summaryChip",
@@ -14942,7 +15163,7 @@
                                     "states"
                                   ]
                                 },
-                                "maxItems": 8,
+                                "maxItems": 9,
                                 "type": "array"
                               },
                               "maxItems": 3,
@@ -15023,6 +15244,7 @@
                                     "title",
                                     "source",
                                     "date",
+                                    "duration",
                                     "category",
                                     "scores",
                                     "summaryChip",
@@ -15030,7 +15252,7 @@
                                     "states"
                                   ]
                                 },
-                                "maxItems": 8,
+                                "maxItems": 9,
                                 "type": "array"
                               },
                               "maxItems": 3,
@@ -15686,6 +15908,7 @@
                                           "title",
                                           "source",
                                           "date",
+                                          "duration",
                                           "category",
                                           "scores",
                                           "summaryChip",
@@ -15693,7 +15916,7 @@
                                           "states"
                                         ]
                                       },
-                                      "maxItems": 8,
+                                      "maxItems": 9,
                                       "type": "array"
                                     },
                                     "maxItems": 3,
@@ -15774,6 +15997,7 @@
                                           "title",
                                           "source",
                                           "date",
+                                          "duration",
                                           "category",
                                           "scores",
                                           "summaryChip",
@@ -15781,7 +16005,7 @@
                                           "states"
                                         ]
                                       },
-                                      "maxItems": 8,
+                                      "maxItems": 9,
                                       "type": "array"
                                     },
                                     "maxItems": 3,
@@ -16398,6 +16622,7 @@
                                   "title",
                                   "source",
                                   "date",
+                                  "duration",
                                   "category",
                                   "scores",
                                   "summaryChip",
@@ -16405,7 +16630,7 @@
                                   "states"
                                 ]
                               },
-                              "maxItems": 8,
+                              "maxItems": 9,
                               "type": "array"
                             },
                             "maxItems": 3,
@@ -16486,6 +16711,7 @@
                                   "title",
                                   "source",
                                   "date",
+                                  "duration",
                                   "category",
                                   "scores",
                                   "summaryChip",
@@ -16493,7 +16719,7 @@
                                   "states"
                                 ]
                               },
-                              "maxItems": 8,
+                              "maxItems": 9,
                               "type": "array"
                             },
                             "maxItems": 3,
@@ -16757,6 +16983,7 @@
                                     "title",
                                     "source",
                                     "date",
+                                    "duration",
                                     "category",
                                     "scores",
                                     "summaryChip",
@@ -16764,7 +16991,7 @@
                                     "states"
                                   ]
                                 },
-                                "maxItems": 8,
+                                "maxItems": 9,
                                 "type": "array"
                               },
                               "maxItems": 3,
@@ -16845,6 +17072,7 @@
                                     "title",
                                     "source",
                                     "date",
+                                    "duration",
                                     "category",
                                     "scores",
                                     "summaryChip",
@@ -16852,7 +17080,7 @@
                                     "states"
                                   ]
                                 },
-                                "maxItems": 8,
+                                "maxItems": 9,
                                 "type": "array"
                               },
                               "maxItems": 3,
@@ -22574,6 +22802,7 @@
                                     "title",
                                     "source",
                                     "date",
+                                    "duration",
                                     "category",
                                     "scores",
                                     "summaryChip",
@@ -22581,7 +22810,7 @@
                                     "states"
                                   ]
                                 },
-                                "maxItems": 8,
+                                "maxItems": 9,
                                 "type": "array"
                               },
                               "maxItems": 3,
@@ -22662,6 +22891,7 @@
                                     "title",
                                     "source",
                                     "date",
+                                    "duration",
                                     "category",
                                     "scores",
                                     "summaryChip",
@@ -22669,7 +22899,7 @@
                                     "states"
                                   ]
                                 },
-                                "maxItems": 8,
+                                "maxItems": 9,
                                 "type": "array"
                               },
                               "maxItems": 3,
@@ -22923,6 +23153,7 @@
                                   "title",
                                   "source",
                                   "date",
+                                  "duration",
                                   "category",
                                   "scores",
                                   "summaryChip",
@@ -22930,7 +23161,7 @@
                                   "states"
                                 ]
                               },
-                              "maxItems": 8,
+                              "maxItems": 9,
                               "type": "array"
                             },
                             "maxItems": 3,
@@ -23011,6 +23242,7 @@
                                   "title",
                                   "source",
                                   "date",
+                                  "duration",
                                   "category",
                                   "scores",
                                   "summaryChip",
@@ -23018,7 +23250,7 @@
                                   "states"
                                 ]
                               },
-                              "maxItems": 8,
+                              "maxItems": 9,
                               "type": "array"
                             },
                             "maxItems": 3,
@@ -23130,6 +23362,7 @@
                                     "title",
                                     "source",
                                     "date",
+                                    "duration",
                                     "category",
                                     "scores",
                                     "summaryChip",
@@ -23137,7 +23370,7 @@
                                     "states"
                                   ]
                                 },
-                                "maxItems": 8,
+                                "maxItems": 9,
                                 "type": "array"
                               },
                               "maxItems": 3,
@@ -23218,6 +23451,7 @@
                                     "title",
                                     "source",
                                     "date",
+                                    "duration",
                                     "category",
                                     "scores",
                                     "summaryChip",
@@ -23225,7 +23459,7 @@
                                     "states"
                                   ]
                                 },
-                                "maxItems": 8,
+                                "maxItems": 9,
                                 "type": "array"
                               },
                               "maxItems": 3,

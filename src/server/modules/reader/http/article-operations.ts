@@ -9,7 +9,7 @@ import { ReaderStore } from '../infra/reader-store.js';
 import { articleDto, articleSchema } from './article-schema.js';
 
 const categoryRef = { type: 'object', required: ['id', 'label'], properties: { id: uuid, label: { type: 'string' } } } as const;
-const articleReadSchema = { ...articleSchema, required: [...articleSchema.required, 'hasSummary', 'hasFeedback', 'karakeepState', 'origin'], properties: { ...articleSchema.properties, origin: { type: 'string', enum: importContextKinds }, karakeepState: { enum: ['none', 'pending', 'saved', 'uncertain'], description: 'Karakeep mirror request of the article: none, queued/running, confirmed saved, or needs a manual check' }, readingListState: { enum: ['none', 'saved'], description: 'Bookmarked (in the reading list)' }, hasFeedback: { type: 'boolean', description: 'At least one saved non-neutral vote on a tag, the source or a category (current or detached)' }, hasSummary: { type: 'boolean', description: 'A saved summary exists, even if it is limited or outdated' } } } as const;
+const articleReadSchema = { ...articleSchema, required: [...articleSchema.required, 'hasSummary', 'hasFeedback', 'karakeepState', 'origin', 'durationSeconds'], properties: { ...articleSchema.properties, durationSeconds: { type: ['null', 'integer'], description: 'Time cost in seconds: video length for videos, estimated reading time for articles; null when unknown' }, origin: { type: 'string', enum: importContextKinds }, karakeepState: { enum: ['none', 'pending', 'saved', 'uncertain'], description: 'Karakeep mirror request of the article: none, queued/running, confirmed saved, or needs a manual check' }, readingListState: { enum: ['none', 'saved'], description: 'Bookmarked (in the reading list)' }, hasFeedback: { type: 'boolean', description: 'At least one saved non-neutral vote on a tag, the source or a category (current or detached)' }, hasSummary: { type: 'boolean', description: 'A saved summary exists, even if it is limited or outdated' } } } as const;
 const articleListItemSchema = { ...articleReadSchema, required: [...articleReadSchema.required, 'category'], properties: { ...articleReadSchema.properties, category: { oneOf: [{ type: 'null' }, categoryRef] } } } as const;
 const defaults = { read: 'unread', sort: 'date', direction: 'desc', limit: 50 } as const;
 const searchInput = Type.Unsafe<Partial<ReaderQuery>>({ type: 'object', additionalProperties: false, properties: {
@@ -23,8 +23,8 @@ const searchInput = Type.Unsafe<Partial<ReaderQuery>>({ type: 'object', addition
 } });
 
 function articleDetail(row: NonNullable<Awaited<ReturnType<ReaderStore['getArticle']>>>) {
-  const { origin, hasSummary, hasFeedback, karakeepState, readingListState } = row;
-  return { ...articleDto(row), origin, hasSummary, hasFeedback, karakeepState, readingListState };
+  const { origin, hasSummary, hasFeedback, karakeepState, readingListState, durationSeconds } = row;
+  return { ...articleDto(row), origin, hasSummary, hasFeedback, karakeepState, readingListState, durationSeconds };
 }
 
 export function createArticleOperations(db: Database) {

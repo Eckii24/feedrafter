@@ -101,6 +101,8 @@ export async function prepareArticle(deps: Dependencies, input: Input): Promise<
   let page: PreparedText | undefined;
   let pageError: unknown;
   let classificationCompleted = false;
+  // A video's length from YouTube, kept whichever text is published in the end.
+  let mediaSeconds: number | null = null;
   // Set when the quality provider itself failed (not merely an invalid answer), for outage circuit breakers.
   let providerFailed = false;
   const classify = async (value: { text: string; sourceUrl: string; contentKind?: 'transcript' }) => {
@@ -163,7 +165,7 @@ export async function prepareArticle(deps: Dependencies, input: Input): Promise<
     const youtube = ['youtu.be', 'youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(host);
     const podcast = ['podcasters.spotify.com', 'creators.spotify.com'].includes(host) && validatedOriginal.pathname.includes('/episodes/');
     if (youtube || podcast) {
-      const media = youtube ? await fetchYouTubeTranscript(deps.web, originalUrl, signal) : await fetchPodcastTranscript(deps.web, originalUrl, signal);
+      const media = youtube ? await fetchYouTubeTranscript(deps.web, originalUrl, signal, seconds => { mediaSeconds = seconds; }) : await fetchPodcastTranscript(deps.web, originalUrl, signal);
       const assessed = await assess({ text: media.text, sourceUrl: media.sourceUrl, contentKind: 'transcript' });
       classificationCompleted = true;
       if (assessed.quality === 'unusable') throw new Error('content_unusable');
@@ -262,7 +264,7 @@ export async function prepareArticle(deps: Dependencies, input: Input): Promise<
     const chosen = await chooseText(page, pageError);
     signal.throwIfAborted();
     const at = now();
-    outcome = { kind: 'success', at, content: { ...chosen, capturedAt: at } };
+    outcome = { kind: 'success', at, content: { ...chosen, mediaSeconds, capturedAt: at } };
   } catch (error) {
     if (error instanceof QualityClassifierPause && input.allowPreDispatchPause && !classificationCompleted && !signal.aborted) throw error;
     outcome = { kind: 'failure', errorCode: signal.aborted ? 'cancelled_or_timeout' : failureCode(error), at: now() };

@@ -274,7 +274,7 @@ export default function App() {
     const fresh = await Promise.all(rowIds.map(id => request<Article>(`/api/v1/articles/${encodeURIComponent(id)}`).catch(() => null)));
     const byId = new Map(fresh.flatMap(article => article ? [[article.id, article] as const] : []));
     if (byId.size === 0) return;
-    for (const next of byId.values()) patchArticle(next.id, { isRead: next.isRead, isFavorite: next.isFavorite, outboxState: next.outboxState, hasSummary: next.hasSummary, hasFeedback: next.hasFeedback, karakeepState: next.karakeepState, readingListState: next.readingListState });
+    for (const next of byId.values()) patchArticle(next.id, { isRead: next.isRead, isFavorite: next.isFavorite, outboxState: next.outboxState, hasSummary: next.hasSummary, hasFeedback: next.hasFeedback, karakeepState: next.karakeepState, readingListState: next.readingListState, durationSeconds: next.durationSeconds });
   }
   function patchArticle(id: string, patch: Partial<Article>) {
     list.setPage(current => current && { ...current, items: current.items.map(item => item.id === id ? { ...item, ...patch } : item) });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { activitySummary } from '../../src/web/features/activity/activity.js';
 import { defaultFilters, describeFilters, filterApplied, filtersFromSearch, filtersToSearch, normalizeFilters, sameFilters, toggleFilters } from '../../src/web/features/reader/filters.js';
 import { bandRange, parseGroupKey, scoreBand, validThresholds } from '../../src/shared/grouping.js';
-import { dateTimeText, dayLabel, durationText, relativeTime } from '../../src/web/lib/format.js';
+import { dateTimeText, dayLabel, durationText, relativeTime, timeCostText } from '../../src/web/lib/format.js';
 
 const idle = { worker: { state: 'online' as const }, counts: { running: 0, queued: 0, waiting: 0, paused: 0 } };
 
@@ -40,6 +40,12 @@ describe('relativeTime', () => {
     expect(durationText('2026-12-05T10:00:00Z', '2026-12-05T12:05:00Z')).toBe('2 h 5 min');
     expect(durationText('2026-12-05T10:00:00Z', '2026-12-05T09:00:00Z')).toBe('');
     expect(durationText(null, '2026-12-05T09:00:00Z')).toBe('');
+    expect(timeCostText('video', 245)).toBe('4:05');
+    expect(timeCostText('video', 3723)).toBe('1:02:03');
+    expect(timeCostText('article', 30)).toBe('< 1 min');
+    expect(timeCostText('article', 361)).toBe('6 min');
+    expect(timeCostText('article', null)).toBe('');
+    expect(timeCostText('video', undefined)).toBe('');
     const local = new Date(2026, 11, 16, 9, 0);
     expect(dayLabel('2026-12-16', local)).toBe('Heute');
     expect(dayLabel('2026-12-15', local)).toBe('Gestern');

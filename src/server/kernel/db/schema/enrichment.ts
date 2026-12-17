@@ -57,7 +57,14 @@ export const articleContents = pgTable("article_contents", {
   limitation: text(),
   failureCode: text("failure_code"),
   capturedAt: time("captured_at").notNull(),
-}, (t) => [check("content_revision_positive", sql`${t.revision} > 0`)]);
+  /** Length of the video (YouTube player details), also when its captions were unusable; null for everything else. */
+  mediaSeconds: integer("media_seconds"),
+  /** Words in the text, the basis of the estimated reading time. */
+  wordCount: integer("word_count").generatedAlwaysAs(sql`regexp_count("text", '\\S+')`),
+}, (t) => [
+  check("content_revision_positive", sql`${t.revision} > 0`),
+  check("content_media_seconds", sql`${t.mediaSeconds} is null or (${t.mediaSeconds} > 0 and ${t.mediaSeconds} <= 86400)`),
+]);
 
 /** Plain text of the body FreshRSS delivered with the entry. Evidence for preparation only, never shown as published content. */
 export const articleFeedContents = pgTable("article_feed_contents", {

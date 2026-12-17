@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Readable } from 'node:stream';
 import { createPublicWeb } from '../../src/server/kernel/net/request.js';
-import { fetchYouTubeTranscript } from '../../src/server/modules/content/infra/youtube-transcript.js';
+import { fetchYouTubeDuration, fetchYouTubeTranscript } from '../../src/server/modules/content/infra/youtube-transcript.js';
 
 const player = { videoDetails: { videoId: 'abcdefghijk', lengthSeconds: '10' }, captions: { playerCaptionsTracklistRenderer: { captionTracks: [{ baseUrl: 'https://www.youtube.com/api/timedtext?v=abcdefghijk&lang=en', languageCode: 'en', kind: 'asr' }] } } };
 function fixture(captionUrl = 'https://www.youtube.com/api/timedtext?v=abcdefghijk&lang=en') {
@@ -47,7 +47,14 @@ describe('YouTube transcript retrieval', () => {
     const web = createPublicWeb({ resolver: async () => ['8.8.8.8'], transport: async url => ({
       status: 200, headers: {}, body: Readable.from([url.pathname === '/watch' ? `var ytInitialPlayerResponse = ${JSON.stringify(player)};` : '']),
     }) });
-    await expect(fetchYouTubeTranscript(web, 'https://youtu.be/abcdefghijk')).rejects.toThrow('youtube_captions_missing');
+    let length: number | undefined;
+    await expect(fetchYouTubeTranscript(web, 'https://youtu.be/abcdefghijk', undefined, seconds => { length = seconds; })).rejects.toThrow('youtube_captions_missing');
+    expect(length).toBe(10);
+  });
+  it('reads only the video length from the player details', async () => {
+    const { web, requests } = fixture();
+    expect(await fetchYouTubeDuration(web, 'https://www.youtube.com/watch?v=abcdefghijk')).toBe(10);
+    expect(requests).toEqual(['https://www.youtube.com/watch?v=abcdefghijk']);
   });
   it('rejects empty captions instead of returning successful content', async () => {
     const web = createPublicWeb({ resolver: async () => ['8.8.8.8'], transport: async url => ({

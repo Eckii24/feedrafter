@@ -21,7 +21,17 @@ it('prepares a YouTube transcript and publishes it using the existing execution 
   const context = { articleId: 'a', taskId: 't', action: 'prepare' as const, generation: 1, executionToken: 'fence', expectedContentRevision: 0 };
   expect(await prepareArticle({ web, content: { publishTask }, classifier }, { context, originalUrl: 'https://youtu.be/abcdefghijk' })).toEqual({ status: 'succeeded', revision: 1 });
   expect(classifier.classify).toHaveBeenCalledWith(expect.objectContaining({ text: 'Actual spoken words', contentKind: 'transcript' }), expect.any(AbortSignal), 't');
-  expect(publishTask).toHaveBeenCalledWith(context, expect.objectContaining({ kind: 'success', content: expect.objectContaining({ text: 'Actual spoken words' }) }));
+  expect(publishTask).toHaveBeenCalledWith(context, expect.objectContaining({ kind: 'success', content: expect.objectContaining({ text: 'Actual spoken words', mediaSeconds: 10 }) }));
+});
+
+it('keeps the video length when the captions are missing and the feed text is published instead', async () => {
+  const web = createPublicWeb({ resolver: async () => ['8.8.8.8'], transport: async () => ({ status: 200, headers: {}, body: Readable.from(['var ytInitialPlayerResponse = {"videoDetails":{"videoId":"abcdefghijk","lengthSeconds":"754"},"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[]}}};']) }) });
+  const publishTask = vi.fn(async () => 1);
+  const classifier = { classify: vi.fn(async () => ({ usable: true, probability: 0.9 })) };
+  const feed = { load: vi.fn(async () => ({ title: 'Video', author: null, sourceTitle: 'Kanal', feedText: 'Beschreibung des Videos. '.repeat(40) })) };
+  const context = { articleId: 'a', taskId: 't', action: 'prepare' as const, generation: 1, executionToken: 'fence', expectedContentRevision: 0 };
+  expect((await prepareArticle({ web, content: { publishTask }, classifier, feed }, { context, originalUrl: 'https://youtu.be/abcdefghijk' })).status).toBe('succeeded');
+  expect(publishTask).toHaveBeenCalledWith(context, expect.objectContaining({ kind: 'success', content: expect.objectContaining({ mediaSeconds: 754 }) }));
 });
 
 it.each([

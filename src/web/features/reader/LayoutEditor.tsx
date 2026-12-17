@@ -13,7 +13,7 @@ type Device = 'mobile' | 'desktop';
 
 const sample: Article = { id: 'preview', sourceId: 'preview-source', title: 'Beispielartikel: Warum Sicherungen getestet werden müssen', url: 'https://example.com/beispiel', author: null,
   publishedAt: new Date().toISOString(), importedAt: new Date().toISOString(), kind: 'article', isRead: false, isFavorite: true, outboxState: 'marked', scoreValue: null,
-  hasSummary: true, hasFeedback: true, readingListState: 'saved', category: { id: 'preview-category', label: 'Technik' } };
+  hasSummary: true, hasFeedback: true, readingListState: 'saved', durationSeconds: 360, category: { id: 'preview-category', label: 'Technik' } };
 const fallbackDefinitions: ScoreOption[] = [{ id: 'preview-score', name: 'Relevanz', active: true, deletedAt: null }];
 /** Sample values for the preview, one per score (the total from the others). */
 const sampleValues = [82, 64, 71, 23, 55];

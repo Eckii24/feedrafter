@@ -19,7 +19,8 @@ export type ContentExecutionContext = {
 function validateContent(content: Content) {
   if (typeof content.text !== "string" || !content.text.trim() || typeof content.quality !== "string" || !content.quality.trim() ||
       !(content.capturedAt instanceof Date) || !Number.isFinite(content.capturedAt.getTime()) ||
-      [content.sourceUrl, content.limitation, content.failureCode].some(value => value != null && typeof value !== "string")) {
+      [content.sourceUrl, content.limitation, content.failureCode].some(value => value != null && typeof value !== "string") ||
+      (content.mediaSeconds != null && (!Number.isInteger(content.mediaSeconds) || content.mediaSeconds <= 0 || content.mediaSeconds > 86400))) {
     throw new Error("invalid content");
   }
 }
@@ -86,8 +87,8 @@ export class ContentStore implements ArticleFeedEvidence {
       const revision = article.revision + 1;
       const receipt = decodePreparationReceiptV1({ version: 1, taskId: task.id, articleId: task.articleId, action: task.action, generation: task.generation, contentRevision: revision });
       if (!receipt) throw new Error("invalid preparation receipt");
-      const { text, quality, capturedAt, sourceUrl, limitation, failureCode } = outcome.content;
-      const replacement = { text, quality, capturedAt, sourceUrl: sourceUrl ?? null, limitation: limitation ?? null, failureCode: failureCode ?? null, revision };
+      const { text, quality, capturedAt, sourceUrl, limitation, failureCode, mediaSeconds } = outcome.content;
+      const replacement = { text, quality, capturedAt, sourceUrl: sourceUrl ?? null, limitation: limitation ?? null, failureCode: failureCode ?? null, mediaSeconds: mediaSeconds ?? null, revision };
       await tx.update(articles).set({ contentRevision: revision }).where(eq(articles.id, context.articleId));
       await tx.insert(articleContents).values({ ...replacement, articleId: context.articleId }).onConflictDoUpdate({ target: articleContents.articleId, set: replacement });
       await tx.update(processingTasks).set({ state: "succeeded", errorCode: null, result: { ...task.result, preparationReceipt: receipt }, updatedAt: outcome.at, endedAt: outcome.at }).where(eq(processingTasks.id, task.id));
@@ -103,7 +104,7 @@ export class ContentStore implements ArticleFeedEvidence {
       await tx.insert(articleContents).values({ ...content, articleId, revision: article.revision }).onConflictDoUpdate({
         target: articleContents.articleId,
         // A successful refresh replaces metadata as well as text; omitted fields clear it.
-        set: { ...content, sourceUrl: content.sourceUrl ?? null, limitation: content.limitation ?? null, failureCode: content.failureCode ?? null, revision: article.revision },
+        set: { ...content, sourceUrl: content.sourceUrl ?? null, limitation: content.limitation ?? null, failureCode: content.failureCode ?? null, mediaSeconds: content.mediaSeconds ?? null, revision: article.revision },
       });
       return article.revision;
     });

@@ -12,6 +12,8 @@ export interface Article {
   origin?: 'freshrss' | 'manual';
   /** Bookmarked when this article was fetched. */
   readingListState?: ReadingListState;
+  /** Seconds: a video's length or an article's estimated reading time; null when unknown, absent on older servers. */
+  durationSeconds?: number | null;
   /** Present on list items only. */
   category?: { id: string; label: string } | null;
 }

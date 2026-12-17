@@ -9,7 +9,7 @@ describe('layout editor moves', () => {
     const next = moveItem(desktop, 'favorite', 'menu');
     expect(next.right).toEqual(['outbox', 'bookmark']);
     expect(next.menu.at(-1)).toBe('favorite');
-    expect(moveItem(desktop, 'date', 'line2').lines).toEqual([['source', 'category', 'summaryChip', 'feedbackChip'], ['title', 'scores'], ['date']]);
+    expect(moveItem(desktop, 'date', 'line2').lines).toEqual([['source', 'duration', 'category', 'summaryChip', 'feedbackChip'], ['title', 'scores'], ['date']]);
     const hidden = moveItem(desktop, 'read', 'hidden');
     expect(hidden.left).toEqual([]);
     expect(moveItem(hidden, 'read', 'right').right).toEqual(['favorite', 'outbox', 'bookmark', 'read']);

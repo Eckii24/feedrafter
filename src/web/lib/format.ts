@@ -22,6 +22,18 @@ export function durationText(from: string | null | undefined, to: string | null 
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
 }
 
+/** Time cost of a list row: a video's length as "4:05" / "1:02:03", an article's reading time as "6 min" ("< 1 min"). */
+export function timeCostText(kind: 'article' | 'video', seconds: number | null | undefined): string {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return '';
+  const whole = Math.round(seconds);
+  if (kind === 'video') {
+    const two = (n: number) => String(n).padStart(2, '0');
+    const h = Math.floor(whole / 3600), m = Math.floor(whole / 60) % 60, s = whole % 60;
+    return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
+  }
+  return whole < 60 ? '< 1 min' : `${Math.round(whole / 60)} min`;
+}
+
 const dayFormat = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 /** The local calendar day `offset` days from now, as YYYY-MM-DD. */
 function localDay(offset: number, now: Date): string {
