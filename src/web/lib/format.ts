@@ -5,6 +5,13 @@ export function dateText(value: string | null): string {
   const time = value ? Date.parse(value) : Number.NaN;
   return Number.isNaN(time) ? 'Datum unbekannt' : new Date(time).toLocaleDateString('de-DE');
 }
+/** Like dateText, without the year when it is the current one ("4.12."): for narrow rows. */
+export function shortDateText(value: string | null, now = new Date()): string {
+  const time = value ? Date.parse(value) : Number.NaN;
+  if (Number.isNaN(time)) return dateText(value);
+  const date = new Date(time);
+  return date.getFullYear() === now.getFullYear() ? `${date.getDate()}.${date.getMonth() + 1}.` : dateText(value);
+}
 
 const dateTimeFormat = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
 /** "16.12.26, 14:03"; empty for invalid or missing values. */

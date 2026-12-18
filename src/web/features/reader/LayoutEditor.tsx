@@ -60,7 +60,7 @@ export function LayoutEditor({ value, settings, onChange, disabled = false }: { 
       {(['desktop', 'mobile'] as const).map(d => <button key={d} type="button" role="tab" aria-selected={device === d} onClick={() => setDevice(d)}
         className={`min-h-11 rounded-md px-3 text-sm font-medium sm:min-h-9 ${device === d ? 'bg-surface text-slate-900 shadow-sm ring-1 ring-slate-200' : 'text-slate-600 hover:text-slate-900'}`}>{d === 'desktop' ? 'Desktop' : 'Mobil'}</button>)}
     </div>
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 lg:grid-cols-2">
       {zones.map(zone => {
         const items = zoneItems(layout, zone, scoreItems);
         const group = zoneGroup(zone);
@@ -83,9 +83,9 @@ export function LayoutEditor({ value, settings, onChange, disabled = false }: { 
               const name = separator ? 'Trenner' : itemName(id);
               const places = separator ? [] : isInfo(id) ? infoZones.filter(z => id !== 'title' || z !== 'hidden') : actionZones;
               return <li key={`${id}-${index}`} className="flex items-center gap-1.5 rounded-md bg-surface px-2 py-1 ring-1 ring-slate-200">
-                <span className={`min-w-0 flex-1 text-sm ${separator ? 'text-slate-500 italic' : 'text-slate-800'}`}>{separator ? '— Trenner —' : name}</span>
+                <span className={`min-w-0 flex-1 text-sm hyphens-auto wrap-break-word ${separator ? 'text-slate-500 italic' : 'text-slate-800'}`}>{separator ? '— Trenner —' : name}</span>
                 {!separator && <select aria-label={`Platz: ${name}`} value={zone} disabled={disabled} onChange={event => set(moveItem(layout, id as LayoutInfo | LayoutAction, event.target.value as Zone))}
-                  className="min-h-11 w-28 min-w-0 shrink rounded-md border border-slate-300 bg-surface px-1.5 text-xs sm:min-h-8 sm:w-40">
+                  className="min-h-11 w-32 min-w-0 shrink rounded-md border border-slate-300 bg-surface px-1.5 text-xs sm:min-h-8 sm:w-48">
                   {places.map(place => <option key={place} value={place}>{zoneText[place]}</option>)}
                 </select>}
                 {zone !== 'hidden' && <>

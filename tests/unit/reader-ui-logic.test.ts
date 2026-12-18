@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { activitySummary } from '../../src/web/features/activity/activity.js';
 import { defaultFilters, describeFilters, filterApplied, filtersFromSearch, filtersToSearch, normalizeFilters, sameFilters, toggleFilters } from '../../src/web/features/reader/filters.js';
 import { bandRange, parseGroupKey, scoreBand, validThresholds } from '../../src/shared/grouping.js';
-import { dateTimeText, dayLabel, durationText, relativeTime, timeCostText } from '../../src/web/lib/format.js';
+import { dateTimeText, dayLabel, durationText, relativeTime, shortDateText, timeCostText } from '../../src/web/lib/format.js';
 
 const idle = { worker: { state: 'online' as const }, counts: { running: 0, queued: 0, waiting: 0, paused: 0 } };
 
@@ -41,6 +41,9 @@ describe('relativeTime', () => {
     expect(durationText('2026-12-05T10:00:00Z', '2026-12-05T09:00:00Z')).toBe('');
     expect(durationText(null, '2026-12-05T09:00:00Z')).toBe('');
     expect(timeCostText('video', 245)).toBe('4:05');
+    expect(shortDateText('2026-12-04T08:00:00Z', new Date('2026-12-18T12:00:00Z'))).toBe('4.12.');
+    expect(shortDateText('2025-12-04T08:00:00Z', new Date('2026-12-18T12:00:00Z'))).toBe('4.12.2025');
+    expect(shortDateText(null)).toBe('Datum unbekannt');
     expect(timeCostText('video', 3723)).toBe('1:02:03');
     expect(timeCostText('article', 30)).toBe('< 1 min');
     expect(timeCostText('article', 361)).toBe('6 min');

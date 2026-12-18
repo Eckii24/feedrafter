@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Article } from '../../lib/api';
 import { ArticleScores, type ListScoreResult } from './ArticleScores';
-import { dateText, timeCostText } from '../../lib/format';
+import { dateText, shortDateText, timeCostText } from '../../lib/format';
 import type { Filters, OnFilter, ScoreOption } from './data';
 import { BookmarkIcon, ChevronIcon, OutboxDoneIcon, OutboxIcon, SparklesIcon, StarIcon } from '../../lib/icons';
 import { ArticleMenu, readingListTitle, useArticleActions, type ReadingListAction } from './ArticleMenu';
@@ -118,7 +118,7 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
         const dotted = line.includes('scoreDots') ? definitions : wide ? [] : singles;
         const badges = all ? definitions : wide ? singles : [];
         return <button key="title" type="button" {...selecting ? { 'aria-pressed': selected } : { 'aria-expanded': expanded, 'aria-controls': panelId }} onClick={() => selecting ? onSelect(article, !selected) : onToggle(article.id)}
-          className="block min-h-11 min-w-0 flex-1 basis-full cursor-pointer pb-2 text-left sm:min-h-8 sm:pb-0">
+          className="flex min-h-11 min-w-0 flex-1 basis-full cursor-pointer flex-col justify-center text-left sm:min-h-8">
           <span className={`mt-0.5 block break-words text-[0.98rem] leading-snug sm:mt-1 ${article.isRead ? 'font-normal text-slate-500' : 'font-semibold text-slate-900'}`}>
             <span id={titleId}>{title}</span>
             {dotted.length > 0 && <>{' '}{dotsOf(dotted)}</>}
@@ -145,7 +145,8 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
           className={`inline-flex min-h-7 min-w-0 items-center gap-1.5 rounded px-1 text-left font-medium text-brand-700 underline decoration-brand-200 underline-offset-2 hover:bg-brand-100 disabled:opacity-70 ${sourceSelected ? 'bg-brand-100' : ''}`}>
           <SourceIcon key={sourceIcon ?? ''} src={sourceIcon} /><span className="min-w-0 wrap-anywhere">{sourceName}</span>
         </button> : <span key="source" className="inline-flex min-h-7 items-center gap-1.5 font-medium"><SourceIcon src={null} />{sourceName}</span>;
-      case 'date': return <span key="date" className="shrink-0">{date}</span>;
+      case 'date': return wide ? <span key="date" className="shrink-0">{date}</span>
+        : <span key="date" className="shrink-0" title={date}>{shortDateText(article.publishedAt || article.importedAt)}</span>;
       case 'duration': {
         const text = timeCostText(article.kind, article.durationSeconds);
         const label = article.kind === 'video' ? `Videolänge ${text}` : `Lesezeit etwa ${text}`;
@@ -153,7 +154,7 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
       }
       case 'category':
         if (!article.category) return null;
-        if (!wide) return <span key="category" className="min-w-0 shrink-[3] truncate text-brand-800">{article.category.label}</span>;
+        if (!wide) return <span key="category" className="min-w-10 shrink-[3] truncate text-brand-800">{article.category.label}</span>;
         return <FilterChip key="category" label={article.category.label} aria={`Nach Kategorie filtern: ${article.category.label}`} pressed={filters.categories.includes(article.category.id)} disabled={!online} tone="bg-brand-50 text-brand-800" ring="ring-brand-100" onClick={() => { if (article.category) onFilter({ categories: [article.category.id] }); }} />;
       case 'summaryChip': return article.hasSummary ? <FilterChip key="summaryChip" label="Zusammenfassung" aria="Nach Zusammenfassung filtern" pressed={filters.summary === 'with'} disabled={!online} tone="bg-sky-50 text-sky-800" ring="ring-sky-200" onClick={() => onFilter({ summary: 'with' })} /> : null;
       case 'feedbackChip': return article.hasFeedback ? <FilterChip key="feedbackChip" label="Feedback" aria="Nach Feedback filtern" pressed={filters.feedback === 'with'} disabled={!online} tone="bg-emerald-50 text-emerald-900" ring="ring-emerald-200" onClick={() => onFilter({ feedback: 'with' })} /> : null;
@@ -166,21 +167,23 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
       </span>;
     }
   }
-  /** One information line: its items in order, "·" between plain texts (source, date, category). */
+  /** Shown as plain text: source, date and time cost; the category too on narrow screens (a chip on wide ones). */
+  const plain = (id: LayoutInfo) => textInfos.includes(id) && !(wide && id === 'category');
+  /** One information line: its items in order, "·" between plain texts. */
   function line(items: LayoutInfo[], index: number): ReactNode {
     const rendered: ReactNode[] = [];
     let previous: LayoutInfo | null = null;
     for (const id of items) {
       const node = info(id, items);
       if (!node) continue;
-      if (previous && textInfos.includes(previous) && textInfos.includes(id)) rendered.push(<span key={`dot-${id}`} aria-hidden="true">·</span>);
+      if (previous && plain(previous) && plain(id)) rendered.push(<span key={`dot-${id}`} aria-hidden="true">·</span>);
       rendered.push(node);
       previous = id;
     }
     if (!rendered.length) return null;
     const withTitle = items.includes('title');
     return <div key={index} className={withTitle ? 'flex flex-wrap items-center gap-x-2 gap-y-1'
-      : wide ? 'flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500' : 'flex min-w-0 items-center gap-1.5 text-xs text-slate-500'}>{rendered}</div>;
+      : wide || items.some(id => id === 'scores' || isScoreItem(id)) ? 'flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500' : 'flex min-w-0 items-center gap-1.5 text-xs text-slate-500'}>{rendered}</div>;
   }
   const missing = detailActions.filter(id => !inRow.includes(id));
   return <li className={`border-b border-l-4 border-b-slate-200 last:border-b-0 ${expanded ? 'border-l-brand-600 bg-brand-50/40' : selected ? 'border-l-brand-300 bg-brand-50/60' : 'border-l-transparent bg-surface'}`} ref={item} data-article-id={article.id}>
@@ -191,7 +194,7 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
             aria-label="Auswählen" className="size-5 cursor-pointer accent-brand-700" />
         </label>
         : <div className={`flex items-start justify-center self-stretch pt-1 sm:items-center sm:pt-0 ${layout.left.length ? 'min-w-11 sm:min-w-12' : 'w-3'}`}>{buttons(layout.left)}</div>}
-      <div className="min-w-0 space-y-0.5 pt-2 sm:pr-4 sm:pb-2">{layout.lines.map(line)}</div>
+      <div className="min-w-0 space-y-0.5 pt-2 pb-2 sm:pr-4">{layout.lines.map(line)}</div>
       {/* Selection mode: the row only selects; its actions return afterwards. */}
       <div className="flex items-center gap-0.5 pt-1 pr-1 sm:pt-0 sm:pr-3">
         {!selecting && <>{buttons(layout.right)}{menu()}</>}
