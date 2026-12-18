@@ -71,17 +71,18 @@ export function registerReaderRoutes(app: FastifyInstance, deps: { db: Database;
     q: { type: 'string', maxLength: 200, description: 'Full-text search; empty for none' },
   } } as const;
   const viewName = { type: 'string', minLength: 1, maxLength: 60, pattern: '\\S' } as const;
-  // Row layout per device; the shape is checked here, consistency (each item once, title placed) by isNormalListLayout.
-  const infoList = { type: 'array', maxItems: layoutInfos.length, items: { enum: [...layoutInfos] } } as const;
+  // Row layout per device; the shape is checked here, consistency (each item once per layer, tidy menu) by isNormalListLayout.
+  // Besides the fixed items, one chip per score (`score:<definition id>`, see isScoreItem).
+  const infoList = { type: 'array', maxItems: 50, items: { anyOf: [{ enum: [...layoutInfos] }, { type: 'string', pattern: '^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }] } } as const;
   const actionList = { type: 'array', maxItems: layoutActions.length, items: { enum: [...layoutActions] } } as const;
-  const deviceLayout = { type: 'object', additionalProperties: false, required: ['lines', 'left', 'right', 'menu'], properties: {
-    lines: { type: 'array', minItems: 3, maxItems: 3, items: infoList }, left: actionList, right: actionList,
+  const deviceLayer = { type: 'object', additionalProperties: false, properties: {
+    line1: infoList, line2: infoList, line3: infoList, left: actionList, right: actionList,
     menu: { type: 'array', maxItems: layoutActions.length + 10, items: { enum: [...layoutActions, menuSeparator] } },
   } } as const;
-  const listLayoutSchema = { type: 'object', additionalProperties: false, required: ['mobile', 'desktop'], properties: { mobile: deviceLayout, desktop: deviceLayout },
-    description: 'Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden' } as const;
+  const listLayoutSchema = { type: 'object', additionalProperties: false, required: ['mobile', 'desktop'], properties: { mobile: deviceLayer, desktop: deviceLayer },
+    description: 'Row layout per device, in layers: each group (line1–3, left, right, menu; | separates menu items) is either set here or absent and then inherited. Desktop inherits from the settings, then the built-in row; mobile from its own settings layer, then the desktop chain. Items set in no group of the resolved row are hidden' } as const;
   const nullableLayout = { anyOf: [{ type: 'null' }, listLayoutSchema] } as const;
-  const invalidLayout = (requestId: string) => ({ error: { code: 'INVALID_REQUEST', message: 'Each item may appear once, the title must be placed, separators only between menu items', requestId } });
+  const invalidLayout = (requestId: string) => ({ error: { code: 'INVALID_REQUEST', message: 'Each item may appear once per device layer, separators only between menu items', requestId } });
   const layoutValid = (layout: ListLayout | null | undefined) => layout === undefined || layout === null || isNormalListLayout(layout);
   const readerViewSchema = { type: 'object', required: ['id', 'name', 'filters', 'layout'], properties: { id: uuid, name: { type: 'string' }, filters: readerViewFiltersSchema, layout: nullableLayout } } as const;
   const readerViewList = { type: 'object', required: ['items'], properties: { items: { type: 'array', items: readerViewSchema } } } as const;

@@ -4,7 +4,7 @@ import { migrateDatabase } from '../../src/server/kernel/db/migrate.js';
 import { buildHttpApp } from '../../src/server/http/app.js';
 import { defaultListLayout } from '../../src/shared/list-layout.js';
 
-it('stores a default row layout and an own layout per view; inconsistent layouts are refused', async () => {
+it('stores a layered default row layout and a layered layout per view; inconsistent layouts are refused', async () => {
   const database = await createUsageDatabase();
   const { pool, db } = database;
   try {
@@ -13,11 +13,13 @@ it('stores a default row layout and an own layout per view; inconsistent layouts
     const req = (method: 'GET' | 'PUT' | 'POST' | 'PATCH', url: string, payload?: object) => app.inject({ method, url, headers: { host: 'localhost:3000' }, ...(payload ? { payload } : {}) });
     try {
       expect((await req('GET', '/api/v1/settings/list-layout')).json()).toEqual({ layout: defaultListLayout, custom: false });
-      const compact = { ...defaultListLayout, desktop: { ...defaultListLayout.desktop, lines: [['title', 'scores'], [], []], right: ['bookmark'], menu: ['favorite', 'outbox', '|', 'summarize'] } };
+      const score = `score:${(await pool.query<{ id: string }>("select id from score_definitions where kind = 'composite'")).rows[0]!.id}`;
+      const compact = { desktop: { line1: ['title', 'scores', score], line2: [], right: ['bookmark'], menu: ['favorite', 'outbox', '|', 'summarize'] }, mobile: {} };
       expect((await req('PUT', '/api/v1/settings/list-layout', { layout: compact })).json()).toEqual({ layout: compact, custom: true });
       expect((await req('GET', '/api/v1/settings/list-layout')).json()).toEqual({ layout: compact, custom: true });
       const broken = [
         { ...compact, desktop: { ...compact.desktop, lines: [[], [], []] } },
+        { ...compact, desktop: { ...compact.desktop, line2: ['title'] } },
         { ...compact, desktop: { ...compact.desktop, right: ['bookmark', 'favorite'] } },
         { ...compact, desktop: { ...compact.desktop, menu: ['|', 'summarize'] } },
         { ...compact, desktop: { ...compact.desktop, menu: ['nope'] } },
@@ -33,6 +35,8 @@ it('stores a default row layout and an own layout per view; inconsistent layouts
       expect((await req('PATCH', `/api/v1/reader-views/${views[0]!.id}`, { name: 'Umbenannt' })).json()).toMatchObject({ name: 'Umbenannt', layout: compact });
       expect((await req('PATCH', `/api/v1/reader-views/${views[0]!.id}`, { layout: broken[0] })).statusCode).toBe(400);
       expect((await req('PATCH', `/api/v1/reader-views/${views[0]!.id}`, { layout: null })).json()).toMatchObject({ layout: null });
+      // A view layout that sets no group inherits everything.
+      expect((await req('PATCH', `/api/v1/reader-views/${views[0]!.id}`, { layout: { desktop: {}, mobile: {} } })).json()).toMatchObject({ layout: null });
       const created = await req('POST', '/api/v1/reader-views', { name: 'Kompakt', filters: views[1]!.filters, layout: compact });
       expect(created.statusCode).toBe(201);
       expect(created.json().layout).toEqual(compact);

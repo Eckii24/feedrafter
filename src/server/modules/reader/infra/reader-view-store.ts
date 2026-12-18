@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { defaultListLayout, normalizeListLayout, type ListLayout } from '../../../../shared/list-layout.js';
+import { defaultListLayout, isEmptyListLayout, normalizeListLayout, type ListLayout } from '../../../../shared/list-layout.js';
 
 /** List filter of a saved view, exactly as the reader uses it. Validated by the route schema. */
 export type ReaderViewFilters = {
@@ -19,6 +19,8 @@ export const MAX_READER_VIEWS = 20;
 
 type Row = { id: string; name: string; filters: ReaderViewFilters; layout: unknown };
 const view = (row: Row): ReaderView => ({ id: row.id, name: row.name, filters: row.filters, layout: row.layout ? normalizeListLayout(row.layout) : null });
+/** A view layout that sets no group inherits everything: stored as null. */
+const stored = (layout: ListLayout | null | undefined): string | null => layout && !isEmptyListLayout(layout) ? JSON.stringify(layout) : null;
 
 /** Saved reader views in display order; the first one is the start view. */
 export class ReaderViewStore {
@@ -38,7 +40,7 @@ export class ReaderViewStore {
       await client.query('lock table reader_views in share row exclusive mode');
       const { rows: [count] } = await client.query<{ n: number; next: number }>('select count(*)::int as n, coalesce(max(position) + 1, 0)::int as next from reader_views');
       if (count!.n >= MAX_READER_VIEWS) { await client.query('rollback'); return null; }
-      const { rows: [row] } = await client.query<Row>('insert into reader_views (name, position, filters, layout) values ($1, $2, $3, $4) returning id, name, filters, layout', [name.trim(), count!.next, JSON.stringify(filters), layout ? JSON.stringify(layout) : null]);
+      const { rows: [row] } = await client.query<Row>('insert into reader_views (name, position, filters, layout) values ($1, $2, $3, $4) returning id, name, filters, layout', [name.trim(), count!.next, JSON.stringify(filters), stored(layout)]);
       await client.query('commit');
       return view(row!);
     } catch (error) { await client.query('rollback').catch(() => undefined); throw error; } finally { client.release(); }
@@ -48,7 +50,7 @@ export class ReaderViewStore {
   async update(id: string, patch: { name?: string; filters?: ReaderViewFilters; layout?: ListLayout | null }): Promise<ReaderView | null> {
     const { rows: [row] } = await this.pool.query<Row>(
       'update reader_views set name = coalesce($2, name), filters = coalesce($3::jsonb, filters), layout = case when $4 then $5::jsonb else layout end where id = $1 returning id, name, filters, layout',
-      [id, patch.name?.trim() ?? null, patch.filters ? JSON.stringify(patch.filters) : null, patch.layout !== undefined, patch.layout ? JSON.stringify(patch.layout) : null]);
+      [id, patch.name?.trim() ?? null, patch.filters ? JSON.stringify(patch.filters) : null, patch.layout !== undefined, stored(patch.layout)]);
     return row ? view(row) : null;
   }
 

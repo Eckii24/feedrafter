@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compositeValue } from '../../src/shared/scores.js';
 import { compositeBreakdown } from '../../src/web/features/reader/composite-breakdown.js';
-import { normalizeDeviceLayout, defaultListLayout, isScoreItem } from '../../src/shared/list-layout.js';
+import { normalizeLayer, isScoreItem } from '../../src/shared/list-layout.js';
 
 describe('total (Gesamtwert)', () => {
   it('is the weighted mean; lower-is-better counts 100 − value; weight 0 and missing values are left out', () => {
@@ -22,8 +22,8 @@ describe('total (Gesamtwert)', () => {
 describe('single score items in the row layout', () => {
   it('are kept next to "scores" when they name a score id; malformed ones are dropped', () => {
     const id = '10000000-0000-4000-8000-000000000004';
-    const device = normalizeDeviceLayout({ lines: [['source', `score:${id}`, 'score:nope'], ['title', 'scores'], []], left: [], right: [], menu: [] }, defaultListLayout.desktop);
-    expect(device.lines[0]).toEqual(['source', `score:${id}`]);
+    const layer = normalizeLayer({ line1: ['source', `score:${id}`, 'score:nope'], line2: ['title', 'scores'] });
+    expect(layer.line1).toEqual(['source', `score:${id}`]);
     expect(isScoreItem(`score:${id}`)).toBe(true);
     expect(isScoreItem('score:x')).toBe(false);
   });

@@ -14247,7 +14247,7 @@
                           },
                           "layout": {
                             "additionalProperties": false,
-                            "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                            "description": "Row layout per device, in layers: each group (line1–3, left, right, menu; | separates menu items) is either set here or absent and then inherited. Desktop inherits from the settings, then the built-in row; mobile from its own settings layer, then the desktop chain. Items set in no group of the resolved row are hidden",
                             "nullable": true,
                             "properties": {
                               "desktop": {
@@ -14271,26 +14271,79 @@
                                     "maxItems": 10,
                                     "type": "array"
                                   },
-                                  "lines": {
+                                  "line1": {
                                     "items": {
-                                      "items": {
-                                        "enum": [
-                                          "title",
-                                          "source",
-                                          "date",
-                                          "duration",
-                                          "category",
-                                          "scores",
-                                          "summaryChip",
-                                          "feedbackChip",
-                                          "states"
-                                        ]
-                                      },
-                                      "maxItems": 9,
-                                      "type": "array"
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "title",
+                                            "source",
+                                            "date",
+                                            "duration",
+                                            "category",
+                                            "scores",
+                                            "summaryChip",
+                                            "feedbackChip",
+                                            "states"
+                                          ]
+                                        },
+                                        {
+                                          "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                          "type": "string"
+                                        }
+                                      ]
                                     },
-                                    "maxItems": 3,
-                                    "minItems": 3,
+                                    "maxItems": 50,
+                                    "type": "array"
+                                  },
+                                  "line2": {
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "title",
+                                            "source",
+                                            "date",
+                                            "duration",
+                                            "category",
+                                            "scores",
+                                            "summaryChip",
+                                            "feedbackChip",
+                                            "states"
+                                          ]
+                                        },
+                                        {
+                                          "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "maxItems": 50,
+                                    "type": "array"
+                                  },
+                                  "line3": {
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "title",
+                                            "source",
+                                            "date",
+                                            "duration",
+                                            "category",
+                                            "scores",
+                                            "summaryChip",
+                                            "feedbackChip",
+                                            "states"
+                                          ]
+                                        },
+                                        {
+                                          "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "maxItems": 50,
                                     "type": "array"
                                   },
                                   "menu": {
@@ -14331,12 +14384,6 @@
                                     "type": "array"
                                   }
                                 },
-                                "required": [
-                                  "lines",
-                                  "left",
-                                  "right",
-                                  "menu"
-                                ],
                                 "type": "object"
                               },
                               "mobile": {
@@ -14360,26 +14407,79 @@
                                     "maxItems": 10,
                                     "type": "array"
                                   },
-                                  "lines": {
+                                  "line1": {
                                     "items": {
-                                      "items": {
-                                        "enum": [
-                                          "title",
-                                          "source",
-                                          "date",
-                                          "duration",
-                                          "category",
-                                          "scores",
-                                          "summaryChip",
-                                          "feedbackChip",
-                                          "states"
-                                        ]
-                                      },
-                                      "maxItems": 9,
-                                      "type": "array"
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "title",
+                                            "source",
+                                            "date",
+                                            "duration",
+                                            "category",
+                                            "scores",
+                                            "summaryChip",
+                                            "feedbackChip",
+                                            "states"
+                                          ]
+                                        },
+                                        {
+                                          "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                          "type": "string"
+                                        }
+                                      ]
                                     },
-                                    "maxItems": 3,
-                                    "minItems": 3,
+                                    "maxItems": 50,
+                                    "type": "array"
+                                  },
+                                  "line2": {
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "title",
+                                            "source",
+                                            "date",
+                                            "duration",
+                                            "category",
+                                            "scores",
+                                            "summaryChip",
+                                            "feedbackChip",
+                                            "states"
+                                          ]
+                                        },
+                                        {
+                                          "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "maxItems": 50,
+                                    "type": "array"
+                                  },
+                                  "line3": {
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "title",
+                                            "source",
+                                            "date",
+                                            "duration",
+                                            "category",
+                                            "scores",
+                                            "summaryChip",
+                                            "feedbackChip",
+                                            "states"
+                                          ]
+                                        },
+                                        {
+                                          "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "maxItems": 50,
                                     "type": "array"
                                   },
                                   "menu": {
@@ -14420,12 +14520,6 @@
                                     "type": "array"
                                   }
                                 },
-                                "required": [
-                                  "lines",
-                                  "left",
-                                  "right",
-                                  "menu"
-                                ],
                                 "type": "object"
                               }
                             },
@@ -14759,7 +14853,7 @@
                   },
                   "layout": {
                     "additionalProperties": false,
-                    "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                    "description": "Row layout per device, in layers: each group (line1–3, left, right, menu; | separates menu items) is either set here or absent and then inherited. Desktop inherits from the settings, then the built-in row; mobile from its own settings layer, then the desktop chain. Items set in no group of the resolved row are hidden",
                     "nullable": true,
                     "properties": {
                       "desktop": {
@@ -14783,26 +14877,79 @@
                             "maxItems": 10,
                             "type": "array"
                           },
-                          "lines": {
+                          "line1": {
                             "items": {
-                              "items": {
-                                "enum": [
-                                  "title",
-                                  "source",
-                                  "date",
-                                  "duration",
-                                  "category",
-                                  "scores",
-                                  "summaryChip",
-                                  "feedbackChip",
-                                  "states"
-                                ]
-                              },
-                              "maxItems": 9,
-                              "type": "array"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
                             },
-                            "maxItems": 3,
-                            "minItems": 3,
+                            "maxItems": 50,
+                            "type": "array"
+                          },
+                          "line2": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "maxItems": 50,
+                            "type": "array"
+                          },
+                          "line3": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "maxItems": 50,
                             "type": "array"
                           },
                           "menu": {
@@ -14843,12 +14990,6 @@
                             "type": "array"
                           }
                         },
-                        "required": [
-                          "lines",
-                          "left",
-                          "right",
-                          "menu"
-                        ],
                         "type": "object"
                       },
                       "mobile": {
@@ -14872,26 +15013,79 @@
                             "maxItems": 10,
                             "type": "array"
                           },
-                          "lines": {
+                          "line1": {
                             "items": {
-                              "items": {
-                                "enum": [
-                                  "title",
-                                  "source",
-                                  "date",
-                                  "duration",
-                                  "category",
-                                  "scores",
-                                  "summaryChip",
-                                  "feedbackChip",
-                                  "states"
-                                ]
-                              },
-                              "maxItems": 9,
-                              "type": "array"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
                             },
-                            "maxItems": 3,
-                            "minItems": 3,
+                            "maxItems": 50,
+                            "type": "array"
+                          },
+                          "line2": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "maxItems": 50,
+                            "type": "array"
+                          },
+                          "line3": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "maxItems": 50,
                             "type": "array"
                           },
                           "menu": {
@@ -14932,12 +15126,6 @@
                             "type": "array"
                           }
                         },
-                        "required": [
-                          "lines",
-                          "left",
-                          "right",
-                          "menu"
-                        ],
                         "type": "object"
                       }
                     },
@@ -15124,7 +15312,7 @@
                     },
                     "layout": {
                       "additionalProperties": false,
-                      "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                      "description": "Row layout per device, in layers: each group (line1–3, left, right, menu; | separates menu items) is either set here or absent and then inherited. Desktop inherits from the settings, then the built-in row; mobile from its own settings layer, then the desktop chain. Items set in no group of the resolved row are hidden",
                       "nullable": true,
                       "properties": {
                         "desktop": {
@@ -15148,26 +15336,79 @@
                               "maxItems": 10,
                               "type": "array"
                             },
-                            "lines": {
+                            "line1": {
                               "items": {
-                                "items": {
-                                  "enum": [
-                                    "title",
-                                    "source",
-                                    "date",
-                                    "duration",
-                                    "category",
-                                    "scores",
-                                    "summaryChip",
-                                    "feedbackChip",
-                                    "states"
-                                  ]
-                                },
-                                "maxItems": 9,
-                                "type": "array"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
                               },
-                              "maxItems": 3,
-                              "minItems": 3,
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "line2": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "line3": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "maxItems": 50,
                               "type": "array"
                             },
                             "menu": {
@@ -15208,12 +15449,6 @@
                               "type": "array"
                             }
                           },
-                          "required": [
-                            "lines",
-                            "left",
-                            "right",
-                            "menu"
-                          ],
                           "type": "object"
                         },
                         "mobile": {
@@ -15237,26 +15472,79 @@
                               "maxItems": 10,
                               "type": "array"
                             },
-                            "lines": {
+                            "line1": {
                               "items": {
-                                "items": {
-                                  "enum": [
-                                    "title",
-                                    "source",
-                                    "date",
-                                    "duration",
-                                    "category",
-                                    "scores",
-                                    "summaryChip",
-                                    "feedbackChip",
-                                    "states"
-                                  ]
-                                },
-                                "maxItems": 9,
-                                "type": "array"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
                               },
-                              "maxItems": 3,
-                              "minItems": 3,
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "line2": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "line3": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "maxItems": 50,
                               "type": "array"
                             },
                             "menu": {
@@ -15297,12 +15585,6 @@
                               "type": "array"
                             }
                           },
-                          "required": [
-                            "lines",
-                            "left",
-                            "right",
-                            "menu"
-                          ],
                           "type": "object"
                         }
                       },
@@ -15877,7 +16159,7 @@
                           },
                           "layout": {
                             "additionalProperties": false,
-                            "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                            "description": "Row layout per device, in layers: each group (line1–3, left, right, menu; | separates menu items) is either set here or absent and then inherited. Desktop inherits from the settings, then the built-in row; mobile from its own settings layer, then the desktop chain. Items set in no group of the resolved row are hidden",
                             "nullable": true,
                             "properties": {
                               "desktop": {
@@ -15901,26 +16183,79 @@
                                     "maxItems": 10,
                                     "type": "array"
                                   },
-                                  "lines": {
+                                  "line1": {
                                     "items": {
-                                      "items": {
-                                        "enum": [
-                                          "title",
-                                          "source",
-                                          "date",
-                                          "duration",
-                                          "category",
-                                          "scores",
-                                          "summaryChip",
-                                          "feedbackChip",
-                                          "states"
-                                        ]
-                                      },
-                                      "maxItems": 9,
-                                      "type": "array"
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "title",
+                                            "source",
+                                            "date",
+                                            "duration",
+                                            "category",
+                                            "scores",
+                                            "summaryChip",
+                                            "feedbackChip",
+                                            "states"
+                                          ]
+                                        },
+                                        {
+                                          "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                          "type": "string"
+                                        }
+                                      ]
                                     },
-                                    "maxItems": 3,
-                                    "minItems": 3,
+                                    "maxItems": 50,
+                                    "type": "array"
+                                  },
+                                  "line2": {
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "title",
+                                            "source",
+                                            "date",
+                                            "duration",
+                                            "category",
+                                            "scores",
+                                            "summaryChip",
+                                            "feedbackChip",
+                                            "states"
+                                          ]
+                                        },
+                                        {
+                                          "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "maxItems": 50,
+                                    "type": "array"
+                                  },
+                                  "line3": {
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "title",
+                                            "source",
+                                            "date",
+                                            "duration",
+                                            "category",
+                                            "scores",
+                                            "summaryChip",
+                                            "feedbackChip",
+                                            "states"
+                                          ]
+                                        },
+                                        {
+                                          "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "maxItems": 50,
                                     "type": "array"
                                   },
                                   "menu": {
@@ -15961,12 +16296,6 @@
                                     "type": "array"
                                   }
                                 },
-                                "required": [
-                                  "lines",
-                                  "left",
-                                  "right",
-                                  "menu"
-                                ],
                                 "type": "object"
                               },
                               "mobile": {
@@ -15990,26 +16319,79 @@
                                     "maxItems": 10,
                                     "type": "array"
                                   },
-                                  "lines": {
+                                  "line1": {
                                     "items": {
-                                      "items": {
-                                        "enum": [
-                                          "title",
-                                          "source",
-                                          "date",
-                                          "duration",
-                                          "category",
-                                          "scores",
-                                          "summaryChip",
-                                          "feedbackChip",
-                                          "states"
-                                        ]
-                                      },
-                                      "maxItems": 9,
-                                      "type": "array"
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "title",
+                                            "source",
+                                            "date",
+                                            "duration",
+                                            "category",
+                                            "scores",
+                                            "summaryChip",
+                                            "feedbackChip",
+                                            "states"
+                                          ]
+                                        },
+                                        {
+                                          "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                          "type": "string"
+                                        }
+                                      ]
                                     },
-                                    "maxItems": 3,
-                                    "minItems": 3,
+                                    "maxItems": 50,
+                                    "type": "array"
+                                  },
+                                  "line2": {
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "title",
+                                            "source",
+                                            "date",
+                                            "duration",
+                                            "category",
+                                            "scores",
+                                            "summaryChip",
+                                            "feedbackChip",
+                                            "states"
+                                          ]
+                                        },
+                                        {
+                                          "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "maxItems": 50,
+                                    "type": "array"
+                                  },
+                                  "line3": {
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "title",
+                                            "source",
+                                            "date",
+                                            "duration",
+                                            "category",
+                                            "scores",
+                                            "summaryChip",
+                                            "feedbackChip",
+                                            "states"
+                                          ]
+                                        },
+                                        {
+                                          "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "maxItems": 50,
                                     "type": "array"
                                   },
                                   "menu": {
@@ -16050,12 +16432,6 @@
                                     "type": "array"
                                   }
                                 },
-                                "required": [
-                                  "lines",
-                                  "left",
-                                  "right",
-                                  "menu"
-                                ],
                                 "type": "object"
                               }
                             },
@@ -16591,7 +16967,7 @@
                   },
                   "layout": {
                     "additionalProperties": false,
-                    "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                    "description": "Row layout per device, in layers: each group (line1–3, left, right, menu; | separates menu items) is either set here or absent and then inherited. Desktop inherits from the settings, then the built-in row; mobile from its own settings layer, then the desktop chain. Items set in no group of the resolved row are hidden",
                     "nullable": true,
                     "properties": {
                       "desktop": {
@@ -16615,26 +16991,79 @@
                             "maxItems": 10,
                             "type": "array"
                           },
-                          "lines": {
+                          "line1": {
                             "items": {
-                              "items": {
-                                "enum": [
-                                  "title",
-                                  "source",
-                                  "date",
-                                  "duration",
-                                  "category",
-                                  "scores",
-                                  "summaryChip",
-                                  "feedbackChip",
-                                  "states"
-                                ]
-                              },
-                              "maxItems": 9,
-                              "type": "array"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
                             },
-                            "maxItems": 3,
-                            "minItems": 3,
+                            "maxItems": 50,
+                            "type": "array"
+                          },
+                          "line2": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "maxItems": 50,
+                            "type": "array"
+                          },
+                          "line3": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "maxItems": 50,
                             "type": "array"
                           },
                           "menu": {
@@ -16675,12 +17104,6 @@
                             "type": "array"
                           }
                         },
-                        "required": [
-                          "lines",
-                          "left",
-                          "right",
-                          "menu"
-                        ],
                         "type": "object"
                       },
                       "mobile": {
@@ -16704,26 +17127,79 @@
                             "maxItems": 10,
                             "type": "array"
                           },
-                          "lines": {
+                          "line1": {
                             "items": {
-                              "items": {
-                                "enum": [
-                                  "title",
-                                  "source",
-                                  "date",
-                                  "duration",
-                                  "category",
-                                  "scores",
-                                  "summaryChip",
-                                  "feedbackChip",
-                                  "states"
-                                ]
-                              },
-                              "maxItems": 9,
-                              "type": "array"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
                             },
-                            "maxItems": 3,
-                            "minItems": 3,
+                            "maxItems": 50,
+                            "type": "array"
+                          },
+                          "line2": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "maxItems": 50,
+                            "type": "array"
+                          },
+                          "line3": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "maxItems": 50,
                             "type": "array"
                           },
                           "menu": {
@@ -16764,12 +17240,6 @@
                             "type": "array"
                           }
                         },
-                        "required": [
-                          "lines",
-                          "left",
-                          "right",
-                          "menu"
-                        ],
                         "type": "object"
                       }
                     },
@@ -16952,7 +17422,7 @@
                     },
                     "layout": {
                       "additionalProperties": false,
-                      "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                      "description": "Row layout per device, in layers: each group (line1–3, left, right, menu; | separates menu items) is either set here or absent and then inherited. Desktop inherits from the settings, then the built-in row; mobile from its own settings layer, then the desktop chain. Items set in no group of the resolved row are hidden",
                       "nullable": true,
                       "properties": {
                         "desktop": {
@@ -16976,26 +17446,79 @@
                               "maxItems": 10,
                               "type": "array"
                             },
-                            "lines": {
+                            "line1": {
                               "items": {
-                                "items": {
-                                  "enum": [
-                                    "title",
-                                    "source",
-                                    "date",
-                                    "duration",
-                                    "category",
-                                    "scores",
-                                    "summaryChip",
-                                    "feedbackChip",
-                                    "states"
-                                  ]
-                                },
-                                "maxItems": 9,
-                                "type": "array"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
                               },
-                              "maxItems": 3,
-                              "minItems": 3,
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "line2": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "line3": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "maxItems": 50,
                               "type": "array"
                             },
                             "menu": {
@@ -17036,12 +17559,6 @@
                               "type": "array"
                             }
                           },
-                          "required": [
-                            "lines",
-                            "left",
-                            "right",
-                            "menu"
-                          ],
                           "type": "object"
                         },
                         "mobile": {
@@ -17065,26 +17582,79 @@
                               "maxItems": 10,
                               "type": "array"
                             },
-                            "lines": {
+                            "line1": {
                               "items": {
-                                "items": {
-                                  "enum": [
-                                    "title",
-                                    "source",
-                                    "date",
-                                    "duration",
-                                    "category",
-                                    "scores",
-                                    "summaryChip",
-                                    "feedbackChip",
-                                    "states"
-                                  ]
-                                },
-                                "maxItems": 9,
-                                "type": "array"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
                               },
-                              "maxItems": 3,
-                              "minItems": 3,
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "line2": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "line3": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "maxItems": 50,
                               "type": "array"
                             },
                             "menu": {
@@ -17125,12 +17695,6 @@
                               "type": "array"
                             }
                           },
-                          "required": [
-                            "lines",
-                            "left",
-                            "right",
-                            "menu"
-                          ],
                           "type": "object"
                         }
                       },
@@ -22772,7 +23336,7 @@
                     },
                     "layout": {
                       "additionalProperties": false,
-                      "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                      "description": "Row layout per device, in layers: each group (line1–3, left, right, menu; | separates menu items) is either set here or absent and then inherited. Desktop inherits from the settings, then the built-in row; mobile from its own settings layer, then the desktop chain. Items set in no group of the resolved row are hidden",
                       "properties": {
                         "desktop": {
                           "additionalProperties": false,
@@ -22795,26 +23359,79 @@
                               "maxItems": 10,
                               "type": "array"
                             },
-                            "lines": {
+                            "line1": {
                               "items": {
-                                "items": {
-                                  "enum": [
-                                    "title",
-                                    "source",
-                                    "date",
-                                    "duration",
-                                    "category",
-                                    "scores",
-                                    "summaryChip",
-                                    "feedbackChip",
-                                    "states"
-                                  ]
-                                },
-                                "maxItems": 9,
-                                "type": "array"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
                               },
-                              "maxItems": 3,
-                              "minItems": 3,
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "line2": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "line3": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "maxItems": 50,
                               "type": "array"
                             },
                             "menu": {
@@ -22855,12 +23472,6 @@
                               "type": "array"
                             }
                           },
-                          "required": [
-                            "lines",
-                            "left",
-                            "right",
-                            "menu"
-                          ],
                           "type": "object"
                         },
                         "mobile": {
@@ -22884,26 +23495,79 @@
                               "maxItems": 10,
                               "type": "array"
                             },
-                            "lines": {
+                            "line1": {
                               "items": {
-                                "items": {
-                                  "enum": [
-                                    "title",
-                                    "source",
-                                    "date",
-                                    "duration",
-                                    "category",
-                                    "scores",
-                                    "summaryChip",
-                                    "feedbackChip",
-                                    "states"
-                                  ]
-                                },
-                                "maxItems": 9,
-                                "type": "array"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
                               },
-                              "maxItems": 3,
-                              "minItems": 3,
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "line2": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "line3": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "maxItems": 50,
                               "type": "array"
                             },
                             "menu": {
@@ -22944,12 +23608,6 @@
                               "type": "array"
                             }
                           },
-                          "required": [
-                            "lines",
-                            "left",
-                            "right",
-                            "menu"
-                          ],
                           "type": "object"
                         }
                       },
@@ -23122,7 +23780,7 @@
                 "properties": {
                   "layout": {
                     "additionalProperties": false,
-                    "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                    "description": "Row layout per device, in layers: each group (line1–3, left, right, menu; | separates menu items) is either set here or absent and then inherited. Desktop inherits from the settings, then the built-in row; mobile from its own settings layer, then the desktop chain. Items set in no group of the resolved row are hidden",
                     "nullable": true,
                     "properties": {
                       "desktop": {
@@ -23146,26 +23804,79 @@
                             "maxItems": 10,
                             "type": "array"
                           },
-                          "lines": {
+                          "line1": {
                             "items": {
-                              "items": {
-                                "enum": [
-                                  "title",
-                                  "source",
-                                  "date",
-                                  "duration",
-                                  "category",
-                                  "scores",
-                                  "summaryChip",
-                                  "feedbackChip",
-                                  "states"
-                                ]
-                              },
-                              "maxItems": 9,
-                              "type": "array"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
                             },
-                            "maxItems": 3,
-                            "minItems": 3,
+                            "maxItems": 50,
+                            "type": "array"
+                          },
+                          "line2": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "maxItems": 50,
+                            "type": "array"
+                          },
+                          "line3": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "maxItems": 50,
                             "type": "array"
                           },
                           "menu": {
@@ -23206,12 +23917,6 @@
                             "type": "array"
                           }
                         },
-                        "required": [
-                          "lines",
-                          "left",
-                          "right",
-                          "menu"
-                        ],
                         "type": "object"
                       },
                       "mobile": {
@@ -23235,26 +23940,79 @@
                             "maxItems": 10,
                             "type": "array"
                           },
-                          "lines": {
+                          "line1": {
                             "items": {
-                              "items": {
-                                "enum": [
-                                  "title",
-                                  "source",
-                                  "date",
-                                  "duration",
-                                  "category",
-                                  "scores",
-                                  "summaryChip",
-                                  "feedbackChip",
-                                  "states"
-                                ]
-                              },
-                              "maxItems": 9,
-                              "type": "array"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
                             },
-                            "maxItems": 3,
-                            "minItems": 3,
+                            "maxItems": 50,
+                            "type": "array"
+                          },
+                          "line2": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "maxItems": 50,
+                            "type": "array"
+                          },
+                          "line3": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "source",
+                                    "date",
+                                    "duration",
+                                    "category",
+                                    "scores",
+                                    "summaryChip",
+                                    "feedbackChip",
+                                    "states"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "maxItems": 50,
                             "type": "array"
                           },
                           "menu": {
@@ -23295,12 +24053,6 @@
                             "type": "array"
                           }
                         },
-                        "required": [
-                          "lines",
-                          "left",
-                          "right",
-                          "menu"
-                        ],
                         "type": "object"
                       }
                     },
@@ -23332,7 +24084,7 @@
                     },
                     "layout": {
                       "additionalProperties": false,
-                      "description": "Row layout per device: three info lines, actions left/right of them or in the menu (| separates); unlisted items are hidden",
+                      "description": "Row layout per device, in layers: each group (line1–3, left, right, menu; | separates menu items) is either set here or absent and then inherited. Desktop inherits from the settings, then the built-in row; mobile from its own settings layer, then the desktop chain. Items set in no group of the resolved row are hidden",
                       "properties": {
                         "desktop": {
                           "additionalProperties": false,
@@ -23355,26 +24107,79 @@
                               "maxItems": 10,
                               "type": "array"
                             },
-                            "lines": {
+                            "line1": {
                               "items": {
-                                "items": {
-                                  "enum": [
-                                    "title",
-                                    "source",
-                                    "date",
-                                    "duration",
-                                    "category",
-                                    "scores",
-                                    "summaryChip",
-                                    "feedbackChip",
-                                    "states"
-                                  ]
-                                },
-                                "maxItems": 9,
-                                "type": "array"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
                               },
-                              "maxItems": 3,
-                              "minItems": 3,
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "line2": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "line3": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "maxItems": 50,
                               "type": "array"
                             },
                             "menu": {
@@ -23415,12 +24220,6 @@
                               "type": "array"
                             }
                           },
-                          "required": [
-                            "lines",
-                            "left",
-                            "right",
-                            "menu"
-                          ],
                           "type": "object"
                         },
                         "mobile": {
@@ -23444,26 +24243,79 @@
                               "maxItems": 10,
                               "type": "array"
                             },
-                            "lines": {
+                            "line1": {
                               "items": {
-                                "items": {
-                                  "enum": [
-                                    "title",
-                                    "source",
-                                    "date",
-                                    "duration",
-                                    "category",
-                                    "scores",
-                                    "summaryChip",
-                                    "feedbackChip",
-                                    "states"
-                                  ]
-                                },
-                                "maxItems": 9,
-                                "type": "array"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
                               },
-                              "maxItems": 3,
-                              "minItems": 3,
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "line2": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "maxItems": 50,
+                              "type": "array"
+                            },
+                            "line3": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "title",
+                                      "source",
+                                      "date",
+                                      "duration",
+                                      "category",
+                                      "scores",
+                                      "summaryChip",
+                                      "feedbackChip",
+                                      "states"
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "maxItems": 50,
                               "type": "array"
                             },
                             "menu": {
@@ -23504,12 +24356,6 @@
                               "type": "array"
                             }
                           },
-                          "required": [
-                            "lines",
-                            "left",
-                            "right",
-                            "menu"
-                          ],
                           "type": "object"
                         }
                       },

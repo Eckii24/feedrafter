@@ -1,4 +1,4 @@
-import { isScoreItem, layoutActions, layoutInfos, menuSeparator, type DeviceLayout, type LayoutAction, type LayoutInfo, type MenuItem, type ScoreItem } from '../../../shared/list-layout.js';
+import { groupItems, isScoreItem, layoutActions, layoutGroups, layoutInfos, menuSeparator, type DeviceLayout, type LayoutAction, type LayoutGroup, type LayoutInfo, type LayoutLayer, type MenuItem, type ScoreItem } from '../../../shared/list-layout.js';
 
 /** Where an item can be put: a side of the title, an information line, the menu or nowhere. */
 export type Zone = 'left' | 'line0' | 'line1' | 'line2' | 'right' | 'menu' | 'hidden';
@@ -50,3 +50,33 @@ export function tidyMenu(layout: DeviceLayout): DeviceLayout {
   return { ...layout, menu };
 }
 
+
+const zoneGroups: Partial<Record<Zone, LayoutGroup>> = { line0: 'line1', line1: 'line2', line2: 'line3', left: 'left', right: 'right', menu: 'menu' };
+/** The stored group behind a zone (none for "hidden"). */
+export const zoneGroup = (zone: Zone): LayoutGroup | undefined => zoneGroups[zone];
+
+/**
+ * An edit of the shown row, carried into the editable layer: every group whose content changed is set there. A group
+ * that was inherited stays inherited when the row comes out the same anyway (an item moved into an own group leaves
+ * the inherited one by itself), so only what really differs becomes own.
+ */
+export function applyToLayer(layer: LayoutLayer, before: DeviceLayout, after: DeviceLayout, resolve: (layer: LayoutLayer) => DeviceLayout): LayoutLayer {
+  const changed = layoutGroups.filter(group => JSON.stringify(groupItems(before, group)) !== JSON.stringify(groupItems(after, group)));
+  let next: LayoutLayer = { ...layer };
+  for (const group of changed) next = { ...next, [group]: [...groupItems(after, group)] };
+  const target = JSON.stringify(after);
+  const same = (candidate: LayoutLayer) => JSON.stringify({ ...resolve(candidate), menu: candidate.menu ?? resolve(candidate).menu }) === target;
+  for (const group of changed) {
+    if (layer[group] !== undefined) continue;
+    const without = resetGroup(next, group);
+    if (same(without)) next = without;
+  }
+  return next;
+}
+
+/** The layer without one group: it is inherited again. */
+export function resetGroup(layer: LayoutLayer, group: LayoutGroup): LayoutLayer {
+  const rest = { ...layer };
+  delete rest[group];
+  return rest;
+}

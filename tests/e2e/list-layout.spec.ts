@@ -21,7 +21,7 @@ test('settings: move actions and information, add a menu separator, see the prev
   await expect(preview.getByRole('button', { name: 'Aus der Leseliste entfernen' })).toBeVisible();
   await section.getByRole('button', { name: 'Zeilenaufbau speichern' }).click();
   await expect(section.getByText('Zeilenaufbau gespeichert.')).toBeVisible();
-  expect(state.listLayout!.desktop).toEqual({ lines: [['source', 'duration', 'category', 'summaryChip', 'feedbackChip'], ['title', 'scores'], ['date']], left: [], right: ['bookmark', 'outbox'],
+  expect(state.listLayout!.desktop).toEqual({ line1: ['source', 'duration', 'category', 'summaryChip', 'feedbackChip'], line2: ['title', 'scores'], line3: ['date'], left: [], right: ['bookmark', 'outbox'],
     menu: ['summarize', 'original', 'vote', '|', 'reevaluate', 'recategorize', 'retag', 'favorite', '|', 'read'] });
   // The reader uses it: no read toggle and no star in the row, both in the menu.
   await page.getByRole('button', { name: 'Zurück zur Liste' }).click();
@@ -33,7 +33,7 @@ test('settings: move actions and information, add a menu separator, see the prev
   await expect(page.getByRole('menuitem', { name: 'Als gelesen markieren' })).toBeVisible();
 });
 
-test('a view gets its own layout in the filter panel; the other views keep the default', async ({ page }) => {
+test('a view changes one group in the filter panel and inherits the rest; the other views keep the default', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const state = await mockReader(page, [article(1, { title: 'Erster Artikel' }), article(2, { title: 'Gelesener Artikel', isRead: true })]);
   await page.goto('/');
@@ -42,12 +42,28 @@ test('a view gets its own layout in the filter panel; the other views keep the d
   await page.getByRole('complementary', { name: 'Seitenleiste' }).getByRole('button', { name: 'Ansicht bearbeiten' }).click();
   const panel = page.locator('#filter-panel');
   await panel.getByText('Zeilenaufbau: Standard').click();
-  await panel.getByRole('radio', { name: 'Eigener Aufbau' }).check();
+  await expect(panel.getByRole('region', { name: 'Rechts vom Titel' }).getByText('erbt von Standard (Desktop)')).toBeVisible();
   await panel.getByLabel('Platz: Favorit').selectOption({ label: 'Ausgeblendet' });
+  await expect(panel.getByRole('region', { name: 'Rechts vom Titel' }).getByText('eigen', { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'Ansicht speichern', exact: true }).click();
   await expect(panel.getByText('Ansicht „Ungelesen“ gespeichert.')).toBeVisible();
-  expect((state.views[0] as { layout?: { desktop: { right: string[] } } }).layout!.desktop.right).toEqual(['outbox', 'bookmark']);
+  // Only the changed group is the view's own; everything else still comes from the default.
+  expect((state.views[0] as { layout?: unknown }).layout).toEqual({ desktop: { right: ['outbox', 'bookmark'] }, mobile: {} });
   await expect(row.getByRole('button', { name: 'Favorit' })).toHaveCount(0);
   await page.getByRole('group', { name: 'Ansichten' }).getByRole('button', { name: 'Alle', exact: true }).click();
   await expect(row.getByRole('button', { name: 'Favorit' })).toBeVisible();
+});
+
+test('the mobile default can inherit everything from desktop', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const state = await mockReader(page, [article(1, { title: 'Erster Artikel' })]);
+  await page.goto('/#settings/general');
+  const section = page.getByRole('region', { name: 'Listenansicht' });
+  await section.getByRole('tab', { name: 'Mobil' }).click();
+  await section.getByRole('button', { name: 'Mobil komplett erben' }).click();
+  await expect(section.getByRole('region', { name: 'Menü „Weitere Aktionen“' }).getByText('erbt von Desktop')).toBeVisible();
+  await expect(section.getByRole('region', { name: 'Rechts vom Titel' }).getByRole('listitem')).toHaveText([/Favorit/, /Weitergeben/, /Lesezeichen/]);
+  await section.getByRole('button', { name: 'Zeilenaufbau speichern' }).click();
+  await expect(section.getByText('Zeilenaufbau gespeichert.')).toBeVisible();
+  expect(state.listLayout!.mobile).toEqual({});
 });

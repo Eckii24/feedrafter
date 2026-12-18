@@ -1,3 +1,4 @@
+import { resolveRow } from '../shared/list-layout';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { reportOpened } from './features/reader/signals';
 import { mutation, request, type Article } from './lib/api';
@@ -423,7 +424,7 @@ export default function App() {
   }
 
   const activeView = views.views.find(view => sameFilters(view.filters, filters)) ?? null;
-  const rowLayout = (activeView?.layout ?? defaultLayout)[wide ? 'desktop' : 'mobile'];
+  const rowLayout = resolveRow(wide ? 'desktop' : 'mobile', defaultLayout, activeView?.layout ?? null);
   const sidebarProps = {
     views: views.views, activeId: activeView?.id ?? null, counts: viewCounts, online,
     add: <AddReadingListUrl online={online} readingList={readingList} onSaved={refreshList} />,

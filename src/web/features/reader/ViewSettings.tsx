@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { mutation, request } from '../../lib/api';
 import { useConfirm } from '../../lib/confirm';
 import { describeFilters, sameFilters, type Filters, type ReaderView } from './filters';
-import { sameListLayout, type ListLayout } from '../../../shared/list-layout';
+import { isEmptyListLayout, normalizeListLayout, sameListLayout, type ListLayout } from '../../../shared/list-layout';
 import { LayoutEditor } from './LayoutEditor';
 
 const message = (e: unknown) => e instanceof Error ? e.message : 'Anfrage fehlgeschlagen';
@@ -12,7 +12,7 @@ const icon = 'grid size-11 shrink-0 place-items-center rounded-lg border border-
 
 type Props = {
   filters: Filters; views: ReaderView[]; current: ReaderView | null; online: boolean; scores: { id: string; name: string }[];
-  /** The default row layout, the start of a view's own one. */
+  /** The default row layout, what a view's layout inherits from. */
   defaultLayout: ListLayout;
   /** A write succeeded; `id` is the view in use afterwards (null after deleting it). */
   onSaved(id: string | null): void;
@@ -30,6 +30,8 @@ export function ViewSettings({ filters, views, current, online, scores, defaultL
   const [note, setNote] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   // The view's row layout being edited: undefined is unchanged, null the default one.
   const [layout, setLayout] = useState<ListLayout | null | undefined>(undefined);
+  // The layout editor is built only while its section is open.
+  const [layoutOpen, setLayoutOpen] = useState(false);
   // Another view chosen, or the name saved: the fields follow.
   useEffect(() => { setName(current?.name ?? ''); }, [current?.id, current?.name]);
   useEffect(() => { setLayout(undefined); }, [current?.id]);
@@ -37,7 +39,9 @@ export function ViewSettings({ filters, views, current, online, scores, defaultL
   const index = current ? views.findIndex(view => view.id === current.id) : -1;
   const filtersChanged = !!current && !sameFilters(current.filters, filters);
   const nameChanged = !!current && name.trim() !== '' && name.trim() !== current.name;
-  const layoutChanged = !!current && layout !== undefined && !sameListLayout(layout, current.layout);
+  // A layout that sets no group is the default one (stored as null).
+  const plain = (value: ListLayout | null): ListLayout | null => value && !isEmptyListLayout(value) ? normalizeListLayout(value) : null;
+  const layoutChanged = !!current && layout !== undefined && !sameListLayout(plain(layout), current.layout);
   const shownLayout = layout === undefined ? current?.layout ?? null : layout;
   const scoreName = (id: string) => scores.find(score => score.id === id)?.name;
 
@@ -52,7 +56,7 @@ export function ViewSettings({ filters, views, current, online, scores, defaultL
     event.preventDefault();
     if (!current || (!filtersChanged && !nameChanged && !layoutChanged)) return;
     void run(async () => {
-      const saved = await request<ReaderView>(`/api/v1/reader-views/${encodeURIComponent(current.id)}`, mutation('PATCH', { ...(nameChanged ? { name: name.trim() } : {}), ...(filtersChanged ? { filters } : {}), ...(layoutChanged ? { layout } : {}) }));
+      const saved = await request<ReaderView>(`/api/v1/reader-views/${encodeURIComponent(current.id)}`, mutation('PATCH', { ...(nameChanged ? { name: name.trim() } : {}), ...(filtersChanged ? { filters } : {}), ...(layoutChanged ? { layout: plain(layout ?? null) } : {}) }));
       setLayout(undefined);
       onSaved(saved.id);
       return `Ansicht „${saved.name}“ gespeichert.`;
@@ -104,14 +108,11 @@ export function ViewSettings({ filters, views, current, online, scores, defaultL
           : <><button type="button" disabled={locked} onClick={() => move(0)} className="font-medium text-brand-800 underline underline-offset-2 disabled:opacity-50">Als Startansicht</button>{' · '}</>}
         {filtersChanged ? 'Die Filter weichen von der gespeicherten Ansicht ab; „Ansicht speichern“ übernimmt sie.' : describeFilters(current.filters, scoreName)}
       </p>
-      <details className="rounded-lg bg-surface p-2 ring-1 ring-slate-200" open={layoutChanged || undefined}>
-        <summary className="min-h-11 cursor-pointer content-center text-sm font-medium text-slate-700 sm:min-h-8">Zeilenaufbau: {shownLayout ? 'eigener' : 'Standard'}{layoutChanged ? ' (geändert)' : ''}</summary>
+      <details className="rounded-lg bg-surface p-2 ring-1 ring-slate-200" open={layoutOpen || layoutChanged} onToggle={event => setLayoutOpen(event.currentTarget.open)}>
+        <summary className="min-h-11 cursor-pointer content-center text-sm font-medium text-slate-700 sm:min-h-8">Zeilenaufbau: {plain(shownLayout) ? 'teilweise eigen' : 'Standard'}{layoutChanged ? ' (geändert)' : ''}</summary>
         <div className="mt-2 space-y-2">
-          <div role="radiogroup" aria-label="Zeilenaufbau dieser Ansicht" className="flex flex-wrap gap-3 text-sm">
-            <label className="inline-flex min-h-11 items-center gap-2 sm:min-h-8"><input type="radio" name="view-layout" checked={!shownLayout} disabled={locked} onChange={() => setLayout(null)} />Standard verwenden</label>
-            <label className="inline-flex min-h-11 items-center gap-2 sm:min-h-8"><input type="radio" name="view-layout" checked={!!shownLayout} disabled={locked} onChange={() => setLayout(structuredClone(defaultLayout))} />Eigener Aufbau</label>
-          </div>
-          {shownLayout && <LayoutEditor value={shownLayout} onChange={setLayout} disabled={locked} />}
+          <p className="text-xs text-slate-500">Jede Gruppe erbt vom Standard, bis du sie hier änderst; „Zurücksetzen“ erbt sie wieder.</p>
+          {(layoutOpen || layoutChanged) && <LayoutEditor value={shownLayout ?? { desktop: {}, mobile: {} }} settings={defaultLayout} onChange={setLayout} disabled={locked} />}
           {layoutChanged && <p className="text-xs text-slate-500">„Ansicht speichern“ übernimmt den Zeilenaufbau.</p>}
         </div>
       </details>

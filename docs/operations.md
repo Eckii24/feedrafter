@@ -181,6 +181,10 @@ docker compose run --rm --no-deps worker import-karakeep
 docker compose run --rm --no-deps worker backfill-durations
 ```
 
+## Migration 0050 (layered row layouts)
+
+0050 turns the stored row layouts (`app_settings.list_layout`, `reader_views.layout`) into layers of groups. A group equal to what it would inherit is left out, every other group stays set, so every view looks as before; a view whose groups all match becomes null. Old clients still open in a browser show broken rows until they reload.
+
 ## Recovery after a stop or crash
 
 Nothing queued is deleted. When a worker starts, before any claim loop, it recovers work that a stopped process left mid-flight:

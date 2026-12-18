@@ -24,7 +24,7 @@ export function ListLayoutSettings({ online }: { online: boolean }) {
     return () => controller.abort();
   }, [online, version]);
   const value = draft ?? saved?.layout ?? null;
-  const changed = !!saved && !!draft && !sameListLayout(draft, saved.layout);
+  const changed = !!saved && !!draft && !sameListLayout(normalizeListLayout(draft), saved.layout);
   useUnsavedChanges(changed);
 
   async function save(layout: ListLayout | null) {
@@ -41,14 +41,14 @@ export function ListLayoutSettings({ online }: { online: boolean }) {
   return <section aria-labelledby="list-layout-settings" className="space-y-3">
     <div>
       <h2 id="list-layout-settings" className="text-lg font-semibold">Listenansicht</h2>
-      <p className="mt-1 text-sm text-slate-600">Was eine Artikelzeile zeigt und wo: Informationen in bis zu drei Zeilen, Aktionen links oder rechts davon, im Menü „Weitere Aktionen“ oder gar nicht, getrennt für Mobil und Desktop. Gilt für alle Ansichten ohne eigenen Aufbau; eine Ansicht kann im Filterbereich einen eigenen bekommen.</p>
+      <p className="mt-1 text-sm text-slate-600">Was eine Artikelzeile zeigt und wo: Informationen in bis zu drei Zeilen, Aktionen links oder rechts davon, im Menü „Weitere Aktionen“ oder gar nicht, getrennt für Mobil und Desktop. Was Mobil nicht selbst festlegt, kommt vom Desktop. Gilt für alle Ansichten; eine Ansicht kann im Filterbereich einzelne Gruppen (Zeilen, Seiten, Menü) für sich ändern und erbt den Rest von hier.</p>
     </div>
     {!saved && <p className="text-sm text-slate-600">{failed ? 'Zeilenaufbau konnte nicht geladen werden.' : online ? 'Zeilenaufbau wird geladen…' : 'Zeilenaufbau offline nicht verfügbar.'}</p>}
     {failed && <button type="button" disabled={!online} onClick={() => setVersion(n => n + 1)} className={secondary}>Zeilenaufbau neu abrufen</button>}
     {value && <>
       <LayoutEditor value={value} onChange={next => { setDraft(next); setNote(null); }} disabled={!online || saving} />
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={primary} disabled={!online || saving || !changed} onClick={() => void save(draft)}>Zeilenaufbau speichern</button>
+        <button type="button" className={primary} disabled={!online || saving || !changed} onClick={() => void save(draft && normalizeListLayout(draft))}>Zeilenaufbau speichern</button>
         {changed && <button type="button" className={secondary} disabled={saving} onClick={() => { setDraft(null); setNote(null); }}>Abbrechen</button>}
         {saved?.custom && <button type="button" className={secondary} disabled={!online || saving} onClick={() => void save(null)}>Eingebauten Aufbau wiederherstellen</button>}
       </div>
