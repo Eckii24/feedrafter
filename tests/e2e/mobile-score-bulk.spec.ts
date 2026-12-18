@@ -71,3 +71,24 @@ test('article score explanation loads on disclosure and distinguishes historic i
   await page.keyboard.press('Enter');
   await expect(explanation.getByRole('heading', { name: 'Prior: 25' })).not.toBeVisible();
 });
+
+test('1280px: scores short (dots) behind the title and long (badges) in another line', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  const article = { id: '00000000-0000-4000-8000-000000000001', title: 'Dotted article', sourceId: null, importedAt: '2026-01-01T00:00:00Z', publishedAt: null, kind: 'article', isRead: false, scoreValue: null };
+  const layout = { desktop: { line2: ['title', 'scoreDots'], line3: ['scores'] }, mobile: {} };
+  await page.route('**/api/v1/**', route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === '/api/v1/articles') return route.fulfill({ json: { items: [article], nextCursor: null } });
+    if (pathname === '/api/v1/settings/list-layout') return route.fulfill({ json: { layout, custom: true } });
+    if (pathname === '/api/v1/scores') return route.fulfill({ json: { items: [{ id: 'signal', name: 'Signal', active: true, deletedAt: null }] } });
+    if (pathname === '/api/v1/article-scores') return route.fulfill({ json: { items: [{ articleId: article.id, scores: [{ scoreTargetId: 'signal', value: 75, stale: false, latestTask: null }] }] } });
+    return route.abort();
+  });
+  await page.goto('/');
+  const title = page.getByRole('button', { name: /Dotted article/ });
+  await expect(title.locator('.score-dot')).toHaveCount(1);
+  await expect(title.locator('.score-dot')).toHaveAttribute('title', 'Signal: 75');
+  const row = page.locator('li', { has: title });
+  await expect(row.getByText('Signal:', { exact: true })).toBeVisible();
+  await expect(title.getByText('Signal:', { exact: true })).toHaveCount(0);
+});

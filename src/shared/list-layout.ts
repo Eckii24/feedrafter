@@ -5,9 +5,12 @@
  * Stored layouts are layered: each of the six groups (three lines, left, right, menu) is either set ("own") or absent
  * ("inherited"). A row resolves every group along a chain (see `layoutChain`): the first layer that sets it wins.
  */
-export const layoutInfos = ['title', 'source', 'date', 'duration', 'category', 'scores', 'summaryChip', 'feedbackChip', 'states'] as const;
+export const layoutInfos = ['title', 'source', 'date', 'duration', 'category', 'scores', 'scoreDots', 'summaryChip', 'feedbackChip', 'states'] as const;
 export const layoutActions = ['read', 'favorite', 'outbox', 'bookmark', 'summarize', 'original', 'vote', 'reevaluate', 'recategorize', 'retag'] as const;
-/** One score's chip on its own (`score:<definition id>`), besides `scores` for all of them. */
+/**
+ * One score's chip on its own (`score:<definition id>`), besides all of them: `scores` as badges with values (long),
+ * `scoreDots` as coloured dots (short).
+ */
 export type ScoreItem = `score:${string}`;
 export type LayoutInfo = typeof layoutInfos[number] | ScoreItem;
 const scoreItemPattern = /^score:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -46,7 +49,7 @@ export const builtinDesktopLayout: DeviceLayout = {
   menu: ['summarize', 'original', 'vote', '|', 'reevaluate', 'recategorize', 'retag'],
 };
 const builtinMobileLayout: DeviceLayout = {
-  lines: [['source', 'date', 'duration', 'category', 'states'], ['title', 'scores'], []],
+  lines: [['source', 'date', 'duration', 'category', 'states'], ['title', 'scoreDots'], []],
   left: ['read'], right: [],
   menu: ['favorite', 'outbox', 'bookmark', '|', 'summarize', 'original', 'vote', '|', 'reevaluate', 'recategorize', 'retag'],
 };
@@ -153,7 +156,7 @@ export const resolveRow = (device: LayoutDevice, settings: ListLayout, view: Lis
 
 /** German names for the editor (score items are named after their score). */
 export const layoutItemText: Record<typeof layoutInfos[number] | LayoutAction, string> = {
-  title: 'Titel', source: 'Quelle', date: 'Datum', duration: 'Zeitaufwand (Lesezeit bzw. Videolänge)', category: 'Kategorie', scores: 'Alle Bewertungen', summaryChip: 'Hinweis „Zusammenfassung“',
+  title: 'Titel', source: 'Quelle', date: 'Datum', duration: 'Zeitaufwand (Lesezeit bzw. Videolänge)', category: 'Kategorie', scores: 'Alle Bewertungen lang (mit Werten)', scoreDots: 'Alle Bewertungen kurz (Punkte)', summaryChip: 'Hinweis „Zusammenfassung“',
   feedbackChip: 'Hinweis „Feedback“', states: 'Status-Symbole (Zusammenfassung, Favorit, Weitergeben, Lesezeichen)',
   read: 'Gelesen/ungelesen', favorite: 'Favorit', outbox: 'Weitergeben', bookmark: 'Lesezeichen', summarize: 'Zusammenfassung anfordern',
   original: 'Original öffnen', vote: 'Artikel bewerten (👍/👎)', reevaluate: 'Bewertungen neu berechnen', recategorize: 'Kategorie neu berechnen', retag: 'Schlagwörter neu berechnen',

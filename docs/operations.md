@@ -185,6 +185,10 @@ docker compose run --rm --no-deps worker backfill-durations
 
 0050 turns the stored row layouts (`app_settings.list_layout`, `reader_views.layout`) into layers of groups. A group equal to what it would inherit is left out, every other group stays set, so every view looks as before; a view whose groups all match becomes null. Old clients still open in a browser show broken rows until they reload.
 
+## Migration 0051 (score dots as their own row item)
+
+All scores are now two row items: `scores` (badges with values) and `scoreDots` (coloured dots), each the same on every screen. Before, `scores` in the title's line was shown as dots on narrow screens. 0051 rewrites the mobile layers of `app_settings.list_layout` and `reader_views.layout` so every mobile row looks as before: `scores` in the title's line becomes `scoreDots`, and lines that would now resolve differently become own lines. Desktop layers are not changed. Old clients still open in a browser ignore `scoreDots` until they reload.
+
 ## Recovery after a stop or crash
 
 Nothing queued is deleted. When a worker starts, before any claim loop, it recovers work that a stopped process left mid-flight:

@@ -72,9 +72,9 @@ function Status({ label, tone, children }: { label: string; tone: string; childr
 /**
  * One list row, built from the device's layout: actions left of the information lines (the read toggle by default; a
  * selection box in selection mode), up to three lines of information with the title (the expand button) in one of them,
- * actions right of them and the "Weitere Aktionen" menu. Wide screens show filter chips and score badges; narrow ones a
- * compact plain meta line and score dots. When expanded, the detail follows below a divider; while it is scrolled past
- * its header, the row's actions float at the bottom edge of the screen.
+ * actions right of them and the "Weitere Aktionen" menu. Wide screens show filter chips; narrow ones a compact plain
+ * meta line. Scores are badges with values (`scores`) or coloured dots (`scoreDots`). When expanded, the detail follows
+ * below a divider; while it is scrolled past its header, the row's actions float at the bottom edge of the screen.
  */
 export function ArticleRow({ article, domId = article.id, expanded, online, busy, sourceName, sourceIcon, filters, onFilter, scores, scoresFailed, definitions, thresholds, onToggle, onRead, onFavorite, onOutbox, selecting, selected, onSelect, onChanged, readingList, layout, wide: forcedWide, children }: Props) {
   const panelId = `article-panel-${domId}`;
@@ -102,36 +102,41 @@ export function ArticleRow({ article, domId = article.id, expanded, online, busy
   const menu = (className = '') => <ArticleMenu actions={actions} items={layout.menu} className={className} />;
   const buttons = (ids: LayoutAction[]) => ids.map(id => actions.button(id));
 
-  /** The scores a line shows: all with `scores`, else the single ones in its order (unknown or inactive ones skipped). */
-  function lineScores(line: LayoutInfo[]): ScoreOption[] {
-    if (line.includes('scores')) return definitions;
+  /** The single scores of a line (`score:<id>`) in its order; unknown or inactive ones skipped. */
+  function singleScores(line: LayoutInfo[]): ScoreOption[] {
     return line.filter(isScoreItem).map(id => definitions.find(item => scoreItem(item.id) === id)).filter((item): item is ScoreOption => !!item);
   }
+  const dotsOf = (shown: ScoreOption[]) => <ArticleScores dots scores={scores} definitions={shown} all={definitions} thresholds={thresholds} unavailable={scoresUnavailable} />;
+  const badgesOf = (shown: ScoreOption[]) => <ArticleScores scores={scores} definitions={shown} all={definitions} thresholds={thresholds} unavailable={scoresUnavailable} />;
   function info(id: LayoutInfo, line: LayoutInfo[]): ReactNode {
     switch (id) {
       case 'title': {
-        // Scores in the title's line belong to the expand button: badges below the title (wide) or dots behind it.
-        const shown = lineScores(line);
-        const withScores = shown.length > 0;
+        // Scores in the title's line belong to the expand button: dots right behind the title, badges below it. `scores`
+        // are badges and `scoreDots` dots everywhere; single scores are badges on wide screens and dots on narrow ones.
+        const all = line.includes('scores');
+        const singles = all ? [] : singleScores(line);
+        const dotted = line.includes('scoreDots') ? definitions : wide ? [] : singles;
+        const badges = all ? definitions : wide ? singles : [];
         return <button key="title" type="button" {...selecting ? { 'aria-pressed': selected } : { 'aria-expanded': expanded, 'aria-controls': panelId }} onClick={() => selecting ? onSelect(article, !selected) : onToggle(article.id)}
           className="block min-h-11 min-w-0 flex-1 basis-full cursor-pointer pb-2 text-left sm:min-h-8 sm:pb-0">
           <span className={`mt-0.5 block break-words text-[0.98rem] leading-snug sm:mt-1 ${article.isRead ? 'font-normal text-slate-500' : 'font-semibold text-slate-900'}`}>
             <span id={titleId}>{title}</span>
-            {withScores && !wide && <>{' '}<ArticleScores dots scores={scores} definitions={shown} all={definitions} thresholds={thresholds} unavailable={scoresUnavailable} /></>}
+            {dotted.length > 0 && <>{' '}{dotsOf(dotted)}</>}
           </span>
-          {withScores && wide && <span className="mt-2 flex flex-wrap items-center gap-1.5">
-            <ArticleScores scores={scores} definitions={shown} all={definitions} thresholds={thresholds} unavailable={scoresUnavailable} />
-          </span>}
+          {badges.length > 0 && <span className="mt-2 flex flex-wrap items-center gap-1.5">{badgesOf(badges)}</span>}
         </button>;
       }
       case 'scores':
         if (line.includes('title')) return null;
-        return <span key="scores" className="flex flex-wrap items-center gap-1.5"><ArticleScores scores={scores} definitions={definitions} thresholds={thresholds} unavailable={scoresUnavailable} /></span>;
+        return <span key="scores" className="flex flex-wrap items-center gap-1.5">{badgesOf(definitions)}</span>;
+      case 'scoreDots':
+        if (line.includes('title')) return null;
+        return <span key="scoreDots" className="flex shrink-0 items-center">{dotsOf(definitions)}</span>;
       default: {
         // One score on its own (`score:<id>`); in the title's line it is shown with the title.
         if (!isScoreItem(id) || line.includes('title')) return null;
         const definition = definitions.find(item => scoreItem(item.id) === id);
-        return definition ? <span key={id} className="flex items-center"><ArticleScores scores={scores} definitions={[definition]} all={definitions} thresholds={thresholds} unavailable={scoresUnavailable} /></span> : null;
+        return definition ? <span key={id} className="flex items-center">{badgesOf([definition])}</span> : null;
       }
       case 'source':
         if (!wide) return <span key="source" className="inline-flex min-w-0 items-center gap-1.5 font-medium text-slate-600"><SourceIcon key={sourceIcon ?? ''} src={sourceIcon} /><span className="min-w-0 truncate">{sourceName}</span></span>;

@@ -14282,6 +14282,7 @@
                                             "duration",
                                             "category",
                                             "scores",
+                                            "scoreDots",
                                             "summaryChip",
                                             "feedbackChip",
                                             "states"
@@ -14307,6 +14308,7 @@
                                             "duration",
                                             "category",
                                             "scores",
+                                            "scoreDots",
                                             "summaryChip",
                                             "feedbackChip",
                                             "states"
@@ -14332,6 +14334,7 @@
                                             "duration",
                                             "category",
                                             "scores",
+                                            "scoreDots",
                                             "summaryChip",
                                             "feedbackChip",
                                             "states"
@@ -14418,6 +14421,7 @@
                                             "duration",
                                             "category",
                                             "scores",
+                                            "scoreDots",
                                             "summaryChip",
                                             "feedbackChip",
                                             "states"
@@ -14443,6 +14447,7 @@
                                             "duration",
                                             "category",
                                             "scores",
+                                            "scoreDots",
                                             "summaryChip",
                                             "feedbackChip",
                                             "states"
@@ -14468,6 +14473,7 @@
                                             "duration",
                                             "category",
                                             "scores",
+                                            "scoreDots",
                                             "summaryChip",
                                             "feedbackChip",
                                             "states"
@@ -14888,6 +14894,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -14913,6 +14920,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -14938,6 +14946,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -15024,6 +15033,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -15049,6 +15059,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -15074,6 +15085,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -15347,6 +15359,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -15372,6 +15385,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -15397,6 +15411,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -15483,6 +15498,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -15508,6 +15524,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -15533,6 +15550,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -16194,6 +16212,7 @@
                                             "duration",
                                             "category",
                                             "scores",
+                                            "scoreDots",
                                             "summaryChip",
                                             "feedbackChip",
                                             "states"
@@ -16219,6 +16238,7 @@
                                             "duration",
                                             "category",
                                             "scores",
+                                            "scoreDots",
                                             "summaryChip",
                                             "feedbackChip",
                                             "states"
@@ -16244,6 +16264,7 @@
                                             "duration",
                                             "category",
                                             "scores",
+                                            "scoreDots",
                                             "summaryChip",
                                             "feedbackChip",
                                             "states"
@@ -16330,6 +16351,7 @@
                                             "duration",
                                             "category",
                                             "scores",
+                                            "scoreDots",
                                             "summaryChip",
                                             "feedbackChip",
                                             "states"
@@ -16355,6 +16377,7 @@
                                             "duration",
                                             "category",
                                             "scores",
+                                            "scoreDots",
                                             "summaryChip",
                                             "feedbackChip",
                                             "states"
@@ -16380,6 +16403,7 @@
                                             "duration",
                                             "category",
                                             "scores",
+                                            "scoreDots",
                                             "summaryChip",
                                             "feedbackChip",
                                             "states"
@@ -17002,6 +17026,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -17027,6 +17052,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -17052,6 +17078,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -17138,6 +17165,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -17163,6 +17191,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -17188,6 +17217,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -17457,6 +17487,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -17482,6 +17513,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -17507,6 +17539,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -17593,6 +17626,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -17618,6 +17652,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -17643,6 +17678,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -23370,6 +23406,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -23395,6 +23432,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -23420,6 +23458,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -23506,6 +23545,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -23531,6 +23571,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -23556,6 +23597,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -23815,6 +23857,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -23840,6 +23883,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -23865,6 +23909,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -23951,6 +23996,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -23976,6 +24022,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -24001,6 +24048,7 @@
                                     "duration",
                                     "category",
                                     "scores",
+                                    "scoreDots",
                                     "summaryChip",
                                     "feedbackChip",
                                     "states"
@@ -24118,6 +24166,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -24143,6 +24192,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -24168,6 +24218,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -24254,6 +24305,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -24279,6 +24331,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
@@ -24304,6 +24357,7 @@
                                       "duration",
                                       "category",
                                       "scores",
+                                      "scoreDots",
                                       "summaryChip",
                                       "feedbackChip",
                                       "states"
